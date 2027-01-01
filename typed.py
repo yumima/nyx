@@ -20,7 +20,7 @@ COMMANDS = (
     ("ready", "", "Ready to build, market and operate? What is missing"),
     ("report", "", "What was done, held back and skipped"),
     ("log", "", "The ledger's latest lines"),
-    ("stop", "", "Halt everything on this computer; resuming is done in a terminal: nyx resume"),
+    ("stop", "", "Pause this project: nothing of it is built, sent or asked until you resume it in a terminal: nyx resume <project>"),
     ("help", "", "This list"),
 )
 SHOWN = ("status", "ready", "report", "log", "help")

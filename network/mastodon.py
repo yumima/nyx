@@ -13,6 +13,7 @@ The token needs the rights to read and to write. `check` says which account it s
 reply does, and changes nothing.
 """
 import re
+import time
 import urllib.parse
 
 import common
@@ -79,6 +80,20 @@ def act(request):
         with common.before(common.bearer()):
             parent = common.told(f"{root}/api/v1/statuses/{urllib.parse.quote(str(content['reply_to']), safe='')}", headers=common.bearer())
             body = answering(request["location"], parent, body["status"]) | {"in_reply_to_id": str(content["reply_to"])}
+    one = common.picture(request)
+    if one is not None:
+        with common.before(common.bearer()):
+            data, kind = common.form("file", one, description=one["shows"])
+            with common.given():
+                put = common.told(f"{root}/api/v2/media", "POST", data, {**common.bearer(), **kind})
+            for wait in (1, 2, 4, 8):   # a server may take a moment with it, and names no address until then
+                if put.get("url"):
+                    break
+                time.sleep(wait)
+                put = common.told(f"{root}/api/v1/media/{urllib.parse.quote(str(put['id']), safe='')}", headers=common.bearer())
+            if not put.get("url"):
+                raise common.Unfit("the network is not done with the picture", True)
+        body["media_ids"] = [str(put["id"])]
     made = common.send(f"{root}/api/v1/statuses", body, {**common.bearer(), "Idempotency-Key": request["id"]})   # sent twice, it is one post
     return {"done": True, "ref": made.get("url") or f"{root}/statuses/{made['id']}", "undo": {"status": str(made["id"])}}
 

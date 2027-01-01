@@ -137,11 +137,13 @@ class World(unittest.TestCase):
         """`nyx ui`, started for this test: returns the program, and what asks it: ask(method, path, **form) -> (status, text)."""
         import http.client, urllib.parse
         page = subprocess.Popen([sys.executable, str(ROOT / "nyx.py"), "ui", "0"], stdout=subprocess.PIPE, text=True, env=self.env, cwd=self.home, start_new_session=True)
-        self.addCleanup(page.stdout.close); self.addCleanup(page.wait, 10); self.addCleanup(page.kill); port = int(re.search(r"127\.0\.0\.1:(\d+)", page.stdout.readline())[1])
-        def ask(method, path, **form):
-            there = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
-            there.request(method, path, urllib.parse.urlencode(form) if form else None, {"Content-Type": "application/x-www-form-urlencoded"} if form else {})
-            answer = there.getresponse(); text = answer.read().decode(); there.close(); return answer.status, text
+        self.addCleanup(page.stdout.close); self.addCleanup(page.wait, 10); self.addCleanup(page.kill); port, door = re.search(r"127\.0\.0\.1:(\d+)(/\?door=\S+)", page.stdout.readline()).groups(); cookie = base = ""
+        def came(method, path, form=None):
+            there = http.client.HTTPConnection("127.0.0.1", int(port), timeout=60); there.request(method, path, urllib.parse.urlencode(form) if form else None, {"Cookie": cookie, **({"Content-Type": "application/x-www-form-urlencoded"} if form else {})})
+            answer = there.getresponse(); text = answer.read().decode(); there.close(); return answer, text
+        self.assertEqual(came("GET", "/")[0].status, 403)   # as anyone else is answered
+        let, _ = came("GET", door); cookie, base = let.headers["Set-Cookie"].partition(";")[0], let.headers["Location"].rstrip("/")   # by the address it printed, as a browser comes in
+        def ask(method, path, **form): answer, text = came(method, base + path, form); return answer.status, text.replace(base, "")
         return page, ask
     def agent(self, signed_in=True):
         """A coding agent is installed on this computer, signed in or not."""

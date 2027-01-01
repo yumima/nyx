@@ -26,7 +26,7 @@ A_WEEK = 3         # outages of one application that are looked into by themselv
 
 
 def now(home, st, app):
-    """The outage of what Nyx put live, or None: {"address", "since", "cause", "item", "live": the deployment that is there, "before": the one to go back to or None, "ask": what the planner was asked, "" for nothing}."""
+    """The outage of what Nyx put live, or None: {"address", "since", "cause", "item", "live": the deployment that is there, "before": the one to go back to or None, "ask": what the planner was asked, "" for nothing, "outside": whether it looked and found nothing in the project that explains it}."""
     address = deploy.way(home.host(), app)[1]
     standing = address and st.standing(app, nyx.MONITOR, f"down/{address}")
     item = st.item(standing[0]) if standing else None
@@ -38,7 +38,13 @@ def now(home, st, app):
         return None
     before = next((one for one in kept if one["came"] == deploy.LIVE and one["commit"] != there["commit"]), None)
     return {"address": address, "since": datetime.datetime.fromisoformat(item["content"]["since"]).timestamp(), "cause": item["content"]["cause"], "item": item["id"], "live": there, "before": before,
-            "ask": st.said_of(f"mends/{item['id']}") or ""}
+            "ask": (asked := st.said_of(f"mends/{item['id']}") or ""), "outside": bool(asked) and came_to_nothing(st, app, asked)}
+
+
+def came_to_nothing(st, app, asked):
+    """Did the planner take up what it was asked, and make nothing of it?"""
+    job, input = next((one["job"] for one in st.asks(app=app) if one["id"] == asked), ""), f"owner/{asked}"
+    return bool(job) and not st.unseen(app, job, [input]) and not st.made_by(state.action_id(app, job, "run", [input]))
 
 
 def words(application, found):

@@ -47,6 +47,17 @@ class ReviewedBefore(Fixture):
             if isinstance(answer, Exception): raise answer
             return answer
         return engine
+    def test_while_a_change_is_read_the_page_names_who_reads_it_and_since_when(self):
+        import ui
+        seen = []
+        def reads(app, job, brief, inputs):
+            fresh = run.Home(self.home.config, self.home.data); (one,) = [each for each in service.doing(fresh) if each["job"] == "fix"]
+            seen.append((one["review"], one["review since"] >= one["since"], ui.under_way(fresh, ui.Piece("t", "working", (0, 1), "fix", "", "", {}, {"app": "example"})))); return found()
+        self.proposed(reads); ((by, later, told),) = seen
+        self.assertEqual((by, later), ("critic", True)); self.assertIn("<b>critic</b> is reading the change that fix made", told); self.assertNotIn("is building", told)
+        with run.noted(self.home, "example", "fix"):
+            with self.assertRaises(ValueError), run.noted_review(self.home, "example", "fix", "critic"): raise ValueError
+            self.assertNotIn("review", service.at_it_now(self.home)[0])   # over, however it ended
     def proposed(self, wise, coder=None):
         """One cycle, and the one pull request it proposed."""
         happened = self.happened({"plain": test_flow.analyst, "coder": coder or self.coder(), "wise": wise})

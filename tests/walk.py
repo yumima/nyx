@@ -5,7 +5,7 @@ Run by tests/test_window_walked.py, on a screen nobody sees. Buttons do what the
 import ctypes, json, pathlib, re, sys, time, urllib.parse
 sys.path.insert(0, sys.argv[1]); import desktop
 Gdk, GLib, Gtk, WebKit2 = desktop.toolkit()
-url, out, mode, starts = sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4], sys.argv[5:]
+url, out, mode, starts = sys.argv[2], pathlib.Path(sys.argv[3]), sys.argv[4], sys.argv[5:]; url, _, door = url.partition("#"); opens = "/".join(url.split("/")[:3]) + "/?door=" + door   # the address that lets the window in
 out.mkdir(parents=True, exist_ok=True); LIMIT=time.monotonic()+float(__import__("os").environ.get("WALK","300"))
 x11,xtst=ctypes.CDLL("libX11.so.6"),ctypes.CDLL("libXtst.so.6"); x11.XOpenDisplay.restype=ctypes.c_void_p; scr=ctypes.c_void_p(x11.XOpenDisplay(None))
 VIEW=[]; handed=[]; Gtk.show_uri_on_window=lambda w,a,t: handed.append(a)
@@ -110,7 +110,7 @@ def walk(view):
     done["left"]=len([q for q in queue if shape(q) not in seen]); say("pages left unwalked",done["left"])
     kinds=set()
     if mode=="buttons":
-        later.sort(key=lambda l: (l[2]['words']=='Stop everything', l[2]['words']=='Reject'))
+        later.sort(key=lambda l: (l[2]['words'].startswith('Pause '), l[2]['words']=='Reject'))
         for path,n,one in later:
             if time.monotonic()>LIMIT: done["left"]+=1; say("buttons cut short"); break
             key=(re.sub(r"[0-9a-f]{6,}|\d+","",one["action"]),one["words"])
@@ -127,4 +127,4 @@ def begin():
     except Exception as err:
         import traceback; say(traceback.format_exc()); bad.append(("the walk broke",repr(err)))
     print(json.dumps({"done":done,"handed":sorted(set(handed)),"bad":bad})); sys.stdout.flush(); __import__("os")._exit(0)
-GLib.timeout_add(500,begin); desktop.web_view(url+"/",out/"profile",None)
+GLib.timeout_add(500,begin); desktop.web_view(opens,out/"profile",None)

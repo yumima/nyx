@@ -62,6 +62,10 @@ class Away(Failed):
     """What stopped the engine is no fault of its task, but of its address, its key or this computer."""
 
 
+class Broke(Away):
+    """The engine was reached, and no whole answer came of it."""
+
+
 class NotAsked(Failed):
     """What stopped the work was on this computer, before the engine was asked anything."""
 
@@ -117,7 +121,10 @@ class Unfit(Failed):
 
 
 class CutOff(Failed):
-    """A model's answer reached its longest before it was whole. Nothing of it is used; a shorter one may do."""
+    """A model's answer reached its longest before it was whole. A shorter one may do. `words` is what there is of it: of a change, the files that came whole count."""
+    def __init__(self, why, words=""):
+        super().__init__(why)
+        self.words = words
 
 
 class Declined(Failed):
@@ -231,6 +238,35 @@ def parsed(text):
     return None
 
 
+def heard(response):
+    """The answer of a model on this computer, listened to while it is written: a slow one that is still writing is not given up, and one that says nothing is, by the
+    request's own limit. An address that doesn't write piece by piece answers whole, and is read so."""
+    if "event-stream" not in (response.headers.get("Content-Type") or ""):
+        return json.load(response)
+    words, end, counts, since = [], None, None, time.monotonic()
+    for line in response:
+        if time.monotonic() - since > LONGEST_ANSWER:
+            raise Broke("the model was still writing when its time was over")
+        if not line.startswith(b"data:"):
+            continue
+        said = line[5:].strip()
+        if said == b"[DONE]":
+            break
+        try:
+            piece = json.loads(said)
+            if piece.get("error"):
+                raise Broke("the model broke off with an error")
+            counts = piece.get("usage") or counts
+            for choice in (piece.get("choices") or [])[:1]:
+                words.append((choice.get("delta") or {}).get("content") or "")
+                end = choice.get("finish_reason") or end
+        except (ValueError, AttributeError, TypeError):
+            raise Broke("the model's answer was not in the form its request has") from None
+    if end is None:   # half an answer is none
+        raise Broke("the model broke off in the middle of its answer")
+    return {"choices": [{"finish_reason": end, "message": {"content": "".join(words)}}], "usage": counts}
+
+
 def model(setting, key=None):
     """An engine from one [engines.<name>] table of kind model. `key`, for a model that wants one, gives its value
     when it is asked and not before. `engine.ask(system, turns)` is the asking itself: the model's words for a
@@ -256,10 +292,12 @@ def model(setting, key=None):
             if "max_tokens" in without:
                 body["max_completion_tokens"] = body.pop("max_tokens")
             headers = {"Authorization": f"Bearer {value}"} if value else {}
+            if local:
+                body["stream"] = True
         request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", **headers})
         try:
             with DIRECT.open(request, timeout=300 if local else 600) as response:
-                answer = json.load(response)
+                answer = heard(response) if local else json.load(response)
         except urllib.error.HTTPError as error:   # the model's own words say why, and are worth more than the error's name
             with error:
                 said = error.read(20000).decode("utf-8", "replace")
@@ -291,10 +329,10 @@ def model(setting, key=None):
                 return "".join(block.get("text", "") for block in answer["content"] if block.get("type") == "text")
             first = answer["choices"][0]
             if first.get("finish_reason") == "length" and parsed((first.get("message") or {}).get("content")) is None:   # one that is whole, with padding after it, is an answer; one that spent all on its reasoning may have no content at all
-                raise CutOff(CUT)
+                raise CutOff(CUT, (first.get("message") or {}).get("content") or "")
             return first["message"]["content"] or ""
         except (KeyError, IndexError, TypeError, AttributeError):
-            raise Away("the model's answer was not in the form its request has") from None
+            raise Broke("the model's answer was not in the form its request has") from None
 
     once.meters = True   # it tells `used` how many tokens the address counted, where the address says
     engine = asking(once if local else patient(once), setting.get("room", ROOM))
@@ -579,8 +617,8 @@ def repository(folder):
 
 
 def nyx_own():
-    """Nyx's own record and settings, where the owner keeps them outside the home folder: not there in a room."""
-    return [pathlib.Path(os.environ[name]).expanduser() for name in ("NYX_DATA", "NYX_CONFIG") if os.environ.get(name)]
+    """Nyx's own record and settings, wherever the owner keeps them, also behind a link: not there in a room."""
+    return [pathlib.Path(os.environ.get(name) or usual).expanduser().resolve() for name, usual in (("NYX_DATA", "~/.local/state/nyx"), ("NYX_CONFIG", "~/.config/nyx"))]
 
 
 STARTED, OVER = set(), threading.Event()   # the programs started here, and whether Nyx is being ended

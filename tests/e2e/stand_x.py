@@ -24,7 +24,7 @@ class Stand:
             if self.renewal == "lost": raise TimeoutError("no answer")   # the one error at which Python's own server closes the connection and says nothing
             if self.renewal == "refused" or body.get("grant_type") != "refresh_token" or not self.refresh or body.get("refresh_token") != self.refresh: raise stands.Refused(400, error="invalid_grant")
         number = len(self.given) // 2 + 1; self.access, self.refresh = f"x-access-e2e-{number}-end", f"x-refresh-e2e-{number}-end"; self.given += [self.access, self.refresh]
-        return {"token_type": "bearer", "expires_in": self.ends_in, "access_token": self.access, "refresh_token": self.refresh, "scope": "tweet.read tweet.write users.read offline.access"}
+        return {"token_type": "bearer", "expires_in": self.ends_in, "access_token": self.access, "refresh_token": self.refresh, "scope": "tweet.read tweet.write users.read media.write offline.access"}
     def answer(self, method, path, query, headers, body):
         if (method, path) == ("POST", "/2/oauth2/token"): return self.token(headers, body)
         if not self.access or headers.get("Authorization") != f"Bearer {self.access}": raise stands.Refused(401, title="Unauthorized", status=401, detail="Unauthorized")

@@ -18,3 +18,11 @@ TASKS_AT_ONCE = 8                            # the most coding tasks of one job 
 ALONE_AFTER = 20                             # only after this many of the job's effects in a row were approved exactly as it made them
 ALONE_A_DAY = 3                              # on a day when one output was used this often, the next effect waits for a yes
 ALONE_CONNECTORS = ("file", "mastodon", "bluesky")   # and only through a connector of Nyx's own that can take the effect back
+
+# The owner's own bounds for one account, [applications.<name>.autopost.<output>] in host.toml, in the place of the three above:
+AUTO_CONNECTORS = ("file", "mastodon", "bluesky", "x", "facebook")   # each can take back what it posted
+AUTO_AFTER = (3, 100)                        # how many approved in a row they may ask for, at least and at most; absent, ALONE_AFTER
+AUTO_A_DAY = (1, 10)                         # how many a day; absent, ALONE_A_DAY
+# What a person answers, whatever the owner let go out: a post or a reply with one of these in it, or in what it answers, waits for a yes. Each is the beginning of a word.
+DELICATE = ("refund", "chargeback", "money back", "overcharg", "scam", "fraud", "lawsuit", "lawyer", "attorney", "legal", "sue ", "sued", "suing", "court", "police", "gdpr", "regulator", "breach", "hacked", "password", "credit card", "bank account",
+            "injur", "accident", "hospital", "medical", "doctor", "died", "death", "dead", "kill", "suicid", "self harm", "child", "abuse", "harass", "threat", "racis", "sexis", "discriminat", "election", "war ", "religio", "journalist", "reporter")

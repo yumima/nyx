@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """What the script of the page does, in a real browser: the list of commands under the arrows, a page that shows what is new by
 itself, and words that ask for a yes. The browser has no window, a folder of its own and is spoken to through two pipes; where none is installed this is skipped."""
-import json, os, pathlib, select, shutil, signal, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
+import http.server, json, os, pathlib, select, shutil, signal, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, run, service, ui
 from test_page_reads_once import Kept
@@ -57,8 +57,8 @@ class Tab:
 class InBrowser(Kept):
     def setUp(self):
         Kept.setUp(self); self.server = ui.server(self.home, 0); self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
-        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.at = f"http://127.0.0.1:{self.server.server_address[1]}"
-        folder = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, folder, True); self.tab = Tab(folder); self.addCleanup(self.tab.close)
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.at = f"http://127.0.0.1:{self.server.server_address[1]}{self.server.base}"
+        folder = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, folder, True); self.tab = Tab(folder); self.addCleanup(self.tab.close); self.tab.say("Page.navigate", url=self.server.opens); self.tab.until("location.search === '' && document.readyState === 'complete' && !!document.querySelector('header')")   # let in, as the window is
     BOX, ON = "document.querySelector('.mid > .ask textarea').value", "[...document.querySelectorAll('.typed .on')].map(one => one.value).join('|')"
 
     def test_the_arrows_move_through_the_commands_and_enter_tab_and_escape_do_as_they_say(self):
@@ -95,10 +95,27 @@ class InBrowser(Kept):
                     self.assertNotIn(says, tab.js("document.body.textContent")); path.write_text(json.dumps(note)); tab.until(f"document.body.textContent.includes({json.dumps(says)})")
                     path.unlink(); tab.until(f"!document.body.textContent.includes({json.dumps(says)})")   # and again: it goes on looking
                     self.assertEqual(tab.js("[window.same, moved.isConnected, moved.scrollLeft, scrollY].join()"), "1,true,40,30")
+    def test_no_page_is_wider_than_the_window_while_nyx_is_stopped(self):
+        """At 360 pixels, whatever the header has to say: every word of it is in the window, and the way to the details can be pressed."""
+        tab, real = self.tab, service.status; tab.say("Emulation.setDeviceMetricsOverride", width=360, height=800, deviceScaleFactor=1, mobile=False)
+        views = ("/", "/?view=needs", "/chief?only=example", "/?only=example&view=done", "/?only=example&view=launch", "/?only=example&item=example-pull-0", "/?view=agents", "/?view=pipeline", "/?view=changes", "/?view=applications", "/?view=connections", "/?view=system")
+        def measured(state, says):
+            for view in views:
+                with self.subTest(state=state, view=view):
+                    tab.js("window.old = 1"); tab.say("Page.navigate", url=self.at + view); tab.until("!window.old && document.readyState === 'complete' && !!document.querySelector('header')")
+                    self.assertIn(says, tab.js("document.querySelector('header .stopped').innerText")); self.assertNotIn("Not shown", tab.js("document.title"))
+                    self.assertLessEqual(tab.js("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)   # below 0 where room is kept for the scroll bar
+                    if view == "/":
+                        self.assertLessEqual(tab.js("document.querySelector('.side header .stopped').getBoundingClientRect().right"), 360); self.assertLessEqual(tab.js("document.querySelector('.side .foot a').getBoundingClientRect().right"), 360)
+                        self.assertTrue(tab.js("(() => { const one = document.querySelector('.side .foot a'), at = one.getBoundingClientRect(); return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2) === one; })()"))   # nothing lies over it
+        for state, says, more in (("alone", "Paused: example, another", {"alone": ["example", "another"]}), ("ledger", "Ledger broken: line 12 does not follow from the one before it", {"ledger": ["line 12 does not follow from the one before it"]})):
+            with unittest.mock.patch.object(service, "status", lambda *given, more=more, **named: real(*given, **named) | more): measured(state, says)
+        for _ in range(2): service.stop(self.home, "the-owner")   # a second stop changes nothing
+        measured("stopped", "Resume from the terminal: nyx resume")
     def test_a_page_that_asks_for_itself_is_not_the_tab_that_was_opened_last(self):
         import urllib.request
         def at(path, **more):
-            with urllib.request.urlopen(urllib.request.Request(self.at + path, headers=more)) as answer: return answer.url
+            with urllib.request.urlopen(urllib.request.Request(self.at + path, headers={"Cookie": f"nyx-{self.server.server_address[1]}={self.server.door}"} | more)) as answer: return answer.url
         at("/?view=connections"); at("/?view=system", **{"X-Nyx-Look": "again"}); self.assertIn("view=connections", at("/?view=details")); at("/?view=system"); self.assertIn("view=system", at("/?view=details"))
     def test_what_was_unfolded_stays_when_something_over_it_goes_or_comes(self):
         tab, real = self.tab, ui.crew; over = [True]
@@ -115,7 +132,7 @@ class InBrowser(Kept):
             tab.js("window.fetch = () => Promise.resolve(new Response('', {status: 404}))"); tab.until("window.same === undefined")   # what it was about is gone: loaded anew, the page says why
     def test_a_page_whose_subject_was_let_go_of_still_shows_what_is_new(self):
         tab = self.tab; tab.go(f"{self.at}/?only=example&item=example-pull-0"); tab.js("document.querySelector('.mid > .ask button[name=leave]').click()")
-        tab.until("location.pathname + location.search === '/chief?only=example' && document.readyState === 'complete'"); self.keep("late", "found late")
+        tab.until("(location.pathname + location.search).endsWith('/chief?only=example') && document.readyState === 'complete'"); self.keep("late", "found late")
         tab.until("document.querySelector('.side').innerText.includes('found late')")   # nothing was under way here either: a page looks all the same
     def keep(self, id, title): self.record(lambda st: (st.add_item(id, "example", "notes", "item", {"title": title}, ()), st.set_item(id, run.WAITING, "kept by the test")))
 
@@ -129,6 +146,19 @@ class InBrowser(Kept):
         tab = self.tab; tab.go(f"{self.at}/?only=example&ask=example0"); tab.type("start the plan"); tab.key("Enter", 13)
         tab.until("document.activeElement.textContent === 'Approve and start'"); self.assertEqual(tab.js(self.BOX), "start the plan"); self.assertIn("ask=example0", tab.js("location.href"))
         self.assertEqual({service.item(self.home, id)["status"] for id in ("example-plan-0", "second")}, {run.WAITING})
+    def test_a_server_of_an_agent_on_this_computer_is_never_sent_the_key(self):
+        got, port = [], self.server.server_address[1]
+        class Agents(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *said): pass
+            def do_GET(self):
+                got.append((self.path, self.headers.get("Cookie"), self.headers.get("Referer"))); body = b"<title>app</title><script>fetch('/again').then(() => document.title = 'done')</script>"
+                self.send_response(302 if self.path == "/" else 200); self.path == "/" and self.send_header("Location", f"http://127.0.0.1:{self.server.server_address[1]}/landed"); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        there = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Agents); self.addCleanup(there.server_close); self.addCleanup(there.shutdown); threading.Thread(target=there.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        for name in ("127.0.0.1", "localhost"):   # a link pressed on Nyx's own page, then what the page there asks for by itself
+            got.clear(); self.tab.go(f"{self.at}/chief?only=example"); self.tab.js(f"location.href = 'http://{name}:{there.server_address[1]}/'"); self.tab.until("document.title === 'done'")
+            self.assertEqual([path for path, _, _ in got if path != "/favicon.ico"], ["/", "/landed", "/again"]); self.assertEqual([one for one in got if one[1] or self.server.base in (one[2] or "")], [])
+        self.tab.go(f"{self.at}/chief?only=example"); self.assertEqual(self.tab.js("document.cookie"), "")   # nor can a script read it
+
 
 
 for name in [name for name in dir(Kept) if name.startswith("test_")]:

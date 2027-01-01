@@ -14,6 +14,7 @@ import os
 import pathlib
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import tempfile
@@ -40,6 +41,7 @@ STRICT = "--strict-mcp-config"   # Claude Code's word for: only the connectors n
 # A model is called strong: it is asked for the jobs that plan, design or decide, and for the others only where no
 # other engine can take them. A coding agent takes the jobs that change files, wherever the code may leave.
 KNOWN = {
+    "hearth": {"kind": "model", "runs": "local", "url": "http://127.0.0.1:11435", "model": "coding", "room": 24000},   # its word for whichever model its owner has it code with
     "claude": {"kind": "model", "runs": "outside", "monthly_cap": 200, "speaks": "messages", "url": "https://api.anthropic.com", "model": "claude-opus-5-6", "key": "claude", "strong": True},
     "grok": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://api.x.ai", "key": "grok", "strong": True},
     "gemini": {"kind": "model", "runs": "outside", "monthly_cap": 200, "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "key": "gemini", "strong": True},
@@ -58,10 +60,12 @@ KNOWN = {
 }
 # Where each one's key is made, or how its program signs in: said when it is asked for.
 HOW = {"claude": "an API key from console.anthropic.com, Settings, API keys", "grok": "an API key from console.x.ai", "gemini": "an API key from aistudio.google.com/apikey",
-       "openai": "an API key from platform.openai.com/api-keys", "claude-code": "install Claude Code and sign in once: run `claude`", "grok-build": "install Grok Build and sign in once: run `grok`"}
+       "openai": "an API key from platform.openai.com/api-keys", "claude-code": "install Claude Code and sign in once: run `claude`", "grok-build": "install Grok Build and sign in once: run `grok`",
+       "hearth": "install Hearth, start it and choose a model on its page"}
 HOW |= {"claude-code-strong": HOW["claude-code"], "grok-build-strong": HOW["grok-build"]}
 AGENTS = tuple(name for name, setting in KNOWN.items() if setting["kind"] == "coding")   # the coding agents: each connected with its own sign-in, and no key
 ORDER = ("kind", "runs", "monthly_cap", "at_once", "speaks", "url", "model", "key", "price", "strong", "command", "looks", "only_reads", "room", "sealed", "network", "ports", "reads", "writes", "keeps")
+LOCAL = tuple(name for name, setting in KNOWN.items() if setting["runs"] == "local")   # the models on this computer: no key, no sign-in and no cap
 TRIAL = 300      # seconds a coding agent has for the trial task
 SHOWN = 30       # models listed to choose from, at most
 TASK = "Create a file named ok.txt in this folder that holds the one word ok. Change nothing else."
@@ -70,6 +74,15 @@ TASK = "Create a file named ok.txt in this folder that holds the one word ok. Ch
 def agents_here():
     """The coding agents Nyx knows whose program is installed on this computer, by name."""
     return [name for name in AGENTS if shutil.which(KNOWN[name]["command"][0])]
+
+
+def models_here():
+    """The models on this computer Nyx knows whose server is up, by name. A page asks this each time it is drawn, so only the port is tried, and no model is asked."""
+    def up(name):
+        with contextlib.suppress(OSError), socket.create_connection((urllib.parse.urlsplit(KNOWN[name]["url"]).hostname, urllib.parse.urlsplit(KNOWN[name]["url"]).port), timeout=0.5):
+            return True
+        return False
+    return [name for name in LOCAL if up(name)]
 
 
 class Left(Exception):
@@ -345,18 +358,69 @@ def toml_key(word):
     return word if re.fullmatch(r"[A-Za-z0-9_-]+", word) else json.dumps(word, ensure_ascii=False)
 
 
-def naming(text, host, app, job, name):
-    """The text of host.toml with this engine named for this job, or with none named for it; None when nothing changes.
+def setting(text, host, app, key, value):
+    """The text of host.toml with one field of an application's table given this value, every other line as it is. Refused where one line can't do it."""
+    wanted = copy.deepcopy(host)
+    wanted.setdefault("applications", {}).setdefault(app, {})[key] = value
+    header, lines, line = f"[applications.{toml_key(app)}]", text.split("\n"), f"{key} = {json.dumps(value, ensure_ascii=False)}"
+    top = next((number for number, one in enumerate(lines) if one.strip() == header), None)
+    if top is None:
+        raise Refused(f"host.toml has no {header} table of its own: write {line} there by hand")
+    end = next((number for number in range(top + 1, len(lines)) if lines[number].lstrip().startswith("[")), len(lines))
+    old = next((number for number in range(top + 1, end) if re.match(rf"\s*{re.escape(key)}\s*=", lines[number])), None)
+    lines[old if old is not None else top + 1:old + 1 if old is not None else top + 1] = [line]
+    text = "\n".join(lines)
+    try:
+        right = tomllib.loads(text) == wanted
+    except tomllib.TOMLDecodeError:
+        right = False
+    if not right:
+        raise Refused(f"{key} of {app} is written in host.toml in a way Nyx does not change: change it there by hand")
+    return text
+
+
+def tabled(text, host, app, name, key, values):
+    """The text of host.toml with the table [applications.<app>.<name>.<key>] holding these values, or none of them where they are None; every other line as it is, and every comment that has a line of its own.
+    Refused where it is written in another way."""
+    wanted = copy.deepcopy(host)
+    tables = wanted.setdefault("applications", {}).setdefault(app, {}).setdefault(name, {})
+    tables.pop(key, None)
+    if values is not None:
+        tables[key] = values
+    header, lines = f"[applications.{toml_key(app)}.{name}.{toml_key(key)}]", text.split("\n")
+    top = next((number for number, one in enumerate(lines) if one.strip().startswith(header) and one.strip()[len(header):].lstrip()[:1] in ("", "#")), None)
+    made = [f"{field} = {json.dumps(value, ensure_ascii=False)}" for field, value in (values or {}).items()]
+    if top is not None:
+        end = next((number for number in range(top + 1, len(lines)) if lines[number].lstrip().startswith("[")), len(lines))
+        kept = [one for one in lines[top + 1:end] if not re.match(r"\s*[A-Za-z_]+\s*=", one)]
+        lines[top:end] = [*([lines[top], *made] if values is not None else []), *kept]
+        text = "\n".join(lines)
+    elif values is not None:
+        text = text.rstrip("\n") + "\n\n" + "\n".join([header, *made]) + "\n"
+    def bare(read):
+        """Without tables that hold nothing, which say nothing."""
+        return {field: bare(value) if isinstance(value, dict) else value for field, value in read.items() if not isinstance(value, dict) or bare(value)}
+    try:
+        right = bare(tomllib.loads(text)) == bare(wanted)
+    except tomllib.TOMLDecodeError:
+        right = False
+    if not right:
+        raise Refused(f"{name} of {app} is written in host.toml in a way Nyx does not change: change it there by hand")
+    return text
+
+
+def naming(text, host, app, job, name, table="engines"):
+    """The text of host.toml with this engine named for this job, or with none named for it; None when nothing changes. `table` is "spare" for the one that stands behind it.
     Every other line stays as it is. Refused where the table is written in a way that one line can't change."""
-    if run.named_engine(host, app, job) == name:
+    if (run.named_engine if table == "engines" else run.spare_engine)(host, app, job) == name:
         return None
     wanted = copy.deepcopy(host)
-    named = wanted.setdefault("applications", {}).setdefault(app, {}).setdefault("engines", {})
+    named = wanted.setdefault("applications", {}).setdefault(app, {}).setdefault(table, {})
     if name is None:
         named.pop(job)
     else:
         named[job] = name
-    header, key = f"[applications.{toml_key(app)}.engines]", toml_key(job)
+    header, key = f"[applications.{toml_key(app)}.{table}]", toml_key(job)
     line, lines = f"{key} = {json.dumps(name, ensure_ascii=False)}", text.split("\n")
     after = lambda one, begins: one.strip()[len(begins):].lstrip() if one.strip().startswith(begins) else None   # what follows these words on their line; None on any other line
     top = next((number for number, one in enumerate(lines) if (rest := after(one, header)) is not None and rest[:1] in ("", "#")), None)
@@ -527,7 +591,7 @@ secret = "{name}-key"
 [outputs.{name}]
 connector = "facebook"
 location = "https://graph.facebook.com/{page}"
-max_a_day = 3
+max_a_day = 12
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
@@ -549,7 +613,7 @@ secret = "{name}-key"
 [outputs.{name}]
 connector = "x"
 location = "https://api.x.com/@{handle}"
-max_a_day = 3
+max_a_day = 12
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
@@ -592,6 +656,15 @@ secret = "{name}-key"
 connector = "by-hand"
 location = "https://creator.xiaohongshu.com/publish/publish"
 max_a_day = 3
+disclosure = "Drafted with AI, approved by a person."
+"""},
+    "youtube": {"title": "YouTube, by hand", "connector": nyx.BY_HAND, "does": ("post",),
+                "needs": "your own channel, signed in at https://studio.youtube.com; Nyx takes no key for it",
+                "terms": "videos a program uploads stay private until Google has checked that program: you upload the video yourself, and Nyx writes its title and description",
+                "asks": (), "tables": """[outputs.{name}]
+connector = "by-hand"
+location = "https://studio.youtube.com"
+max_a_day = 1
 disclosure = "Drafted with AI, approved by a person."
 """},
     "reddit": {"title": "Reddit, by hand", "connector": nyx.BY_HAND, "does": ("post",),
@@ -668,6 +741,12 @@ def signed_in(where, table):
     if not isinstance(who, str) or not who.strip():
         raise Refused("the sign-in failed: the network did not say which account it is")
     plain = lambda text: "".join(letter for letter in text.strip() if letter.isprintable())[:300]
+    try:
+        key = keys.fetch(where.home, where.app, table["secret"]) if "secret" in table else None
+    except (keys.Unavailable, OSError, ValueError) as error:
+        raise Refused(f"the sign-in went well, and the key can't be read now: {type(error).__name__}") from None
+    if key and any(len(part) >= 8 and part in f"{who} {note}" for part in connectors.pieces(key)):   # a name is told and kept: a server's answer puts no key there
+        raise Refused("the sign-in failed: the network answered with the key in the place of a name")
     return plain(who), plain(note) if isinstance(note, str) else ""
 
 
@@ -829,15 +908,28 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
     halted()   # one put on while the key was typed
     if key in keys.held(home, name) or service.branch_there(found.settled[0], branch):
         raise Refused(f"another run connected {called} while the key was typed; run this again for one more account")
-    done = False
-    try:   # the connector reads its key from where keys are kept: it is there for the sign-in, and stays only when everything went well
+    fresh = f"{key}-new-{secrets.token_hex(8)}"   # until it is known to be this account's, it has a name that no settings hold
+    try:   # the connector reads its key from where keys are kept
         try:
-            keys.put(home, name, key, value)
+            keys.put(home, name, fresh, value)
         except (keys.Unavailable, OSError, ValueError) as error:
             raise Refused(f"the key can't be kept on this computer: {error}") from None
-        signed, note = signed_in(found.where(home), {"connector": network, "location": address, "secret": key, "max_a_day": 1})   # tried as the output it will be: the key must have the rights to post too
+        signed, note = signed_in(found.where(home), {"connector": network, "location": address, "secret": fresh, "max_a_day": 1})   # tried as the output it will be: the key must have the rights to post too
         if signed.lstrip("@").lower() != who.lower():
             raise Refused(f"the key signs in as {signed}, not as {who}")
+        try:
+            value = keys.fetch(home, name, fresh)   # as it is now: a token that ends soon was renewed when it was tried
+        except (keys.Unavailable, OSError, ValueError) as error:
+            raise Refused(f"the key can't be read now: {type(error).__name__}") from None
+        if value is None:
+            raise Refused("the key was dropped while it was tried")
+        latest = run.applications(home).get(name)   # a sign-in takes minutes, and the settings may have changed since
+        if latest is None or latest.config is None:
+            raise Refused("its settings can't be used any more")
+        if latest.files != found.files:
+            found, (again, files, wrong) = latest, next((one for one in (service.account_files(latest.files, network, address, held) for held in ((), keys.held(home, name))) if one[0] in (None, called)), (None, None, f"the name {called} was taken meanwhile"))
+            if files is None:
+                raise Refused(wrong)
         try:
             commit, wrong = service.recorded_branch(home, found, files, {"app": name, "job": "nyx-connect", "stage": "account", "kind": network}, branch,
                                                     message=f"nyx: an account at {service.ACCOUNTS[network][0]}, for its owner to merge", base=found.files)
@@ -845,13 +937,29 @@ def account(home, name, address, say=print, secret=None, open=None, ask=None):
             raise Refused(f"nothing was committed: {type(error).__name__}") from None
         if commit is None:
             raise Refused(wrong)
-        done = True
+        mine = key not in keys.held(home, name)
+        try:
+            if not mine:
+                raise Refused(f"a key named {key} was kept meanwhile, and it is left as it is; run this again")
+            keys.put(home, name, key, value)
+        except BaseException as error:   # Ctrl-C too: the settings without their key would stand in the way of the next try
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                run.git(found.settled[0], "branch", "--quiet", "-D", branch)
+            if mine:
+                with contextlib.suppress(keys.Unavailable, OSError, ValueError):
+                    keys.drop(home, name, key)
+            if isinstance(error, (keys.Unavailable, OSError, ValueError)):
+                raise Refused(f"the key can't be kept on this computer: {error}") from None
+            raise
     finally:
-        if not done:
-            with contextlib.suppress(keys.Unavailable, OSError, ValueError):
-                keys.drop(home, name, key)
+        with contextlib.suppress(keys.Unavailable, OSError, ValueError):
+            keys.drop(home, name, fresh)
     noted(home, name, [("key_changed", key), ("signed_in", {"connector": network, "location": address, "secret": key}, signed)])
-    return [f"connected: it signs in as {signed}{f' ({note})' if note else ''}; its key is kept, encrypted for this computer and this account",
+    first = f"connected: it signs in as {signed}{f' ({note})' if note else ''}; its key is kept, encrypted for this computer and this account"
+    import opening   # here, not at the top: it reads this module
+    if pathlib.Path(found.settled[0]).resolve() == opening.place(home, name).resolve():   # settings that Nyx keeps: nothing to push, and a press of the owner's switches it on
+        return [first, "  nothing is posted yet: in Nyx's window, under Launch, press \"Write the first post\". Each post and each reply then waits for your yes to its exact words"]
+    return [first,
             f"  its settings are on the branch {branch} of {found.settled[0]}, one commit on its main branch; nothing was pushed and no pull request is opened",
             *service.branch_steps(found.settled[0], branch, service.origin_repo(found.settled[0])),
             f"  only your merge into the main branch makes it count: then the jobs {called}-posts and {called}-replies run in shadow, and keep what they write on this computer",

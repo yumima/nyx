@@ -36,7 +36,10 @@ class Failing(test_goal.Goal):
     def test_no_line_of_a_private_key_is_given(self):
         begins, ends, body = "-----BEGIN RSA PRIV""ATE KEY-----", "-----END RSA PRIV""ATE KEY-----", "MIIEbody1\nbody2"
         for words, left in ((f"FAIL: a\n{begins}\n{body}\n{ends}\nafter", ("FAIL: a", "after")), (f"FAIL: a\n{begins}\n{body}", ("FAIL: a",)), (f"{body}\n{ends}\nafter", ("after",)),
-                            (f"x = '{begins}\\n{body}\\n{ends}'\nafter", ("after",)), (f"{begins}\n{body}\n{ends}\nbetween\n{begins}\n{body}\n{ends}\nafter", ("between", "after"))):
+                            (f"x = '{begins}\\n{body}\\n{ends}'\nafter", ("after",)), (f"{begins}\n{body}\n{ends}\nbetween\n{begins}\n{body}\n{ends}\nafter", ("between", "after")),
+                            (f"FAIL: a\n{begins}\n{body}\n{ends}{begins}\n{body}\n{ends}\nafter", ("FAIL: a", "after")),
+                            (f"FAIL: a\n{begins}\n{body}\n-----END RSA PRI{begins}\n{body}", ("FAIL: a",)),
+                            (f"FAIL: a\n{begins}\n{body}\n-----END CERTIFICATE-----{begins}\n{body}", ("FAIL: a",))):
             with self.subTest(words):
                 kept = goal.unkeyed(f"$ sh t\nresult: failed\n{goal.SAID}{words}"); self.assertNotIn("body", kept); self.assertIn("$ sh t\nresult: failed", kept)
                 for one in left: self.assertIn(one, kept)
@@ -46,6 +49,12 @@ class Failing(test_goal.Goal):
     def test_a_key_that_the_cut_of_a_long_output_goes_through_is_left_out_whole(self):
         self.listed("sh says.sh", says=f'#!/bin/sh\necho "key AKIA""ABCDEFGHIJKLMNOP"\nprintf "%0{run.TAIL - 11}d\\n" 0\nexit 1\n'); self.check()   # the last TAIL characters begin within the key
         self.assertNotIn("MNOP", self.given()["failing"]); self.assertIn("000", self.given()["failing"])
+    def test_a_whole_key_before_the_cut_leaves_the_end_of_the_output(self):
+        begins, ends = "-----BEGIN RSA PRIV""ATE KEY-----", "-----END RSA PRIV""ATE KEY-----"
+        for lines in (10, 200):   # with 10 the last TAIL characters begin within the key, with 200 in the log after it
+            with self.subTest(lines):
+                kept = goal.unkeyed(f"$ sh t\nresult: failed\n{goal.SAID}" + "\n".join([begins, *["MIIEbody" * 8] * 100, ends, *["a line of the log that says nothing"] * lines, "FAIL: test_a"]))
+                self.assertNotIn("MIIEbody", kept); self.assertTrue(kept.startswith("$ sh t\nresult: failed")); self.assertTrue(kept.endswith("FAIL: test_a")); self.assertLessEqual(len(kept), run.TAIL + 200)
 
 
 for name in [name for name in dir(Failing) if name.startswith("test") and name not in vars(Failing)]: setattr(Failing, name, None)   # those of the class it stands on run there

@@ -5,10 +5,11 @@ import http.client, pathlib, re, subprocess, sys, unittest, unittest.mock, urlli
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import drawing, nyx, run, service, state, suggest, ui
+from browser import Browser
 import test_page_reads_once
 from test_walk import rules
 
-MOST = 21   # programs of one answer and the page after it, with two applications that name no keys
+MOST = 23   # programs of one answer and the page after it, with two applications that name no keys
 Fixture = type("Fixture", (test_page_reads_once.Kept,), {name: value for name, value in vars(test_page_reads_once.Now).items() if not name.startswith("test_")})
 
 
@@ -21,7 +22,7 @@ class Press(Fixture):
         class Counted(real):
             def __init__(self, words, *given, **named): started.append(list(words)); real.__init__(self, words, *given, **named)
         drawing.SETTINGS.clear()
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        conn = Browser(self.server, timeout=30)
         with unittest.mock.patch.object(subprocess, "Popen", Counted):
             conn.request("POST", path, urllib.parse.urlencode({"token": self.key, **form}), {"Content-Type": "application/x-www-form-urlencoded"})
             answer = conn.getresponse(); answer.read(); self.assertEqual(answer.status, 303); where = answer.getheader("Location")
@@ -75,7 +76,7 @@ class Press(Fixture):
 
 class Felt(Fixture):
     def got(self, path):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30); conn.request("GET", path)
+        conn = Browser(self.server, timeout=30); conn.request("GET", path)
         answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer.status, body, answer.headers
     def test_whatever_is_pressed_shows_it_at_once(self):
         told = rules(ui.STYLE); held = {}

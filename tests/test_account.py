@@ -25,7 +25,7 @@ class Account(Fixture):
         self.kept, self.asked, self.said = {}, [], []   # kept: in the place of this computer's own keeping of keys
         self.signs = {"bluesky": "name.example.com", "mastodon": "name"}
         self.notes = {}   # what a network's check says beside the name
-        for name, stand_in in (("put", lambda home, app, name, value: self.kept.__setitem__((app, name), value)), ("get", lambda home, app, name: self.kept.get((app, name))),
+        for name, stand_in in (("put", lambda home, app, name, value: self.kept.__setitem__((app, name), value)), ("get", lambda home, app, name: self.kept.get((app, name))), ("fetch", lambda home, app, name, fully=False: self.kept.get((app, name))),
                                ("held", lambda home, app: sorted(name for owner, name in self.kept if owner == app)), ("drop", lambda home, app, name: self.kept.pop((app, name), None) is not None)):
             patch = unittest.mock.patch.object(keys, name, stand_in); patch.start(); self.addCleanup(patch.stop)
         patch = unittest.mock.patch.object(connectors, "call", self.call); patch.start(); self.addCleanup(patch.stop)
@@ -126,6 +126,17 @@ class Account(Fixture):
         with unittest.mock.patch.object(service.subprocess, "run", broken), self.assertRaises(KeyboardInterrupt): self.account(SKY)
         self.assertEqual((self.kept, self.branches()), ({}, []))
         with unittest.mock.patch.object(keys, "put", side_effect=PermissionError): self.assertIn("can't be kept on this computer", self.refused(SKY))
+    def test_a_key_that_could_not_be_kept_at_the_last_step_leaves_no_settings(self):
+        put = keys.put
+        for error, raised in ((KeyboardInterrupt, KeyboardInterrupt), (keys.Unavailable("full"), connect.Refused)):
+            def last(home, app, name, value):
+                if "-new-" not in name: put(home, app, name, value); raise error
+                put(home, app, name, value)
+            with unittest.mock.patch.object(keys, "put", last), self.assertRaises(raised): self.account(SKY)
+            self.assertEqual((self.kept, self.branches()), ({}, []))
+        def meanwhile(home, app, name, value): put(home, app, name, value); self.kept[("example", "bluesky-key")] = "another"
+        with unittest.mock.patch.object(keys, "put", meanwhile), self.assertRaisesRegex(connect.Refused, "kept meanwhile"): self.account(SKY)
+        self.assertEqual((self.kept, self.branches()), ({("example", "bluesky-key"): "another"}, []))
     def test_what_another_run_connected_meanwhile_is_left_as_it_is(self):
         def slow(question): self.account(SKY); return "another-key"
         with self.assertRaisesRegex(connect.Refused, "another run connected bluesky"): self.account(SKY, secret=slow)

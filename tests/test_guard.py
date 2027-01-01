@@ -143,7 +143,7 @@ class Guard(unittest.TestCase):
             made = config(mode, reads=reads, people=("the-owner", "a-second"))
             made["outputs"]["social"] = {"connector": "mastodon", "location": "https://social.example/@us", "max_a_day": 10, "alone": True} | output
             return made
-        effect, earned = {"job": "fix", "kind": "social", "id": "a1"}, {"earned": guard.nyx.ALONE_AFTER, "alone": True}
+        effect, earned = {"job": "fix", "kind": "social", "id": "a1"}, {"earned": guard.nyx.ALONE_AFTER, "alone": True, "touched": False}
         decision = self.decide(effect, cfg(), **earned)
         self.assertTrue(decision.allowed); self.assertIn("alone: 20 in a row", decision.reason)
         self.assertIn("waits for a yes", self.refused(effect, cfg("approve"), **earned))                       # the mode before it asks every time
@@ -152,11 +152,11 @@ class Guard(unittest.TestCase):
         self.assertIn("needs two people", self.refused(effect, cfg(approvals=2), **earned))
         for other in ({"connector": "mail", "location": "smtps://mail.example"}, {"connector": "./connectors/social.py"}): self.assertIn("can't be taken back", self.refused(effect, cfg(**other), **earned))
         self.assertIn("stranger's text", self.refused(effect, cfg(reads=("feedback",)), **earned)); self.assertIn("stranger's text", self.refused(effect, cfg(), marks=["U"], **earned))
-        self.assertIn("19 of the job's latest", self.refused(effect, cfg(), earned=19, alone=True))
-        for unknown in (None, "20", True, -1): self.assertIn("record is unknown", self.refused(effect, cfg(), earned=unknown, alone=True))
+        self.assertIn("19 of the job's latest", self.refused(effect, cfg(), earned=19, alone=True, touched=False))
+        for unknown in (None, "20", True, -1): self.assertIn("record is unknown", self.refused(effect, cfg(), earned=unknown, alone=True, touched=False))
         self.assertIn("3 times a day at most", self.refused(effect, cfg(), effects_today={"social": 3}, **earned))
         self.assertIn("unknown number", self.refused(effect, cfg(), effects_today={}, **earned))
-        for reason in (self.refused(effect, cfg(alone=False), **earned), self.refused(effect, cfg(), earned=0, alone=True)):
+        for reason in (self.refused(effect, cfg(alone=False), **earned), self.refused(effect, cfg(), earned=0, alone=True, touched=False)):
             self.assertEqual(guard.decide(effect, cfg(alone=False), {**CALM, **earned}).waits, "yes"); self.assertIn("waits for a yes", reason)   # it waits for a person, as before
         self.assertIn("stopped", self.refused(effect, cfg(), stop="the owner said so", **earned))               # the stop comes first
         self.assertIn("in shadow", self.refused(effect, cfg(), demoted={"fix": "shadow"}, **earned))

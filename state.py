@@ -71,11 +71,11 @@ create table if not exists signed (app text, connector text, location text, key 
 create table if not exists reads (app text, source text, location text not null, at real not null, primary key (app, source));   -- when a source was last read, and where it was then
 create table if not exists demotions (app text, job text, mode text not null, reason text not null, at real not null, primary key (app, job));
 create table if not exists suggested (item text, mark text, app text not null, job text not null, kind text not null, engine text not null, model text not null, content text not null, status text not null,
-    came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, at real not null, answered text not null, answered_at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words; answered is what the owner then said, yes, no, words or again, and '' while they said nothing
+    came text not null, label text not null, does text not null, why text not null, wrong_if text not null, missing text not null, cut text not null, short text not null, at real not null, answered text not null, answered_at real not null, primary key (item, mark));   -- what a strong engine suggested for an item as it stood then, which is its mark; content is a fingerprint, never the words; answered is what the owner then said, yes, no, words or again, and '' while they said nothing
 create table if not exists instead (item text primary key, app text not null, job text not null, words text not null, who text not null, at real not null,
     input text not null, stands text not null, why text not null, new text not null);   -- what a person wants done in place of a waiting plan, in their words: the last asking for each plan; input names that asking to the job, stands is asked, nothing (why says why no other plan came) or replaced (by the item new); why beside asked says why the job can't be asked now
 """
-SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "at")   # the columns of `suggested` that hold the suggestion; the answer to it stands beside them
+SUGGESTION = ("item", "mark", "app", "job", "kind", "engine", "model", "content", "status", "came", "label", "does", "why", "wrong_if", "missing", "cut", "short", "at")   # the columns of `suggested` that hold the suggestion; the answer to it stands beside them
 
 
 class Busy(Exception):
@@ -450,6 +450,12 @@ class State:
         """The ids of the items one run made, from Nyx's own record."""
         return [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (run,))]
 
+    def given_since(self, app, since):
+        """What each run of an application's jobs was given since a time, as far as it is kept: [(the run, the ids, the texts, when)]."""
+        rows = self.db.execute("select one.run, one.result, two.result, one.at from steps one join steps two on two.run = one.run and two.name = 'input' where one.name = 'given' and one.at >= ?", (since,)).fetchall()
+        ours = {row[0] for row in self.db.execute("select input from seen where app = ?", (app,))}
+        return [(run, ids, texts, at) for run, given, shown, at in rows if (ids := json.loads(given)) and (texts := json.loads(shown)) and ids[0] in ours]
+
     def made_from(self, id, by=None):
         """What Nyx kept of the run that made an item: (the texts the engine was shown, the ids of everything made from them);
         None when nothing is kept, which is so once steps are forgotten. With `by`, a time, None too when that run was
@@ -459,6 +465,10 @@ class State:
         if not shown:
             return None
         return json.loads(shown[0]), [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (row[0],))]
+
+    def runs_of(self, id):
+        """Every run that made an item or found it again, and when, the first one first: [(run, the time)]."""
+        return [tuple(row) for row in self.db.execute("select run, at from steps where name = ? order by at", (f"made/{id}",))]
 
     def run_of(self, id):
         """The first run that made an item, which is the one `made_from` tells of; None when it is not kept."""
@@ -674,7 +684,7 @@ class State:
         for id, content in old:
             made_for = json.loads(content).get("for")
             self.db.execute("update rounds set revised = (revised = 1 or was != ''), asked = '', was = '' where item = ?", (id,))   # first: one that is emptied is not looked at again
-            self.db.execute("update suggested set why = '', wrong_if = '', missing = '' where item = ?", (id,))
+            self.db.execute("update suggested set why = '', wrong_if = '', missing = '', short = '' where item = ?", (id,))
             self.db.execute("update instead set words = '' where item = ?", (id,))
             self.db.execute("update items set content = ? where id = ?", (json.dumps({"forgotten": True, **({"for": made_for} if isinstance(made_for, str) else {})}), id))
         return len(old)
@@ -708,6 +718,10 @@ class State:
     def against(self):
         """The ids of the effects a person said no to, or wanted taken back, though it couldn't be told whether they are outside."""
         return {row[0] for row in self.db.execute("select substr(about, 9) from said where about like 'against/%'")}
+
+    def own_words(self):
+        """The ids of the effects whose words are Nyx's own, that something somebody wrote of is mended: no job made them, so they count for none."""
+        return {row[0] for row in self.db.execute("select substr(about, 8) from said where about like 'mended/%'")}
 
     def doubted(self):
         """{an effect's id: when it became one of which it couldn't be told}, for each a person answered or let go of since."""
@@ -863,6 +877,15 @@ class State:
         """How the askings of an address since a time went: (answered, failed, unknown)."""
         return tuple(self.db.execute("select coalesce(sum(ok = 1), 0), coalesce(sum(ok = 0), 0), coalesce(sum(ok is null), 0) from tries where app = ? and address = ? and at >= ?",
                                      (app, address, since)).fetchone())
+
+    def last_try(self, app, address, since):
+        """Whether the newest asking of an address was answered: None where there is none since then, or where it can't be told."""
+        row = self.db.execute("select ok from tries where app = ? and address = ? and at >= ? order by at desc, rowid desc limit 1", (app, address, since)).fetchone()
+        return None if row is None or row[0] is None else bool(row[0])
+
+    def waits_for_all(self, app):
+        """The outputs of an application of which its owner said that every post waits for them."""
+        return [row[0].removeprefix(f"waits/{app}/") for row in self.db.execute("select about from said where substr(about, 1, ?) = ?", (len(f"waits/{app}/"), f"waits/{app}/"))]
 
     def forget_tries(self, before):
         """Delete the askings of monitored addresses older than a time."""
@@ -1070,8 +1093,14 @@ class State:
         """Everyone who said yes to this action with this content; nobody when the content changed since."""
         return [row[0] for row in self.db.execute("select who from approvals where id = ? and content = ? order by who", (id, digest(content)))]
 
-    def unapprove(self, id):
-        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew."""
+    def said_under(self, head):
+        """What was last said about each thing whose name begins so: [(the thing, what was said)]."""
+        return [tuple(row) for row in self.db.execute("select about, what from said where substr(about, 1, ?) = ?", (len(head), head))]
+
+    def unapprove(self, id, why=""):
+        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew. With a `why`, which is told where they are asked, it never goes without them."""
+        if why:
+            self.say(f"anew/{id}", why)
         self.db.execute("delete from approvals where id = ?", (id,))
 
     def forget(self, before):

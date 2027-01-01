@@ -9,6 +9,7 @@ in a copy of exactly the commit the owner was shown, with their own sign-ins, af
 person's press leads here: no job, no schedule, no engine, and not the chief. What came of it is what the command and the address
 answered: one that did not end is not known, and is never called live. Going back is the same command on an earlier commit that was live.
 """
+import ipaddress
 import json
 import re
 import time
@@ -79,6 +80,20 @@ def set_up(home, app, command, address, who):
     return service.answer(run.DONE, "nothing was run yet")
 
 
+def told(home, config, job):
+    """What a job that posts is told of the application: its name, and the address people use it at, where one is live; "" for any other job."""
+    if not set(job["makes"]) & set(config.get("outputs", {})):
+        return ""
+    address = way(home.host(), config["name"])[1]
+    host = urllib.parse.urlsplit(address).hostname or ""
+    try:
+        seen = ipaddress.ip_address(host).is_global
+    except ValueError:   # a name: one that others can find has a dot in it, and is none of a home's or an office's own
+        seen = "." in host and not host.endswith((".local", ".localhost", ".lan", ".internal", ".home", ".test", ".home.arpa"))
+    address = address if seen else ""
+    return f"\n\nThe application's name is {config['name']}." + (f" People use it at {address}, and a post may link there." if address else "")
+
+
 def history(home, st, app):
     """What was put live and what came of each, the newest first. One that was begun and is at work no more ended nobody knows how."""
     kept = json.loads(st.said_of(f"deploys/{app}") or "[]")
@@ -108,6 +123,7 @@ def stands(home, st, application):
         base = next((one["commit"] for one in kept if one["came"] == LIVE), "")
         if base != newest:
             waiting = run.git(application.path, "log", "--format=%s", "--max-count=20", f"{base}..{newest}" if base else newest).splitlines()
+            waiting = [one for one in waiting if one != service.IDEA]   # the words it began with are nothing that goes live
             changed = run.git(application.path, "diff", "--name-only", base, newest).splitlines() if base else []
             touched = [name for name in changed if name in command.split() or name in ("package.json", "deploy.sh", "Makefile")]   # what the command itself may run
     except run.subprocess.SubprocessError:   # a commit that is gone

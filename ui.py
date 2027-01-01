@@ -26,6 +26,7 @@ the frame holds SCRIPT, by which Enter sends; its policy names it by its hash, a
 import base64
 import collections
 import contextlib
+import datetime
 import hashlib
 import hmac
 import html
@@ -80,7 +81,7 @@ small { font-size: var(--t-s); } code { font-family: ui-monospace, monospace; ov
 ::selection { background: var(--tint); color: var(--on); } ::placeholder { color: var(--soft); opacity: 1; } a { color: var(--tint); text-decoration-thickness: 1px; text-underline-offset: .2em; } td, .when, .timeline text, .entry small { font-variant-numeric: tabular-nums; }
 a, summary { min-height: 1.75rem; padding: .2rem 0; } a { display: inline-block; max-width: 100%; overflow-wrap: anywhere; } summary { cursor: pointer; } button, select, input[type=text], input[type=datetime-local] { min-height: 1.75rem; }
 header { display: flex; flex: none; flex-wrap: wrap; gap: .35rem; align-items: center; min-height: 3.5rem; padding: .5rem 1.25rem; border-bottom: 1px solid var(--line); }
-header span { color: var(--soft); overflow-wrap: anywhere; } header form { margin-left: auto; } header button { padding: .3rem 1rem; } .foot button { padding: .25rem .75rem; font-size: var(--t-m); }
+header span { color: var(--soft); overflow-wrap: anywhere; } header form { margin-left: auto; } header button { padding: .3rem 1rem; } .foot a.tab { flex: none; } .foot form { min-width: 0; } .foot button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .25rem .75rem; font-size: var(--t-m); }
 .stopped { color: var(--bad); font-weight: 600; }
 main { display: grid; grid-template-columns: minmax(18rem, 26rem) minmax(0, 1fr); min-height: calc(100vh - 4rem); } main > * { min-width: 0; }
 nav { border-right: 1px solid var(--line); padding: .5rem; }
@@ -135,7 +136,7 @@ a.agent:hover { border-color: var(--tint); } .agent b { font-size: var(--t-m); }
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: var(--r-s); background: none; color: inherit; } .judge label { display: inline-flex; align-items: center; min-height: 1.75rem; } .when { margin-left: auto; font-size: var(--t-s); }
 button.run { padding: .1rem .7rem; font-size: var(--t-s); font-weight: 600; border: 1px solid var(--wire); border-radius: 1rem; background: var(--card); color: var(--tint); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; } a.box:focus-visible .card { stroke: var(--tint); stroke-width: 3; }
-pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 34rem; } .hand .judge .why { flex: 1 1 12rem; flex-direction: column; align-items: stretch; } .hand .judge input[type=text] { width: 100%; max-width: none; box-sizing: border-box; } .hand h4 { margin: .6rem 0 0; } pre.sent { font: inherit; padding: .9rem 1.1rem; border-radius: var(--r-m); background: var(--band); margin: .4rem 0; } .answers { margin: 1rem 0; } .answers p { margin: 0 0 .5rem; } .later { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; } .later input { font: inherit; padding: .4rem .6rem; }
+input.secret { -webkit-text-security: disc; } pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 34rem; } .hand .judge .why { flex: 1 1 12rem; flex-direction: column; align-items: stretch; } .hand .judge input[type=text] { width: 100%; max-width: none; box-sizing: border-box; } .hand h4 { margin: .6rem 0 0; } pre.sent { max-height: 24rem; overflow-y: auto; font: inherit; padding: .9rem 1.1rem; border-radius: var(--r-m); background: var(--band); margin: .4rem 0; } .answers { margin: 1rem 0; } .answers p { margin: 0 0 .5rem; } .later { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; } .later input { font: inherit; padding: .4rem .6rem; }
 .ask label { display: flex; flex-direction: column; gap: .3rem; } .judge { flex-wrap: wrap; } .judge .why { display: flex; flex: 1; gap: .4rem; align-items: center; } details { margin: .6rem 0; } summary::marker { color: var(--wire); }
 body.home { display: flex; flex-direction: column; height: 100vh; } body.home > .said { margin: 0; border-radius: 0; }
 .desk { flex: 1; min-height: 0; display: grid; grid-template-columns: 264px minmax(0, 1fr); } .desk.three { grid-template-columns: 264px minmax(0, 1fr) minmax(0, 1.1fr); } .desk > * { min-width: 0; min-height: 0; }
@@ -168,16 +169,23 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .crumbs { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1.25rem 0 -.4rem; color: var(--soft); font-size: var(--t-s); } .crumbs a { color: inherit; }
 .composer { border: 1px solid var(--line); border-radius: 1rem; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 6px 20px rgb(0 0 0 / .05); } .composer:focus-within { border-color: var(--wire); } .composer textarea { display: block; width: 100%; min-height: 7.5rem; field-sizing: content; max-height: 45vh; padding: 1rem 1.1rem .5rem; border: 0; background: none; outline: none; resize: none; } .composer div { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem .6rem .6rem .8rem; } .composer .chip { max-width: 60%; text-decoration: none; font-size: var(--t-s); background: none; } .composer button { padding: .35rem 1rem; border-radius: 1rem; }
 .goal { gap: .5rem; max-width: 40rem; } .goal .tick, .goal .options { margin: 0; padding: 0 1.1rem; font-size: var(--t-s); } .ask .tick { flex-direction: row; align-items: center; gap: .55rem; } .tick input { flex: none; } .tick small { color: var(--soft); } .options > summary { color: var(--soft); } .options > label { margin: .7rem 0; } .options label > small { color: var(--soft); } .goal textarea.lines { min-height: 3.2rem; font: 13px/1.5 ui-monospace, monospace; } .goal:not(:has([name=market]:checked)) .posts { display: none; } .unseen { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; min-height: 0; }
-.setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how input { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
+.in-short { display: flow-root; margin: .6rem 0 1rem; padding: .1rem 0 .1rem .9rem; border-left: 3px solid var(--ink); } .in-short b { display: block; font-size: .8rem; } .in-short small { color: var(--soft); }
+select { appearance: none; padding: .45rem 2rem .45rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background-color: var(--card); color: inherit; } .staff select, select { background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(135deg, var(--soft) 50%, transparent 50%); background-position: right 1.15rem center, right .85rem center; background-size: .3rem .3rem; background-repeat: no-repeat; }
+.how textarea { display: block; width: 100%; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: inherit; resize: vertical; }
+input[type=datetime-local] { padding: .45rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: inherit; } p.meta a { display: inline; padding: 0; }
+.nets { margin-top: 1.25rem; } .tasks.nets > li > details > summary { grid-template-columns: 1.1rem minmax(0, 1fr) auto .6rem; } .tasks.nets > li > details > summary small { grid-column: 3; } .tasks.nets > li > details > summary::after { grid-column: 4; justify-self: end; width: 0; } .nets .task > :first-child { margin-top: .25rem; } .nets .task > :last-child { margin-bottom: 0; }
+.staff label { display: block; margin: .9rem 0 0; } .staff label small { display: block; color: var(--soft); } .staff label > b { display: block; } .staff label > b::first-letter { text-transform: uppercase; } .staff select { display: block; width: 100%; margin: .35rem 0; padding: .55rem 2rem .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-m); background-color: var(--card); color: var(--ink); font: inherit; } .staff .only { margin: .35rem 0; }
+.mid > .ask button.talks { border-color: var(--line); background: none; color: inherit; font-weight: normal; } .mid > .ask button.talks:not([hidden]) ~ button { margin-left: .5rem; } .in-short .hear { display: block; margin-top: .5rem; padding: .1rem .7rem; }
+.setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how label.tick { flex-direction: row; display: flex; align-items: baseline; gap: .5rem; } .shot { margin: .75rem 0; } .shot img { display: block; max-width: min(100%, 26rem); max-height: 20rem; width: auto; height: auto; border: 1px solid var(--line); border-radius: 10px; } .shot figcaption { margin-top: .35rem; color: var(--soft); font-size: .85rem; } .let small { color: var(--soft); } .both { display: flex; flex-wrap: wrap; gap: .5rem; } .how input:not([type=checkbox]) { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part > :last-child, .part > details:last-child > summary:only-child { margin-bottom: 0; } .part h4 { margin: .75rem 0 .35rem; font-size: 1rem; } .part details h4 { font-size: var(--t-s); color: var(--soft); } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
 .tasks { list-style: none; margin: 0 0 1rem; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow: hidden; } .tasks > li + li { border-top: 1px solid var(--line); } .tasks > li > a, .tasks > li > details > summary { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .6rem; padding: .65rem 1rem; color: inherit; text-decoration: none; } .tasks > li > a:hover, .tasks > li > details > summary:hover { background: var(--band); } .tasks > li > details > summary { list-style: none; } .tasks > li > details > summary::-webkit-details-marker { display: none; } .tasks details { margin: 0; } .tasks .dot { align-self: center; margin: 0; } .tasks .no { color: var(--soft); font-variant-numeric: tabular-nums; } .tasks b { font-weight: 500; } .tasks small { color: var(--soft); } .tasks > li > details > summary small, .tasks small.held { grid-column: 2; } .tasks > li > details > summary::after { content: ""; grid-column: 3; grid-row: 1; align-self: center; padding: .17rem; border: solid var(--wire); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); } .tasks .task { padding: 0 1rem 1rem 2.7rem; } .tasks > li.on > a { background: var(--band); } .tasks > li.over { color: var(--soft); }
 .task h4 { margin: .9rem 0 .15rem; font-size: var(--t-s); font-weight: 500; color: var(--soft); } .task p { margin: 0; white-space: pre-wrap; } .task ul { margin: 0; padding-left: 1.1rem; } .task code { padding: 0 .25rem; border-radius: .25rem; background: var(--band); font-size: var(--t-s); }
 .choose { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; margin: 0 0 1.25rem; } .choose details { margin: 0; } .choose details[open] { flex: 1 0 100%; } .choose summary, .way summary { padding: .45rem 1rem; min-height: 2.25rem; border-radius: var(--r-s); border: 1px solid var(--line); list-style: none; width: fit-content; } .choose button, .choose summary, .way button, .way summary { line-height: 1.5; font-size: var(--t-m); } .choose summary::-webkit-details-marker, .way summary::-webkit-details-marker { display: none; } .choose .ask textarea, .way .ask textarea { min-height: 5rem; } .choose details[open] > summary, .way details[open] > summary { margin-bottom: .6rem; background: var(--pill); }
 .need p { margin: .1rem 0; font-size: var(--t-s); } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
-.wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow-wrap: anywhere; } .more > details { margin-left: 1rem; } .more > summary { color: var(--soft); } .wanted p, .came p { margin: .3rem 0; } .closely { padding: .5rem .75rem; border-radius: var(--r-s); background: color-mix(in srgb, var(--gold) 22%, var(--card)); overflow-wrap: anywhere; }
+.wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow-wrap: anywhere; } .more > details { margin-left: 1rem; } .more > summary { color: var(--soft); } .wanted p, .came p { margin: .3rem 0; } .wanted h3 { margin: .7rem 0 .3rem; } .closely { padding: .5rem .75rem; border-radius: var(--r-s); background: color-mix(in srgb, var(--gold) 22%, var(--card)); overflow-wrap: anywhere; }
 .suggested { max-width: 46rem; margin: .6rem 0; overflow-wrap: anywhere; } .suggested.none { font-size: var(--t-s); color: var(--soft); } .suggested p { margin: .2rem 0; } .rests { margin: .5rem 0; } .rests summary b { background: color-mix(in srgb, var(--gold) 22%, var(--card)); border-radius: .3rem; padding: 0 .3rem; } .rests h4 { margin: .6rem 0 .1rem; font-size: var(--t-s); color: var(--soft); } .rests ul { margin: 0; padding-left: 1.1rem; }
 .way:has(details[open]) { flex: 1 0 100%; } .ways { display: flex; flex-wrap: wrap; gap: .5rem; align-items: flex-start; margin: 1rem 0 .4rem; } .way { max-width: 100%; } .way > a { display: block; padding: .45rem .2rem; } .way details { margin: 0; } .way .later { margin: 0; } .way.typed-in { flex: 1 0 100%; } .way.typed-in b { font-size: var(--t-s); font-weight: 500; color: var(--soft); } .way.typed-in code { display: block; font-size: var(--t-s); margin-top: .25rem; padding: .6rem .8rem; border-radius: var(--r-s); background: var(--band); user-select: all; } .then { margin: 0 0 1rem; font-size: var(--t-s); color: var(--soft); }
 .press { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; margin-right: 1.5rem; } .press details { margin: 0; font-size: var(--t-s); }
-.work .ways:not(.wanted .ways, .hand .ways) { position: sticky; bottom: 0; z-index: 1; padding: .6rem 0; background: var(--paper); }
+.work .ways:not(.wanted .ways, .hand .ways) { position: sticky; bottom: 0; z-index: 1; padding: .6rem 0; background: var(--paper); box-shadow: 0 -.75rem .75rem var(--paper); }
 a.go { display: inline-block; padding: .45rem 1rem; border-radius: var(--r-s); background: var(--tint); color: var(--on); text-decoration: none; }
 .came.good { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, var(--card)); } .came.soon { border-color: var(--brass); background: color-mix(in srgb, var(--gold) 16%, var(--card)); } .came.bad { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, var(--card)); }
 .tile { position: relative; } a.yours { position: absolute; top: .8rem; right: .9rem; font-size: var(--t-s); padding: .2rem .8rem; border-radius: 1rem; background: var(--gold); color: var(--on-gold); font-weight: 600; text-decoration: none; } .queue li { margin: .5rem 0; }
@@ -208,8 +216,8 @@ html:has(> body.talk) { height: 100%; } body.talk { display: flex; flex-directio
   table, tbody { display: block; } tr { display: flex; flex-wrap: wrap; border-top: 1px solid var(--line); } td { min-width: 0; max-width: 100%; border-top: 0; } .ties td, .ties td:last-child { width: 100%; } .ties th { padding-right: .75rem; }
   a, summary, button, select, input[type=text], input[type=datetime-local], .judge label { min-height: 2.5rem; } a, summary { padding: .55rem 0; } header a.tab, .hood a.tab, .foot a.tab { padding: .55rem .6rem; } a.yours { top: .4rem; padding: .55rem .8rem; } a.go { padding: .55rem 1rem; }
   .ask textarea, .judge input[type=text], input[type=datetime-local] { width: 100%; min-width: 0; max-width: 100%; } .ask, .judge { max-width: 100%; } .judge .why { flex: 1 1 100%; flex-direction: column; align-items: stretch; } .ties tr:has(th) { display: none; } }
-@media (max-width: 699px) { body.home { height: auto; min-height: 100vh; } .desk, .desk.three { display: flex; flex-direction: column; } .mid { flex: 1; } .mid iframe { min-height: 16rem; } .mid > .ask { position: sticky; bottom: 0; width: 100%; max-width: none; margin: 0; border-width: 1px 0 0; border-radius: 0; box-shadow: none; } .begin { padding-top: 2rem; } .way-of { gap: 0; } .work article { padding: 1.25rem 1rem; } .mid > .ask textarea { min-height: 1.6rem; font-size: 1rem; } .desk aside { border-top: 1px solid var(--line); }
-  .side { flex-flow: row wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); } .side header { flex: 1 0 auto; padding: .5rem .75rem; } .foot { flex: 0 0 auto; margin-left: auto; padding: .5rem .75rem .5rem 0; border: 0; } .side nav, .side > label { flex: 0 0 100%; box-sizing: border-box; order: 1; } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: ""; padding: .17rem; margin-left: auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+@media (max-width: 699px) { .work .ways:not(.wanted .ways, .hand .ways) { position: static; box-shadow: none; } .mid:has(> .fresh) > .ask { width: auto; margin: 0 1rem; border-width: 1px; border-radius: 1rem; } body.home { height: auto; min-height: 100vh; } .desk, .desk.three { display: flex; flex-direction: column; } .mid { flex: 1; } .mid iframe { min-height: 16rem; } .mid > .ask { position: sticky; bottom: 0; width: 100%; max-width: none; margin: 0; border-width: 1px 0 0; border-radius: 0; box-shadow: none; } .begin { padding-top: 2rem; } .way-of { gap: 0; } .work article { padding: 1.25rem 1rem; } .mid > .ask textarea { min-height: 1.6rem; font-size: 1rem; } .desk aside { border-top: 1px solid var(--line); }
+  .side { flex-flow: row wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); } .side header { flex: 1 1 auto; min-width: 0; padding: .5rem .75rem; } .foot { flex: 0 0 auto; margin-left: auto; padding: .5rem .75rem .5rem 0; border: 0; } .side nav, .side > label { flex: 0 0 100%; box-sizing: border-box; order: 1; } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: ""; padding: .17rem; margin-left: auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
   .side > input:checked ~ nav { display: block; } .side > input:focus-visible + label { outline: 2px solid var(--tint); outline-offset: -2px; } }
 button:active, summary:active { opacity: .5; } a:not(nav a):not(.strip a):not(.tab):not(.chip):not(:has(button:active)):active { opacity: .5; }
 a, button, summary { transition: opacity 0s .4s, box-shadow 0s .4s, transform .16s cubic-bezier(.23, 1, .32, 1); } a:active, button:active, summary:active { transition-delay: 0s; } nav a:active, .strip a:active, a.tab:active, a.chip:active { box-shadow: inset 0 0 0 99rem rgb(128 128 128 / .3); }
@@ -237,15 +245,7 @@ def loose(text):
     return "".join(f'<span class="long">{e(part)}</span>' if at % 2 else e(part) for at, part in enumerate(re.split(r"((?:[^\s-]|-(?=\d)){17,})", text)))
 
 
-def shortly(text, most):
-    """A text of at most `most` characters: a longer one ends behind a whole word, or before a pair of backticks it would part, and then in an ellipsis. Only a run that is most of it is cut inside."""
-    if len(text) <= most:
-        return text
-    short, at = text[:most - 1], text.rfind(" ", 0, most)
-    short = text[:at] if at >= most // 2 else short
-    if short.count("`") % 2 and "`" in text[len(short):]:   # one that stands alone, as typed for an apostrophe, parts no pair
-        short = short.rpartition("`")[0].rstrip() or short
-    return short.rstrip() + "…"
+shortly = service.nyx.shortly
 
 
 def cut(text, most, words=e):
@@ -269,6 +269,13 @@ def button(action, token, label, css="", spoken="", **fields):
 def title_of(item):
     """An item's title as the page shows it: without the name of its job, which stands before a change's at the code host."""
     return service.title(item).removeprefix(f'{item.get("job")}: ')
+
+
+def entitled(home, item, open_=None):
+    """An item's title in a list: an answer to somebody is told by whom it answers, since many answers can have the same words."""
+    import hearing   # here, not at the top: it reads the modules this one does
+    who = hearing.WRITER.match(hearing.wrote(home, item, open_)) if item["content"].get("reply_to") else None
+    return f"Reply to {who[1]}" if who else title_of(item)
 
 
 def called(item):
@@ -405,16 +412,24 @@ def careful(one):
     return "".join(f'<p class="{"meta" if line == suggest.SPEAKS else "closely"}">Nyx notes: {coded(line)}</p>' for line in one["careful"]) if one else ""
 
 
-def suggested(one):
-    """What suggest.of says of an item: the suggestion in one line and, folded, its reason and the rest of it; or why there is none. "" for None. Nyx's own sentences are of `careful`."""
-    if one is None or one.get("missing") == suggest.NEXT:   # it comes by itself: nothing to tell yet
+BRIEF = 600   # characters of a post that is read as fast as what would be said of it
+
+
+def in_short(one):
+    """The whole matter in a few words, above all else that is said of an item: an engine's words, and marked as its."""
+    return f'<p class="in-short" data-says="{e(one["short"])}"><b>In short</b> {coded(one["short"])} <small>{e(spoken_of([one["engine"]]))}</small></p>' if one and one.get("short") else ""
+
+
+def suggested(one, quiet=False):
+    """What suggest.of says of an item: the suggestion in one line and, folded, its reason and the rest of it; or why there is none. "" for None. Nyx's own sentences are of `careful`. `quiet`, for a post, says nothing where no engine was asked: whoever reads the words can judge them."""
+    if one is None or one.get("missing") == suggest.NEXT or quiet and one["came"] == suggest.NOT_ASKED:   # it comes by itself: nothing to tell yet
         return ""
     if one["came"] == suggest.SUGGESTED:
         why, label = suggest.says(one["why"]), "merge it" if " merge --no-edit " in one["does"] else one["label"] if one["label"] != service.THERE else "open it again" if one["then"] == service.REOPENED else "merge it"
-        said = (f'<p><b>{e("Suggested: " + label)}</b> <small>by {e(one["engine"])}</small></p>'
+        said = (f'<p><b>{e("Suggested: " + label)}</b> <small>by {e(spoken_of([one["engine"]]))}</small></p>'
                 f'<details><summary>Why, and when this would be wrong</summary><p>Its reason: {coded(why)}</p><p>Wrong if, it says: {coded(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p><p class="meta">{e(one["measured"])}</p></details>')
     else:
-        begins = f"{one['engine']} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
+        begins = f"{spoken_of([one['engine']])} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
         said = f'<p>{coded(begins + (suggest.says(one["missing"]) if one["came"] == suggest.UNTOLD else one["missing"]))}</p>'
     return (f'<div class="suggested{"" if one["came"] == suggest.SUGGESTED else " none"}">{said}' + (f'<p class="meta">{e("It was shown only a part of: " + one["cut"])}</p>' if one["cut"] else "") + "</div>")
 
@@ -430,7 +445,7 @@ def answers(token, item, need, one=None):
     def way(option, first):
         label, does = option["label"], option["does"]
         spoken, css = f"{label}: {called(item)}", "small" if not need["yours"] else "go" if first else ""
-        if label in (service.APPROVE, service.NOW):
+        if label in (service.APPROVE, service.NOW, service.HAND_ON):
             form = button("approve", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"])
         elif label == service.MERGE:
             form = button("merge", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"])
@@ -446,7 +461,7 @@ def answers(token, item, need, one=None):
             form = another_way(token, item)
         elif label in (service.AGAIN, service.FIX):
             form = button("again", token, label, css, spoken, id=item["id"])
-        elif label in (service.REJECT, service.LET_GO, service.WITHDRAW):
+        elif label in (service.REJECT, service.LET_GO, service.WITHDRAW, service.MINE):
             form = button("reject", token, label, css, spoken, id=item["id"], **({"letting": "yes"} if label == service.LET_GO else {}))
         elif label == service.THERE:
             form = f'<a class="{css}" href="{e(need["place"])}"{OUT} aria-label="{e(there(need["place"]) + ": " + called(item))}">{e(there(need["place"]))}</a>'
@@ -513,7 +528,7 @@ def two_lines(item, over=""):
     return ("" if over else f"<p><b>{cut(title_of(item), 120, coded) or e(item['kind'])}</b></p>") + (f"<p>{cut(more, 160, coded)}</p>" if more and more != " ".join(title.split()) else "")
 
 
-def noted(need): return f'<p class="closely">{coded(need["note"])}</p>' if need["note"] else ""
+def noted(need): return f'<p class="{"meta" if need["note"] == service.SURE else "closely"}">{coded(need["note"])}</p>' if need["note"] else ""
 
 
 def based(item):
@@ -542,17 +557,20 @@ def card(home, token, item, apps):
     elif item.get("unsure"):
         about = doubted(item["unsure"])
     elif sent:
-        about = (f'<p class="meta">{e(bound(sent))}</p><pre class="sent">{e(sent["words"])}</pre>' + (f'<p class="meta">{e(sent["more"])}</p>' if sent["more"] else "")
+        answers_ = theirs(home, item)
+        about = answers_ + (f'<p class="meta">{e(bound(sent, bool(answers_)))}</p><pre class="sent">{e(sent["words"])}</pre>{pictured(item)}' + (f'<p class="meta">{e(sent["more"])}</p>' if sent["more"] else "")
                  + (f'<p class="meta">These fields are sent too:</p>{fields(sent["rest"])}' if sent["whole"] and sent["rest"] else ""))
     elif call:
         about = fields(item["content"]) + calls(call)
+    elif any(option["label"] == service.MINE for option in need["options"]):
+        name, about = title_of(item), theirs(home, item)
     else:
         yes = any(option["label"] in (service.APPROVE, service.NOW, service.AGAIN) for option in need["options"])
         name = title_of(item)
-        rest = two_lines(item, name) + (f"<details><summary>All of it</summary>{task(item['content']) if item['kind'] == 'item' else fields(item['content'])}</details>" if yes or len(name) > 120 else "")
+        rest = ("" if one and one.get("short") else two_lines(item, name)) + (f"<details><summary>All of it</summary>{task(item['content']) if item['kind'] == 'item' else fields(item['content'])}</details>" if yes or len(name) > 120 else "")
     head = f'<h2>{cut(name, 120, coded)}</h2><p>{e(need["ask"])}</p>' if name else f'<h2>{e(need["ask"])}</h2>'
     change = f' · <a href="{e(service.linked(item["ref"]) or "/?item=" + item["id"])}"{OUT if service.linked(item["ref"]) else ""}>The change</a>' if item["kind"] == "pull-request" else ""
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one)}{answers(token, item, need, one)}{rest}'
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{"" if sent and len(sent["words"]) <= BRIEF else in_short(one)}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one, bool(sent))}{answers(token, item, need, one)}{rest}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a>{change}</p></section>')
 
 
@@ -572,7 +590,7 @@ def needing(home, token, items, app=""):
     cards += "".join(f'<p><span class="dot wrong"></span><a href="{e("/?" + urllib.parse.urlencode({"only": name, "ask": id}))}">{cut(text, 120, coded)}</a><br><small>{e(name)} · Goal not reached yet</small></p>' for name, id, text in short)
     if not cards:
         work = ", ".join(f'{one["job"]} of {one["app"]} since {moment(one["since"], short=True)}' for one in service.doing(home) if not app or one["app"] == app)
-        cards = f'<h2>Nothing needs you</h2><p class="meta">{e("At work now: " + work if work else "Nothing is at work now")}.</p>'
+        cards = "<h2>Nothing needs you</h2>" + (f'<p class="meta">At work now: {e(work)}.</p>' if work else "")   # no job is not said to be nothing: the chief may be reading, or a goal being checked
     told = "<br>".join(e(line) for line in service.suggestion_lines(service.suggestions(home, app or None)))
     if cards.count('<section class="wanted">') + len(short) > 1:   # beside each other where the window is wide
         cards = f'<div class="cards">{cards}</div>'
@@ -623,11 +641,13 @@ def whole(home, token, item, under=None, told_already=()):
         there = "".join(f' <a href="{e(address)}"{OUT}>{e(address)}</a>' for address in need["there"])
         one = suggest.of(home, item, apps, need)
         asked, _, more = need["ask"].partition(": ") if len(need["ask"]) > 90 else (need["ask"], "", "")   # a long question is its first words, and the rest below them
+        mine = any(option["label"] == service.MINE for option in need["options"])
+        words_first = bool(sent) and not unsure or mine
         if under is None and not (hand or unsure or sent or call) and title_of(item):   # by itself it begins with its name; an effect with its question, and its exact words are under that
             begins_ = f'<h2>{cut(title_of(item), 120, coded)}</h2><p>{e(need["ask"])}{there}</p>'
         else:
-            begins_ = f'<h2>{e(asked)}{there}</h2>{f"<p>{e(more[:1].upper() + more[1:])}</p>" if more else ""}'
-        head = f'{begins_}{careful(one)}{noted(need)}{based(item)}{suggested(one)}{"" if hand else answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
+            begins_ = f'<h2>{e(asked)}{"" if mine else there}</h2>{f"<p class=meta>{there}</p>" if mine and there else ""}{f"<p>{e(more[:1].upper() + more[1:])}</p>" if more else ""}'
+        head = f'{begins_}{"" if sent and len(sent["words"]) <= BRIEF else in_short(one)}{careful(one)}{noted(need)}{based(item)}{suggested(one, bool(sent))}{"" if hand or words_first else answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
         size = "h2" if under is None else "h3"
@@ -652,7 +672,7 @@ def whole(home, token, item, under=None, told_already=()):
         if item["kind"] == "item" and "spec" in left and not theirs:   # a planned task: it is what is opened here
             return f"<h3>The task</h3>{task(item['content'], ())}"
         return (folded("What its engine wrote last", theirs, f"<p>{e(theirs)}</p>") if theirs else "") + (f"<h3>What Nyx measured</h3>{fields(nyxs)}" if nyxs else "") + (folded("What Nyx found" if item["job"] == service.nyx.MONITOR else "What its engine wrote", str(left), fields(left)) if left else "")
-    what = posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else title + content()
+    what = pictured(item) + posting(hand) if hand else doubted(unsure) if unsure else theirs(home, item) + letter(item, sent, bool(theirs(home, item))) if sent else theirs(home, item) if item["kind"] == "item" and item["content"].keys() == {"title", "report"} and theirs(home, item) else fields(item["content"]) + calls(call) if call else title + content()
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
                         **({"reference": item["ref"]} if item["ref"] else {}), **{name: item["content"][name] for name in TECHNICAL if name in item["content"]}})
     lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('stage', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td>"
@@ -665,27 +685,64 @@ def whole(home, token, item, under=None, told_already=()):
     shares = "".join(f"<p>{e(line)}</p>" for line in item.get("shares_told", ()))
     by = f'<p class="meta">{e(item["app"])} · {e(item["job"])} · {e(moment(item["made"]))}{seen}</p>' if under is None or seen else ""
     fold = lambda name, body: f"<details><summary>{e(name)}</summary>{body}</details>" if body else ""
-    first, then = (what + answers(token, item, need), "") if hand and need else ("", what)   # what is to be posted stands before the question whether it was
+    first, then = (what + answers(token, item, need, None if hand else one), "") if need and (hand or words_first) else ("", what)
+    asks = "" if need and mine else asks   # what somebody wrote is not right or wrong   # what is to be posted stands before the question whether it was
     shown = seeing(home, token, item["app"], item["content"].get("commit"), f"/?item={item['id']}") if item["kind"] == "pull-request" and item["status"] in service.OPEN else ""
     return (f'{head}{shown}{first}{asks}{by}{asked}{merge}{shares}{where}{then}{fold("The change", makers(item) + changed(change) if change else "")}'
             f'<details class="more"><summary>Details</summary>{fold("Technical details", technical)}{fold("How Nyx got here", f"<table>{lines}</table>" if lines else "")}'
             f'{fold("As a case for .nyx/cases/" + item["job"] + ".toml", "<pre>" + e(as_case) + "</pre>" if as_case else f"<p>No case can be made of it: {e(no_case)}.</p>" if no_case else "")}</details>')
 
 
-def bound(sent):
-    """Where an effect goes, what it answers and its subject, in one line."""
-    return " · ".join(part for part in (f'to {sent["to"]}', f'an answer to {sent["reply_to"]}' if sent["reply_to"] else "", f'subject: {sent["subject"]}' if sent["subject"] else "") if part)
+def bound(sent, told=False):
+    """Where an effect goes, what it answers and its subject, in one line; what it answers is left out where it is `told` beside it."""
+    return " · ".join(part for part in (f'to {sent["to"]}', f'an answer to {sent["reply_to"]}' if sent["reply_to"] and not told else "", f'subject: {sent["subject"]}' if sent["subject"] else "") if part)
 
 
-def letter(item, sent):
+def pictured(item):
+    """The picture a post goes out with, the very one that is sent, and what it says of it to those who can't see it."""
+    import pictures   # here, not at the top: it reads the modules this one does
+    one = pictures.of(item)
+    return "" if one is None else (f'<figure class="shot"><img src="/picture?{e(urllib.parse.urlencode({"app": item["app"], "sha": one["sha256"]}))}" alt="{e(one["shows"])}" width="{int(one["width"])}" height="{int(one["height"])}">'
+                                   f'<figcaption>{e(one["shows"])} <small>{e(one["name"])}</small></figcaption></figure>')
+
+
+def letter(item, sent, told=False):
     """An effect as it is sent: where it goes, its words with the disclosure line in a box, how long it is, then its other fields."""
     head = "What is sent" if item["status"] in (*service.OPEN, run.DRAFT) else "Its words, with the output's disclosure line as it is now"
-    where = bound(sent)
+    where = bound(sent, told)
     size = f'{sent["length"]} characters' if sent["most"] is None else f'{sent["length"]} of {sent["most"]} characters'
     given = "<p class=meta>This connector is given these fields too.</p>" if sent["whole"] else ""
-    return (f'<h3>{e(head)}</h3><p class="meta">{e(where)}</p><pre class="sent">{e(sent["words"])}</pre><p class="meta">{size}</p>'
+    return (f'<h3>{e(head)}</h3><p class="meta">{e(where)}</p><pre class="sent">{e(sent["words"])}</pre><p class="meta">{size}</p>{pictured(item)}'
             + (f'<p class="meta">{e(sent["more"])}</p>' if sent["more"] else "")
             + (f'<h3>Why</h3>{given}{fields(sent["rest"])}' if sent["rest"] else ""))
+
+
+def passed_over(home, config):
+    """What people wrote that led to nothing, folded: for its owner to see that nobody was missed."""
+    import hearing   # here, not at the top: it reads the modules this one does
+    st = home.state()
+    try:
+        left = hearing.unheard(st, config)
+    finally:
+        st.db.close()
+    if not left:
+        return ""
+    rows = ""
+    for text in left[:20]:
+        head, _, words = text.partition("\n\n")
+        who = hearing.WRITER.match(head)
+        at = re.search(r"https://[^\s,]+", head[who.end():] if who else head)   # behind the writer's name, which can hold an address too
+        rows += f'<h4>{e(who[1]) if who else "Somebody"}</h4><pre class="sent">{e(words)}</pre>' + (f'<p class="meta"><a href="{e(at[0])}"{OUT}>Open it</a></p>' if at else "")
+    return f'<details class="let"><summary>Led to nothing <small>{len(left)}</small></summary><p class="meta">Nyx made no answer and no report of these.</p>{rows}</details>'
+
+
+def theirs(home, item):
+    """What somebody wrote that this is about or answers, in a box of its own; "" where there is none."""
+    import hearing   # here, not at the top: it reads the modules this one does
+    words = hearing.wrote(home, item)
+    head, _, rest = words.partition("\n\n")
+    who = hearing.WRITER.match(head)
+    return f'<h3>What {e(who[1]) if who else "they"} wrote</h3><pre class="sent">{e(rest if who and rest else words)}</pre>' if words else ""
 
 
 def posting(hand):
@@ -706,7 +763,7 @@ def doubted(unsure):
 def rewording(token, item):
     """The form that changes an effect's words. A browser drops the first line break of a textarea, so one stands before the words."""
     hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"])))
-    return (f'<details><summary>Change the words</summary><form class="ask" method="post" action="/edit">{hidden}'
+    return (f'<details><summary>{e(service.REWORD)}</summary><form class="ask" method="post" action="/edit">{hidden}'
             f'<label>The words, without the disclosure line<textarea name="text" required>\n{e(item["content"]["text"])}</textarea></label><button aria-label="{e("Keep these words: " + called(item))}">Keep these words</button></form></details>')
 
 
@@ -762,9 +819,9 @@ def changed(text):
 
 def makers(item):
     """Who makes a change: the engines whose work is in it, from Nyx's own record, and for which of the application's jobs."""
-    made = item.get("makers") or ["an engine that is not known"]
-    later = f', revised by <b>{e(", ".join(made[1:]))}</b>' if made[1:] else ""
-    return f'<p class="meta makers">Made by <b>{e(made[0])}</b>{later} · {e(item["job"])}</p>'
+    made = item.get("makers")
+    later = f', revised by <b>{e(spoken_of(made[1:]))}</b>' if made and made[1:] else ""
+    return f'<p class="meta makers">Made by <b>{e(spoken_of(made[:1]) if made else "an engine that is not known")}</b>{later} · {e(item["job"])}</p>'
 
 
 def beside(change, shut, opens, shuts, by=""):
@@ -791,12 +848,25 @@ def decider(need):
     return "you" if need["yours"] else "the chief" if need.get("chief") else "nobody"
 
 
+def waiting_of(app, job, inbox):
+    """The tags that say of what a job has open whom it waits for, each (its class, its words); gold only where that is the owner."""
+    counts = collections.Counter(decider(item["need"]) for item in inbox if (item["app"], item["job"]) == (app, job))
+    return [(kind, f"{counts[who]} {words}") for who, kind, words in (("you", "tag open", "needs you" if counts["you"] == 1 else "need you"), ("the chief", "tag", "with the chief"), ("nobody", "tag", "waiting")) if counts[who]]
+
+
+def stands_now(id, said, inbox):
+    """How one thing a job made stands, in the words of its card: what is in the inbox by whom it waits for, anything else as `said`, the record's word. A pull request that is open and asks nobody for anything stays open."""
+    item = next((item for item in inbox if item["id"] == id), None)
+    if item is None:
+        return said
+    return {"you": "needs you", "the chief": "with the chief", "nobody": "open" if said == "open" else "waiting"}[decider(item["need"])]
+
+
 def waits_for(pictures, inbox):
     """The same pictures, where each job's card says of what it has open whom it waits for; gold only where that is the owner."""
     for one in pictures:
         for node in (node for node in one.get("nodes", ()) if node["kind"] == "job"):
-            counts = collections.Counter(decider(item["need"]) for item in inbox if (item["app"], item["job"]) == (one["app"], node["name"]))
-            node["waits"] = [(kind, f"{counts[who]} {words}") for who, kind, words in (("you", "tag open", "needs you" if counts["you"] == 1 else "need you"), ("the chief", "tag", "with the chief"), ("nobody", "tag", "waiting")) if counts[who]]
+            node["waits"] = waiting_of(one["app"], node["name"], inbox)
     return pictures
 
 
@@ -1039,13 +1109,14 @@ def commits(found, opened):
             + ("<table>" + "".join(row(one) for one in found) + "</table>" if found else "<p class=meta>No application can be read.</p>"))
 
 
-def crew(found, lines, said=None):
-    """Every agent as a card: what it is for, who does its work, what it is doing, and what became of what it made."""
+def crew(found, lines, said=None, inbox=()):
+    """Every agent as a card: what it is for, who does its work, what it is doing, whom what it has open waits for, by the `inbox`, and what became of the rest."""
     def one(agent):
         dot = STANDS.get(agent["state"], "wrong")
         word = f'working since {moment(agent["since"], short=True)}' if agent["state"] == "working" else f"rests until {run.begins_again()}" if agent["state"] == "resting" else agent["state"]
         record = agent["record"]
-        tags = "".join(f'<span class="tag {name}">{record[name]} {label}</span>' for name, label in (("right", "right"), ("wrong", "wrong"), ("open", "open"), ("unjudged", "not judged"), ("refused", "refused")) if record.get(name))
+        tags = "".join(f'<span class="{kind}">{words}</span>' for kind, words in waiting_of(agent["app"], agent["job"], inbox))
+        tags += "".join(f'<span class="tag {name}">{record[name]} {label}</span>' for name, label in (("right", "right"), ("wrong", "wrong"), ("unjudged", "not judged"), ("refused", "refused")) if record.get(name))
         where = "/?" + urllib.parse.urlencode({"app": agent["app"], "box": "job/" + agent["job"]})
         runs = "".join(f'<span class="dot {CAME[ran["came"]][0]}" title="{CAME[ran["came"]][1]}{" · " + took(ran["took"]) if took(ran["took"]) else ""}"></span>' for ran in agent["runs"][-12:])   # its last runs, oldest first
         last = took(agent["runs"][-1]["took"]) if agent["runs"] and agent["runs"][-1]["at"] >= (agent["ran"] or 0) else ""   # only of the run the line is about: one that found nothing new is not in the list
@@ -1083,7 +1154,7 @@ def boxed(box, inbox=()):
     def word(one):
         verdict = one.get("verdict")
         return f'<span class="tag {e(verdict["verdict"])}">{e(verdict["verdict"])}</span> {e(verdict["why"])}<br>' if verdict else ""
-    listed = "".join(f'<a href="/?item={e(one["id"])}">{cut(title_of(one), 90, coded) or e(one["kind"])}<br><small>{word(one)}{e(one["status"])} · {e(one["kind"])} · {e(moment(one["changed"]))}</small></a>' for one in box["items"])
+    listed = "".join(f'<a href="/?item={e(one["id"])}">{cut(title_of(one), 90, coded) or e(one["kind"])}<br><small>{word(one)}{e(stands_now(one["id"], one["status"], inbox))} · {e(one["kind"])} · {e(moment(one["changed"]))}</small></a>' for one in box["items"])
     items = f'<h3>What it made, the judged first</h3><nav class="list">{listed}</nav>' if listed else '<h3>Lately</h3><p class="meta">Nothing yet.</p>'
     if box["kind"] != "job":
         ends = "read by" if box["kind"] == "reading" else "made by"
@@ -1097,7 +1168,7 @@ def boxed(box, inbox=()):
                                          + "".join(f'<p class="meta">{e(moment(one["at"]))} · {e(one["cause"])}</p><pre class="words">{e(one["said"]) or "the engine said nothing"}</pre>' for one in box["nothing"]))
     return (f'<h2>{e(box["name"])}</h2><p class="meta">job · {e(box["app"])} · <b>{e(box["mode"])}</b> · {e(box["schedule"]).replace("_", " ")} · last ran {e(moment(box["ran"]) or "never")}</p><p>{e(box["purpose"])}</p>{open_now(box, inbox)}'
             f'<dl><dt>now</dt><dd>{e(state)}</dd><dt>engine</dt><dd>{e(service.by_words(box))}</dd><dt>reads</dt><dd>{e(", ".join(box["reads"]))}</dd>'
-            f'<dt>makes</dt><dd>{e(", ".join(box["makes"]))}</dd><dt>record</dt><dd>{e(service.said(box["record"]))}{", " + str(box["record"]["open"]) + " open" if box["record"].get("open") else ""}</dd>'
+            f'<dt>makes</dt><dd>{e(", ".join(box["makes"]))}</dd><dt>record</dt><dd>{e(service.said(box["record"]))}{"".join(", " + words for _, words in waiting_of(box["app"], box["name"], inbox))}</dd>'
             f'<dt>on its present instructions</dt><dd>{e(service.said(box["present"]))}</dd><dt>cases</dt><dd>{e(service.cases_words(box["cases"]))}</dd>{f"<dt>ended</dt><dd>{e(ended)} in the last {service.WEEK_OF_ENDS} days</dd>" if ended else ""}</dl>'
             f'{items}<h3>What it last did</h3>{"<table>" + lines + "</table>" if lines else "<p class=meta>Nothing recorded yet.</p>"}'
             f'{idle}<h3>Its instructions, from the main branch</h3><pre class="words">{e(box["instructions"]) or "none"}</pre>'
@@ -1118,6 +1189,9 @@ def short(text):
     if len(line) <= 60:
         return line
     clause = re.split(r"\s*(?:[:;]|[.!?](?=\s)|\s\(?1[.)])", line, maxsplit=1)[0]
+    if len(clause) < 15 and re.match(r"\s*:", line[len(clause):]):   # a name before a colon says too little alone: its sentence does
+        sentence = re.split(r"[.!?](?=\s)", line, maxsplit=1)[0]
+        return sentence if len(sentence) <= HEADING else line
     clause = re.sub(r"(?:[\s,]+(?:so|that|to|and|or|by|with|for|as|such|which|in|of|the|a|e\.g|i\.e))+$", "", clause)
     return clause[:1].upper() + clause[1:] if len(clause) >= 15 else line
 
@@ -1245,7 +1319,7 @@ def pieces(home, app, inbox):
             mine.sort(key=lambda one: (one["made"], one["id"]))
             at_it = {held[0] for one in mine if (held := coming(one)) and held[1]}
             told |= at_it
-            title = short(asking["text"]) if asking else title_of(mine[0]) or mine[0]["kind"]
+            title = short(asking["text"]) if asking else entitled(home, mine[0], st) or mine[0]["kind"]
             found.append(Piece(title, *stands(asking, mine, max(mine, key=lambda one: one["changed"], default=None)), {"ask": asking["id"]} if asking else {"item": shown_first(mine, inbox)["id"]}, asking, tuple(mine), bool(at_it)))
     finally:
         st.db.close()
@@ -1399,10 +1473,25 @@ def result_of(home, token, one):
 def went_down(token, app, out, can):
     """What is live does not answer: since when, what is being done about it, and the way back to the version before."""
     host = e(urllib.parse.urlsplit(out["address"]).hostname or out["address"])
-    looks = f'<a href="/?ask={e(out["ask"])}">The cause is being looked for</a>, and what mends it is built like any change.' if out["ask"] else "If it stays down, its chief has the cause looked for."
+    looks = f'<a href="/?ask={e(out["ask"])}">The cause is being looked for</a>, and what mends it is built like any change.' if out["ask"] and not out["outside"] else f'<a href="/?ask={e(out["ask"])}">Nothing in the project explains it.</a> Look at its host and its address: the cause is most likely there.' if out["outside"] else "If it stays down, its chief has the cause looked for."
     old = out["before"]
     return (f'<div class="warns" role="alert"><p><b>{host} is down</b> since {e(moment(out["since"], short=True))}: {e(out["cause"])}</p><p class="meta">{looks}</p>'
             + (button("deploy", token, f"Go back to {old['commit'][:7]}", "go", f"Put commit {old['commit'][:7]} of {app} live again", app=app, commit=old["commit"]) if old and can else "") + "</div>")
+
+
+def alarm(home, token, app):
+    """The same above whatever is open at an application's home: what is down comes before all that is done. "" while it answers, or where it can't be told."""
+    import deploy, outage   # here, not at the top: they read the modules this one does
+    application = run.applications(home).get(app)
+    if application is None or application.config is None:
+        return ""
+    st = home.state()
+    try:
+        out = outage.now(home, st, app)
+        at = deploy.stands(home, st, application) if out else None
+        return went_down(token, app, out, bool(at["command"]) and not at["runs"]) if out else ""
+    finally:
+        st.db.close()
 
 
 def staying(home, token, app):
@@ -1421,11 +1510,15 @@ def launch(home, token, app, said=""):
     application = run.applications(home).get(app)
     if application is None or application.config is None:
         return '<h2>Launch</h2><p class="stopped">Its settings can&#x27;t be used now.</p>'
-    import outage   # the same
+    import campaign, outage   # the same
     st = home.state()
     try:
         out = outage.now(home, st, app)
-        at, posts = deploy.stands(home, st, application), [one for one in st.items(app=app) if one["job"] == "marketing"]
+        config = application.config
+        writes = {name for name, one in config["jobs"].items() if name == "marketing" or set(one["makes"]) & set(config.get("outputs", {}))}   # who speaks to the public for it
+        at, every = deploy.stands(home, st, application), st.items(app=app)
+        planned = {item["id"] for one in campaign.found(home, st, app) for item, _ in one["posts"]}   # told of under their occasion
+        posts, reports = [one for one in every if one["job"] in writes and one["kind"] != "item" and one["id"] not in planned], [one for one in every if one["job"] == "feedback"]
     finally:
         st.db.close()
     told = f'<div class="said" role="status">{e(said)}</div>' if said else ""
@@ -1460,26 +1553,227 @@ def launch(home, token, app, said=""):
     import opening   # here, not at the top: it reads the modules this one does
     if job is None and service.nyx.settings_folder(application.path, home.config / "apps").resolve() != opening.place(home, app).resolve():   # Nyx writes in no settings but those it keeps
         market = part("off", "Marketing", "off", '<p class="meta">Its settings are in a repository of their own. A job that writes posts is added there, in .nyx/app.toml.</p>')
+    elif (ready_ := opening.account_ready(application))[0]:
+        market = part("skip", "Marketing", "connected", f'<p><a href="{e(ready_[1])}"{OUT}>{e(ready_[1])}</a></p><p class="meta">An agent writes posts from what the application can do, and answers what people write there. Each waits for your yes, and then Nyx sends it.</p>'
+                      + button("market-on", token, "Write the first post", "go", f"Switch on {ready_[0]} for {app}", app=app))
     elif job is None:
         market = part("off", "Marketing", "off", f'<p class="meta">An agent writes posts from what the application can do. Each one waits for your yes.</p><form class="how" method="post" action="/market"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">'
-                      '<label>Your account <small>may stay empty: then posts are drafts</small><input type="text" name="posts" maxlength="150" spellcheck="false" autocapitalize="none" placeholder="https://x.com/name"></label><button>Write the first post</button></form>')
+                      '<label>Your account <small>may stay empty: then posts are drafts</small><input type="text" name="posts" maxlength="150" spellcheck="false" autocapitalize="none" placeholder="https://x.com/name"></label><button>Write the first post</button></form>'
+                      f'<p class="meta">Here you post them yourself. To have Nyx send them after your yes, connect the account under <a href="/?{e(urllib.parse.urlencode({"only": app, "view": "links"}))}">Connections</a>.</p>')
     else:
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
-        listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
-        market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
+        listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(entitled(home, one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in [one for one in posts if one["status"] not in (run.REJECTED, run.REFUSED)][-3:][::-1])   # what was turned down stays under Done
+        market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>' + (button("market-ask", token, "Write the first post", "go", f"Write the first post of {app}", app=app) if job["enabled"] else ""))
+    could, let_ = opening.may_post(application), bounds_of(home, app)
+    gone = "".join(f'<p class="meta">{e(output)} can&#x27;t post by itself now.</p>' + button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") for output, one in let_.items() if output not in could and not one.get("off"))
+    market = market.removesuffix("</section>") + "".join(let_post(home, token, app, application, output) for output in opening.may_post(application)) + gone + (of_it(home, token, app) if at["address"] and now else "") + "</section>"
     # operations
     watched = service.addresses(home, app=app)
     rows = "".join(f'<li><span class="dot {"wrong" if one["down"] else "fine" if one["answered"] else "skip"}"></span><div><b>{e(one["address"])}</b><small>{e(service.uptime(one))}, last 7 days</small></div></li>' for one in watched)
     ops_ = part("wrong" if any(one["down"] for one in watched) else "fine" if watched else "skip", "Operations", "down" if any(one["down"] for one in watched) else "watched" if watched else "nothing to watch yet",
                 f"<ul>{rows}</ul>{staying(home, token, app)}" if watched else '<p class="meta">Once it is live at an address, Nyx asks that address every five minutes and tells you when it is down.</p>')
-    return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{ops_}</div>'
+    # what its users write
+    said_, where_, does = [one for one in reports if one["status"] != run.REJECTED], opening.listens(config), opening.hands(home)
+    if "feedback" in config["jobs"]:
+        listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded)}</b><small>{e(one["status"])}</small></a></li>' for one in said_[-3:][::-1])
+        users = part("fine" if config["jobs"]["feedback"]["enabled"] else "off", "Your users", f'{len(said_)} report{"" if len(said_) == 1 else "s"}' if config["jobs"]["feedback"]["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing was reported yet. Nyx looks once an hour.</p>')
+    elif service.nyx.settings_folder(application.path, home.config / "apps").resolve() != opening.place(home, app).resolve() or "planner" not in config["jobs"]:
+        users = ""
+    else:
+        choose = ('<label>Where they write <select name="where">' + "".join(f'<option value="{e(one)}">{e(config["sources"][one]["location"])}</option>' for one in where_) + "</select></label>") if where_ else \
+            '<label>Where they write <small>the issues of a project at GitHub, or a feed</small><input type="text" name="where" maxlength="150" required spellcheck="false" autocapitalize="none" placeholder="https://github.com/you/shop/issues"></label>'
+        with_ = " and the figures of your accounts" if opening.counts(config) else ""
+        users = part("off", "Your users", "off", f'<p class="meta">What users write is sorted into reports, and what they need is planned as work. Nothing of it is built or merged without your own yes.</p><form class="how" method="post" action="/listen"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">{choose}'
+                     + (f'<label class="tick"><input type="checkbox" name="leave" value="yes" required><span>{e(spoken_of(does["outside"]))} may read what they write <small>It plans and builds what they need, so their words{with_} leave this computer, through your own sign-in.</small></span></label>' if does["outside"] else "") + "<button>Turn it into work</button></form>")
+    left = passed_over(home, config)
+    users = users.removesuffix("</section>") + left + "</section>" if users else part("skip", "Your users", "", left) if left else ""
+    return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{occasion(home, token, app, config)}{ops_}{users}</div>'
+
+
+def occasion(home, token, app, config):
+    """One occasion told at every account at once: the form that asks for its posts, and then each post as it is sent, with the time it is for and its own yes."""
+    import campaign, connect, links   # here, not at the top: they read the modules this one does
+    def called_(output):
+        """An account by its network's own name, and by its output's too where that says more."""
+        network = links.network_of(config["outputs"][output]) if output in config["outputs"] else ""
+        title = links.TITLES.get(network, connect.NETWORKS.get(network, {}).get("title", output).removesuffix(", by hand"))
+        return title if output == network or title == output else f"{title}, {output}"
+    places, now = campaign.accounts(config), datetime.datetime.now()
+    if not places or not config["jobs"]["marketing"]["enabled"]:
+        return ""
+    st = home.state()
+    try:
+        told = [one for one in campaign.found(home, st, app) if not one["posts"] or any(item["status"] != run.REJECTED for item, _ in one["posts"])]   # one of which every post was turned down is none
+        times = {item["id"]: st.not_before(item["id"], run.agreed(config, item)) for one in told for item, _ in one["posts"]}
+    finally:
+        st.db.close()
+    shown, asked = "", {one["id"]: one["state"] for one in service.asks(home, app=app)}
+    for number, one in enumerate(told):
+        rows = ""
+        for item, at in one["posts"]:
+            item, by_hand = service.shown(item), config["outputs"][item["kind"]]["connector"] == service.nyx.BY_HAND
+            sent, due = service.sending(home, item), at if at > now.timestamp() else None
+            when = datetime.datetime.fromtimestamp(times[item["id"]] or at)
+            stands = f"goes out {when:%b %-d, %H:%M}" if item["status"] == run.HELD and times[item["id"]] else "yours to post" if item["status"] == run.YOURS else "posted" if item["status"] == run.DONE else f"for {when:%b %-d, %H:%M}" if item["status"] == run.WAITING else item["status"]
+            yes = ""
+            if item["status"] == run.WAITING:
+                hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("view", "launch"), ("of", app)))
+                time_ = "" if by_hand else f'<input type="hidden" name="timed" value="yes"><input type="datetime-local" name="at" required value="{f"{when:%Y-%m-%dT%H:%M}" if due else ""}" aria-label="When it goes out at {e(called_(item["kind"]))}">'
+                yes = "" if sent is None and not by_hand else f'<form class="later" method="post" action="/approve">{hidden}{time_}<button class="go" aria-label="Approve the post for {e(called_(item["kind"]))}">{"Approve" if by_hand else "Approve for this time"}</button></form>'
+            why = f'<p class="meta">{e(item["reason"])}</p>' if item["status"] not in (run.DONE, run.YOURS) and ("anew" in item["reason"] or item["status"] in (run.REFUSED, run.UNKNOWN) or "is down" in item["reason"]) else ""
+            worded = [(name[:1].upper() + name[1:], words) for name, words in service.worded(config["outputs"][item["kind"]], {name: value for name, value in item["content"].items() if name != "picture"})] if by_hand else []
+            copied_ = "".join(f'<h4>{e(name)}</h4><pre class="sent copy">{e(words)}</pre>' for name, words in worded)
+            rows += f'<details{" open" if item["status"] == run.WAITING else ""}><summary>{e(called_(item["kind"]))} <small>{e(stands)}</small></summary>{copied_ + pictured(item) if by_hand else letter(item, sent).partition("</h3>")[2] if sent else fields(item["content"])}{why}{yes}<p><a href="/?item={e(item["id"])}">Edit or reject</a></p></details>'
+        if not one["posts"]:
+            rows = f'<p class="meta">{"Its posts are being written." if asked.get(one["id"]) in ("waiting", "working") else "No post came of it."}</p>'
+        rows += f'<p class="meta">Nothing was written for {e(", ".join(map(called_, one["missing"])))}.</p>' if one["missing"] else ""
+        body = f'<h4>{cut(one["about"], 120)} <small>{datetime.datetime.fromtimestamp(one["starts"]):%b %-d, %H:%M}</small></h4>{rows}'
+        shown += body if number == 0 else f'<details><summary>{e(shortly(one["about"], 80))}</summary>{rows}</details>'
+    first = (now + datetime.timedelta(days=1)).replace(hour=9, minute=0)
+    form = (f'<details{"" if told else " open"}><summary>{"Plan another" if told else "Plan it"}</summary><p class="meta">One post is written for each account: {e(", ".join(map(called_, places)))}. You approve each, and it goes out at its time. They hold back while it is down, and once you take one of them back.</p>'
+            f'<form class="how" method="post" action="/occasion"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><label>What it is about<textarea name="about" maxlength="{campaign.ABOUT}" required rows="3"></textarea></label>'
+            f'<label>When <input type="datetime-local" name="at" required value="{first:%Y-%m-%dT%H:%M}"></label><button>Write the posts</button></form></details>')
+    waits = sum(item["status"] == run.WAITING for one in told for item, _ in one["posts"])
+    return f'<section class="part"><h3><span class="dot {"needs" if waits else "fine" if told else "off"}"></span>Launch day<small>{f"{waits} waiting for you" if waits else "posted" if told and all(one["posts"] and all(item["status"] == run.DONE for item, _ in one["posts"]) for one in told) else "planned" if told else "not planned"}</small></h3>{shown}{form}</section>'
+
+
+def of_it(home, token, app):
+    """The newest picture Nyx took of the live page, for a post to use, and the press that takes another."""
+    import pictures   # here, not at the top: it reads the modules this one does
+    names, taking = pictures.taken(home, app), pictures.TAKING.get(app, "")
+    last = f'<figure class="shot"><img src="/picture?{e(urllib.parse.urlencode({"app": app, "name": names[0]}))}" alt="The live page as it was when this was taken"><figcaption>{e(names[0])}</figcaption></figure>' if names else ""
+    told = "One is being taken." if taking == "busy" else f"The last one could not be taken: {taking}." if taking else ""
+    return (f'<details class="let"><summary>A picture of it <small>{"posts may use it" if names else "none yet"}</small></summary><p class="meta">A post can show the live page as it is now. Every post with a picture waits for your yes.</p>{last}'
+            + (f'<p class="meta">{e(told)}</p>' if told else "") + ("" if taking == "busy" else f'<form class="how" method="post" action="/picture-take"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><label>Which page <small>may stay empty: then the first one</small><input type="text" name="page" maxlength="500" spellcheck="false" autocapitalize="none" placeholder="/#sample"></label><button aria-label="{e(f"Take a picture of {app}")}">Take a picture of it</button></form>') + "</details>")
+
+
+def bounds_of(home, app):
+    """What each account of an application may post without a yes, as run.autopost tells it."""
+    st = home.state()
+    try:
+        return run.autopost(home, st, app)
+    finally:
+        st.db.close()
+
+
+def let_post(home, token, app, application, output):
+    """What one account may post without a yes: the owner's own bounds, set with one press and taken back with another, and how far the jobs are from earning it."""
+    import opening   # here, not at the top: it reads the modules this one does
+    nyx, bounds = service.nyx, bounds_of(home, app).get(output)
+    grant, off = (home.host() or {}).get("applications", {}).get(app, {}), bool(bounds and bounds.get("off"))
+    bounds = None if off else bounds
+    table, set_ = application.config["outputs"][output], bounds or {}
+    least, most = nyx.AUTO_AFTER
+    st = home.state()
+    try:
+        makers = st.makers()
+        rows = []
+        for job in [job for job in opening.may_post(application)[output] if application.config["jobs"][job]["mode"] in ("approve", "alone")]:
+            latest = next((makers.get(one["id"]) for one in sorted(st.items(app=app), key=lambda one: -one["changed"]) if one["job"] == job and one["kind"] == output and makers.get(one["id"])), None)
+            rows.append((job, run.earned(st, application.config, job, latest, output) or 0 if latest else 0, "U" in nyx.risks(application.config["jobs"][job], application.config)))
+        unseen = bounds is not None and run.fallen(st, application.config, run.own_addresses(home.host(), app)) is None
+    finally:
+        st.db.close()
+    after = set_.get("after", nyx.ALONE_AFTER)
+    counted = "".join(f"<li>{e(job)}: {min(count, takes)} of {takes} approved in a row</li>" for job, count, answers in rows for takes in [max(after, nyx.ALONE_AFTER if answers else 0)])
+    fields = (f'<label>Posts by itself after this many in a row that you approved unchanged<input type="number" name="after" min="{least}" max="{most}" value="{after}" required></label>'
+              f'<label>At most this many a day<input type="number" name="a_day" min="{nyx.AUTO_A_DAY[0]}" max="{nyx.AUTO_A_DAY[1]}" value="{set_.get("a_day", nyx.ALONE_A_DAY)}" required></label>'
+              f'<label>Only between <small>may stay empty</small><input type="text" name="hours" maxlength="11" placeholder="08:00-20:00" value="{e(set_.get("hours", ""))}"></label>'
+              f'<label>Always ask me about <small>words, with commas between; money, law, health, children and threats always are</small><input type="text" name="never" maxlength="500" value="{e(", ".join(set_.get("never", [])))}"></label>'
+              f'<label class="tick"><input type="checkbox" name="replies" value="yes"{" checked" if set_.get("replies") else ""}><span>Answer people too <small>who write to this account, after {nyx.ALONE_AFTER} approved in a row at least, and never about the words above</small></span></label>')
+    older = not off and grant.get("alone") == "open" and table.get("alone") is True
+    state_ = "waits: nothing has told lately that your address is up" if unseen else "on, within your bounds" if bounds is not None else "on, by the application's own settings" if older else "off: every post waits for your yes"
+    return (f'<details class="let"><summary>{e(output[:1].upper() + output[1:])} posts by itself <small>{e(state_)}</small></summary><p class="meta">{e(table["location"])}. A post by itself links to your own addresses alone, names nobody, and waits for you while your application is down. One that you take back ends it until it is earned again.</p>{f"<ul class=meta>{counted}</ul>" if bounds is not None else ""}'
+            f'<form class="how" method="post" action="/by-itself"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><input type="hidden" name="output" value="{e(output)}">{fields}<button name="on" value="yes">{"Save" if bounds is not None else "Let it post within these"}</button></form>'
+            + (button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") if bounds is not None or older else "") + "</details>")
+
+
+def links_view(home, token, app, said=""):
+    """Where an application is connected to, for its owner: each network with its account or the form that connects one, and the way to who builds it and who writes about it."""
+    import connect   # here, not at the top: they read the modules this one does
+    import links
+    told = f'<div class="said" role="status">{e(said)}</div>' if said else ""
+    application = run.applications(home).get(app)
+    if application is None or application.config is None:
+        return '<h2>Connections</h2><p class="stopped">Its settings can&#x27;t be used now.</p>'
+    words = lambda text: re.sub(r"https://[^\s,;:()]*[^\s,;:().]|http://127[0-9.:]+/nyx", lambda one: f'<a href="{one[0]}"{OUT}>{one[0]}</a>' if one[0].startswith("https") else f"<code>{one[0]}</code>", e(text))
+    found, hidden = links.rows(home, app), lambda **fields: "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in {"token": token, "app": app, **fields}.items())
+    drawn = ""
+    for one in found:
+        going, accounts = one["going"], one["accounts"]
+        state_ = "connecting" if going.get("state") == "busy" else ("you post by hand" if one["by_hand"] else "not connected") if not accounts else "by hand" if one["by_hand"] else "connected" if all(each["ok"] for each in accounts) else "needs you"
+        dot = {"connecting": "busy", "connected": "fine", "by hand": "fine", "needs you": "needs"}.get(state_, "off")
+        body = "".join(f'<p><a href="{e(each["place"])}"{OUT}>{e(each["place"])}</a><br><small class="meta">{"" if each["said"] == state_ else e(each["said"])}</small></p><div class="both">'
+                       + (button("link-try", token, "Check it", "", f"Check {each['place']}", app=app, output=each["output"], kind=each["kind"]) if each["held"] else "")
+                       + (button("link-off", token, "Stop writing for it" if one["by_hand"] else "Disconnect", "", f"Disconnect {each['place']}", app=app, output=each["output"], kind=each["kind"]) if each["held"] or one["by_hand"] else "") + "</div>" for each in accounts)
+        if one["note"]:
+            body += f'<p class="meta">{e(one["note"][:1].upper() + one["note"][1:])}.</p>'
+        if going.get("state") == "busy":
+            body += f'<p>{e(going["said"])}.</p>' + (f'<p><a class="chip" href="{e(going["page"])}"{OUT}>Sign in at {e(one["title"])}</a></p>' if going["page"] else "")
+        elif going.get("state") == "failed":
+            body += f'<p class="stopped">Not connected: {e(going["said"])}</p>'
+        elif going.get("state") == "left":
+            body += f'<p class="meta">{e(going["said"][:1].upper() + going["said"][1:])}.</p>'
+        about = f'<p class="meta">{words(one["needs"])}.</p>' + (f'<p class="meta">{words(one["terms"][:1].upper() + one["terms"][1:])}.</p>' if one["terms"] else "")
+        if going.get("state") != "busy" and (not accounts or not all(each["ok"] for each in accounts)):
+            if one["by_hand"]:
+                form_ = about + button("link", token, "Write posts for it", "", f"Write posts for {one['title']}", app=app, network=one["network"])
+            else:
+                fields = "".join(f'<label>{e(label)}<input type="text"{" class=secret" if secret else ""} name="{name}" maxlength="{links.LONGEST}" autocomplete="off" spellcheck="false" autocapitalize="none" value="{"" if secret else e(going.get("address", ""))}"{"" if name == "own" and one["network"] == "x" else " required"}></label>' for name, label, secret in one["fields"])
+                form_ = about + f'<form class="how" method="post" action="/link" autocomplete="off">{hidden(network=one["network"])}{fields}<button>Connect</button></form>'
+            body += ("<h4>Connect it again</h4>" if accounts else "") + form_
+        drawn += f'<li><details{" open" if going else ""}><summary><span class="dot {dot}"></span><b>{e(one["title"][:1].upper() + one["title"][1:])}</b><small>{e(state_)}</small></summary><div class="task">{body}</div></details></li>'
+    ticks = "".join(f'<label class="tick"><input type="checkbox" name="net.{name}" value="yes"{" checked" if name in links.offered(home, app) else ""}><span>{e(links.TITLES.get(name, connect.NETWORKS[name]["title"]))}</span></label>' for name in links.ORDER)
+    to = lambda view: "/?" + urllib.parse.urlencode({"only": app, "view": view})
+    return (f'<h2>Connections</h2>{told}<p class="meta">A key you type here is kept encrypted on this computer, once the network says it belongs to the account. Each post waits for your yes until you say otherwise under <a href="{e(to("launch"))}">Launch</a>.</p>'
+            f'<ul class="tasks nets">{drawn}</ul><details><summary>Choose the networks</summary><form class="how" method="post" action="/links">{hidden()}{ticks}<button>Save</button></form></details>'
+            f'<p class="meta">Which AI does which work is under <a href="{e(to("team"))}">Team</a>, where your users write and what is watched under <a href="{e(to("launch"))}">Launch</a>, and every AI of this computer under <a href="/?view=connections">Setup</a>.</p>')
+
+
+def team_view(home, token, app, said=""):
+    """Who does what for an application now: each job with the engine that does it and the one Nyx would take, and how many tasks are built side by side. One press writes all of it."""
+    import decide   # here, not at the top: it reads the modules this one does
+    import staff
+    told = f'<div class="said" role="status">{e(said)}</div>' if said else ""
+    application, host = run.applications(home).get(app), home.host() or {}
+    if application is None or application.config is None:
+        return '<h2>Team</h2><p class="stopped">Its settings can&#x27;t be used now.</p>'
+    found, known, grant = staff.suggested(home, app), staff.records(home, app), host.get("applications", {}).get(app, {})
+    rows, builders = "", False
+    for job, one in found.items():
+        now, offered = grant.get("engines", {}).get(job, ""), [(name, "") for name in one["could"]]
+        gone = lambda kept, among: [(kept, f"{spoken_of([kept])}, not available now")] if kept and kept not in [name for name, _ in among] else []   # what is set stays what is chosen, whatever can be asked at this moment
+        builds = staff.builds(application.config, job)
+        builders = builders or builds
+        by = by_engine(home, app, application.config, job) or "nobody can now"
+        does_ = f"{one['why']}." if one["engine"] else "No engine that is connected may do this."
+        kept = "; ".join(f"{spoken_of([name])} so far: {staff.said(known[name])}" for name in one["could"] if name in known) if builds else ""
+        only = len(offered) < 2
+        choice_ = f'<span class="only">{e(by)}</span>' if only and not now else picked("job." + job, [("", "Nyx chooses" if now else f"Nyx chooses: {by}"), *offered, *gone(now, offered)], now, one["engine"])
+        first = "The only one that can." if only and one["engine"] else f"Suggested: {spoken_of([one['engine']])}, {does_}" if one["engine"] else does_
+        rows += f'<label><b>{e(job.replace("-", " "))}</b><small>{e(application.config["jobs"][job]["purpose"])}</small>{choice_}<small>{e(first)}{e(" " + kept + "." if kept else "")}</small></label>'
+        if builds and (len(offered) > 1 or grant.get("spare", {}).get(job)):
+            rows += f'<label><b>{e(job.replace("-", " "))}, second</b><small>takes over the tasks the plan calls hard, and what the first can&#x27;t finish</small>{picked("spare." + job, [("", "Nobody"), *offered, *gone(grant.get("spare", {}).get(job, ""), offered)], grant.get("spare", {}).get(job, ""), one["spare"])}</label>'
+    chief, chiefs = grant.get("chief", ""), [(name, "") for name, table in staff.ready(home).items() if staff.judges(table)]
+    if chief and chief not in dict(chiefs):
+        chiefs.append((chief, f"{spoken_of([chief])}, not available now"))
+    if chief and len(chiefs) > 1:
+        rows += f'<label><b>chief</b><small>approves plans, reviews and merges changes</small>{picked("chief", chiefs, chief, "")}</label>'
+    if builders and any(table["runs"] == "outside" for table in staff.ready(home).values()):
+        most = service.nyx.TASKS_AT_ONCE
+        rows += f'<label><b>Tasks at the same time</b><small>as many as the plan has that need nothing of each other, and this computer has room for; about {staff.together()} here. Each is an agent of its own. A model on this computer takes one at a time.</small>{picked("at_once", [(str(number), f"up to {number}" if number > 1 else "one") for number in range(1, most + 1)], str(grant.get("at_once", 1)), str(staff.together()))}</label>'
+    return f'<h2>Team</h2>{told}<p class="meta">Which engine does which work. A change holds from the next piece of work on.</p><form class="staff how" method="post" action="/team"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">{rows}<button>Save</button></form>'
 
 
 def brief(one):
     """How a piece of work stands, in a few words: what the owner is asked for, or who has it."""
+    if one.group == "done" and len(one.items) == 1 and one.items[0]["content"].keys() == {"title", "report"} and one.items[0]["status"] == run.REJECTED:
+        return one.how.replace(run.REJECTED, "answered by you", 1)
     if one.group != "needs":
         return f"{one.who} · {one.how}"
     waiting = [item for item in one.items if item["status"] in service.OPEN]
+    if waiting and all(item["kind"] == "item" and item["content"].keys() == {"title", "report"} for item in waiting):
+        return "Yours to answer"
     plans, changes = (sum(item["kind"] == kind for item in waiting) for kind in ("item", "pull-request"))
     if plans and one.ask and len(waiting) == plans:
         return "Plan ready to approve"
@@ -1502,7 +1796,8 @@ def under_way(home, one):
     if one.group != "working" or one.place[0] != 0:
         return ""
     app = one.ask["app"] if one.ask else one.items[0]["app"] if one.items else ""
-    since = next((each["since"] for each in service.doing(home) if (each["app"], each["job"]) == (app, one.who)), None)
+    at_it = service.at_work(service.doing(home), app, one.who) or {}
+    since, reads = at_it.get("since"), at_it.get("review")   # `reads` is the job that reads the change before it is proposed
     st = home.state()
     try:
         before = [run_["took"] for run_ in st.last_runs(app, one.who, 5) if run_["came"] == "worked" and run_["took"] is not None]
@@ -1510,9 +1805,11 @@ def under_way(home, one):
         st.db.close()
     config = service.settings(run.applications(home), app)
     makes = config["jobs"].get(one.who, {}).get("makes", ()) if config else ()
+    engine = by_engine(home, app, config, reads or one.who, () if reads else sorted({*(at_it.get("with") or {}).values()}))
     import decide   # here, not at the top: it reads the modules this one does
     chief = decide.chief_of(home.host(), app)
-    does, then = (("is checking whether the goal was reached", "All tasks are merged. It runs the tests on the main branch and looks at the result as a whole.") if one.who == "chief" and one.how == "checks the goal"
+    does, then = ((f"is reading the change that {one.who} made", "Nothing to do now. What it finds wrong is told with the change.") if reads
+                  else ("is checking whether the goal was reached", "All tasks are merged. It runs the tests on the main branch and looks at the result as a whole.") if one.who == "chief" and one.how == "checks the goal"
                   else ("is reading what waits", "Nothing to do now. What it approves goes on by itself, and you are asked only what it can't decide.") if one.who == "chief" and one.how.startswith("reviews")
                   else ("is reading the project and writing the plan", "Nothing to do now. The chief approves the tasks, and asks you only what it can't decide." if chief else "Nothing to do now. The tasks appear here, and none is built before you approve them.") if "item" in makes and not one.items
                   else ("is building", "Nothing to do now. The chief reviews each change, and asks you only what it can't decide." if chief else "Nothing to do now. Each change appears here for you to review.") if "pull-request" in makes else ("is at work on it", "Nothing to do now. What it makes appears here."))
@@ -1520,9 +1817,25 @@ def under_way(home, one):
     told = service.outputs(home, app, one.who, running=True, most=1) if makes_change and since is not None else []
     name = told[0]["name"] if told and told[0]["live"] and told[0]["at"] >= since else ""   # one left by a run that died is not this run's
     said = service.output(home, app, name) if name else None
-    for_ = "" if since is None else " · just begun" if time.time() - since < 60 else f" · {took(max(90, time.time() - since))}"
-    return (f'<div class="at-it" role="status"><p><span class="dot busy"></span><b>{e(one.who)}</b> {does}{for_}</p>'
-            f'{f"<p>Now {e(held)}: it goes on by itself.</p>" if (held := service.no_room(home, app)) else ""}<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before else ""}</p>{so_far(service.touched(home, app, name) if name else None, said)}</div>')
+    begun = at_it.get("review since", since)
+    for_ = "" if begun is None else " · just begun" if time.time() - begun < 60 else f" · {took(max(90, time.time() - begun))}"
+    return (f'<div class="at-it" role="status"><p><span class="dot busy"></span><b>{e(reads or one.who)}</b>{f" ({e(engine)})" if engine else ""} {does}{for_}</p>'
+            f'{f"<p>Now {e(held)}: it goes on by itself.</p>" if (held := service.no_room(home, app)) else ""}<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before and not reads else ""}</p>{so_far(service.touched(home, app, name) if name else None, said)}</div>')
+
+
+def by_engine(home, app, config, job, at_it=()):
+    """Which engine does this job, as a person calls it, and whether it is on this computer; "" where that can't be told. `at_it` names those that are at work on its tasks now, where that is known."""
+    host = home.host() or {}
+    if not config or job not in config["jobs"]:
+        return ""
+    names = [name for name in at_it if name in host.get("engines", {})]
+    if not names:
+        st = home.state()
+        try:
+            names = [name for name in [service.engine_of(engines.available(host, home), job, config, host, st, app)["engine"]] if name]
+        finally:
+            st.db.close()
+    return " and ".join(spoken_of([name]) + (", on this computer" if host["engines"][name]["runs"] == "local" else "") for name in names)
 
 
 def so_far(files, said):
@@ -1535,6 +1848,11 @@ def so_far(files, said):
             + (f'<details><summary>Every step so far <small>{len(lines)}</small></summary><pre class="said live">{e(said["text"])}</pre></details>' if len(lines) > 1 else ""))
 
 
+def made_of(plan, items):
+    """The changes made of a plan that still count: one that was sent back is to be made anew, so it is none."""
+    return [item for item in items if item["kind"] == "pull-request" and item["content"].get("for") == plan["id"] and not (item["reason"] or "").startswith((service.SENT_BACK, service.HAD_AGAIN))]
+
+
 def way_of(one, chief=False):
     """The way of what was asked, from its goal to its merge, with where it stands now: what is told is what Nyx's record holds of it."""
     plans, changes = ([item for item in one.items if item["kind"] == kind] for kind in ("item", "pull-request"))
@@ -1543,15 +1861,17 @@ def way_of(one, chief=False):
     waiting = sum(item["status"] in service.OPEN for item in plans)
     kept = [item for item in plans if item["status"] == run.DONE]
     merged = sum(item["status"] == run.DONE for item in changes)
-    left = sum(not any(change["content"].get("for") == item["id"] for change in changes) for item in kept)   # approved, and no change made of it yet
+    left = sum(not made_of(item, changes) for item in kept)   # approved, and no change made of it yet
     review = sum(item["status"] in service.OPEN for item in changes)
     if one.group == "done" and not merged:   # it ended before anything of it was merged: its steps would promise what never comes
         return ""
-    at = 1 if waiting or not plans and not changes else 3 if review else 2 if left and one.group != "done" else 4
+    at = 2 if one.building and one.group == "working" else 1 if waiting or not plans and not changes else 3 if review else 2 if left and one.group != "done" else 4
     checked = one.who == "chief" and one.how.startswith(("goal reached", "checks the goal", "could not check")) or one.how == "Goal not reached yet" or chief and one.group != "done"   # only where somebody looks at the whole is that a step
     if at == 4 and one.how.startswith("goal reached"):
         at = 5
-    now = {1: "ready for you" if plans else "being written", 2: f"{len(kept) - left} of {len(kept)} built", 3: "with the chief" if one.who == "chief" else f"{review} waiting for you", 4: {"checks the goal": "being checked", "Goal not reached yet": "not reached yet"}.get(one.how, "") if checked else "", 5: ""}[at]
+    needs = [item.get("need") or {} for item in plans if item["status"] in service.OPEN]
+    has = "ready for you" if any(need.get("yours") for need in needs) else "with the chief" if any(need.get("chief") for need in needs) else "waiting"
+    now = {1: has if plans else "being written", 2: f"{len(kept) - left} of {len(kept)} built", 3: "with the chief" if one.who == "chief" else f"{review} waiting for you", 4: {"checks the goal": "being checked", "Goal not reached yet": "not reached yet"}.get(one.how, "") if checked else "", 5: ""}[at]
     steps = "".join(f'<li class="{"past" if number < at else "now busy" if number == at and one.group == "working" and one.place[0] == 0 else "now" if number == at else "next"}"{" aria-current=step" if number == at else ""}><strong>{name}</strong>{f"<small>{e(now)}</small>" if number == at and now else ""}</li>'
                     for number, name in enumerate(("Goal", "Plan", "Build", "Review", *(["Result"] if checked else []))))
     return f'<ol class="way-of" aria-label="How far it is">{steps}</ol>'
@@ -1559,19 +1879,29 @@ def way_of(one, chief=False):
 
 def tasks_of(one, inbox, item, waits):
     """The tasks of an asking, each with how it stands: (what is drawn, the ids it tells of). `waits` says of a task what it waits for. A task whose change is there leads to that. ("", set()) where it has fewer than two."""
-    plans = sorted((each for each in one.items if each["kind"] == "item"), key=lambda each: (each["made"], each["id"]))
+    plans, place, over = [], {}, set()
+    for each in sorted((each for each in one.items if each["kind"] == "item"), key=lambda each: (each["made"], each["id"])):
+        at = place.get(each["id"][:8], (each["made"], each["id"]))
+        if each["status"] == run.REPLACED:   # the one that was made in its stead stands where it stood
+            place[each["reason"].removeprefix("item ").partition(" ")[0]] = at
+            over.add(each["id"])
+        else:
+            plans.append((at, each))
+    plans = [each for _, each in sorted(plans, key=lambda one: one[0])]
     if not one.ask or len(plans) < 2:
         return "", set()
-    yours, rows, shown = {each["id"] for each in inbox if each["need"]["yours"]}, [], set()
-    building = next((each["id"] for each in plans if each["status"] == run.DONE and not waits.get(each["id"]) and not any(change["content"].get("for") == each["id"] for change in one.items)), "") if one.building else ""   # they are taken in their order
+    yours, rows, shown = {each["id"] for each in inbox if each["need"]["yours"]}, [], over
+    building = next((each["id"] for each in plans if each["status"] == run.DONE and not waits.get(each["id"]) and not made_of(each, one.items)), "") if one.building else ""   # they are taken in their order
     for plan in plans:
-        change = max((each for each in one.items if each["kind"] == "pull-request" and each["content"].get("for") == plan["id"] and not (each["reason"] or "").startswith(service.SENT_BACK)), key=lambda each: each["made"], default=None)
+        change = max(made_of(plan, one.items), key=lambda each: each["made"], default=None)
         about = change or plan
         shown |= {plan["id"], about["id"]}
         dot, state = (("fine", "merged") if change and change["status"] == run.DONE else ("needs", "review" if change else "approve") if about["id"] in yours
                       else ("busy", "building") if plan["id"] == building else ("skip", "to do") if not change and plan["status"] == run.DONE else ("skip" if about["status"] in service.OPEN else "", about["status"]))
         here = item is not None and item["id"] in (plan["id"], about["id"])
         held = "" if here else waits.get(plan["id"], "")   # a sentence, which goes under the title, not beside it
+        if held.endswith(("no pull request was made for it yet", "its pull request is not merged yet")) and any(f"waits for {title_of(other)[:80]!r}: " in held for other in plans):
+            held = ""   # it waits for one above it in this very list, which is taken in its order
         rows.append(f'<li class="{"on" if here else ""}"><a href="/?item={e(about["id"])}"{" aria-current=true" if here else ""}><span class="dot {dot}"></span><b>{cut(title_of(plan), 120, coded)}</b><small{" class=held" if held else ""}>{e(held or state)}</small></a></li>')
     return f'<ol class="tasks">{"".join(rows)}</ol>', shown
 
@@ -1640,6 +1970,8 @@ def at_work_now(home, app, one):
 
 PLUS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>'
 ROCKET = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.500M4 7.500l4-4 4 4M3 13.500h10"/></svg>'
+TIES = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.700 9.300a2.800 2.800 0 0 0 4 0l2-2a2.830 2.830 0 0 0-4-4l-.800.800M9.300 6.700a2.800 2.800 0 0 0-4 0l-2 2a2.830 2.830 0 0 0 4 4l.800-.800"/></svg>'
+PEOPLE = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8.200 5.500a2.200 2.200 0 1 1-4.400 0a2.200 2.200 0 0 1 4.400 0M2 13c.300-2.500 1.800-3.700 4-3.700s3.700 1.200 4 3.700M10.500 3.400a2.200 2.200 0 0 1 0 4.200M11.700 9.500c1.400.500 2.200 1.700 2.400 3.500"/></svg>'
 WORDS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7.500h-6l-3 2.500v-2.500h-2z"/></svg>'
 
 
@@ -1648,9 +1980,9 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
     application as service.projects tells of it, `work` what `pieces` tells, or None where it can't be read, and `on` the entry that is open: "new", "chief", "done" or a piece."""
     def to(**more): return e("/?" + urllib.parse.urlencode({"only": app, **more}))
     def entry(one):
-        small = brief(one)
+        small, down = brief(one), one.group == "working" and bool(one.items) and one.items[0]["job"] == service.nyx.MONITOR
         return (f'<a class="entry{" on" if one is on else ""}" href="{to(**one.where)}"><b title="{e(one.title)}">{coded(shortly(one.title, 56))}</b>'
-                f'<small title="{e(small)}"><span class="dot {one.group} {one.dot}"></span>{e(small)}</small></a>')
+                f'<small title="{e(small)}"><span class="dot {one.group} {"wrong" if down else one.dot}"></span>{e(small)}</small></a>')
     def group(name):
         mine = [one for one in work or () if one.group == name]
         listed = mine[:LATEST] if name == "done" else mine
@@ -1661,9 +1993,9 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
         return f"<h3>{GROUPS[name]}</h3>{rows}" if mine else ""
     drawn = "".join(map(group, GROUPS)) if work is not None else '<p class="stopped">Its work can&#x27;t be read now.</p>'
     mine = next((one for one in found if one["name"] == app), None)
-    wrong = [] if work is None else [UNLISTED] if mine is None else [f'Halted: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
+    wrong = [] if work is None else [UNLISTED] if mine is None else [f"Paused: nothing is built, sent or asked. To go on, in a terminal: nyx resume {app}" if mine["stop"] and mine["name"] in now["alone"] and not now["stop"] else f'Paused: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
     return (f'<div class="side"><header>{brand(now, inbox, chosen)}</header><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app, True)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
-            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now)}</div></div>')
+            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "links" else ""}" href="{to(view="links")}">{TIES}Connections</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now, app)}</div></div>')
 
 
 def cannot(home, app):
@@ -1910,10 +2242,11 @@ def name_step(home, token, doing):
 def engine_step(home, token, doing):
     """The coding agents installed here, each with a button that tries and connects it; one with a key is the terminal's."""
     import connect   # here, not at the top: it reads the modules this one does
-    here = connect.agents_here()
-    if here:
+    here, near = connect.agents_here(), connect.models_here()
+    if here or near:
         agents = ('<ul class="rows-of">' + "".join(f'<li class="agent-row"><b>{e(spoken_of([name]))}</b>{button("begin-engine", token, "Connect", "go", "Connect " + name, engine=name)}</li>' for name in here)
-                  + '</ul><p class="meta">It uses the sign-in you already have. Connecting tries it twice, which can take a few minutes.</p>')
+                  + "".join(f'<li class="agent-row"><b>{e(spoken_of([name]))}<small> a model on this computer</small></b>{button("begin-engine", token, "Connect", "" if here else "go", "Connect " + name, engine=name)}</li>' for name in near)
+                  + '</ul><p class="meta">' + ("A coding agent uses the sign-in you already have. " if here else "") + "Connecting tries it, which can take a few minutes." + (" With both, the coding agent plans and reviews, and the model here builds." if here and near else "") + "</p>")
     else:
         agents = ("<p>No coding agent Nyx knows is found on this computer.</p>"
                   + "".join(f"<p>{e(name)}: " + re.sub("`(.+?)`", r"<code>\1</code>", e(connect.HOW[name])) + "</p>" for name in connect.AGENTS) + '<p><a href="/">Look again</a></p>')
@@ -1992,6 +2325,50 @@ def spoken_of(names):
     return " and ".join(dict.fromkeys(" ".join(word.capitalize() for word in name.removesuffix("-strong").split("-")) for name in names))
 
 
+def team(home, token):
+    """Who does the work of a project that is begun now, a line for each, and those of this computer that could be connected to it."""
+    import connect   # here, not at the top: it reads the modules this one does
+    import opening
+    does, there = opening.hands(home), {name.removesuffix("-strong") for name in connected(home)}
+    called = lambda name: e(spoken_of([name])) + ("<small> on this computer</small>" if name in connect.LOCAL else "")
+    rows = [(does["plans"], "plans"), (does["chief"], "is the chief: reviews, merges and checks the result"), (does["builds"], "builds what is planned")]
+    whose = {}
+    for name, what in rows:
+        if name:
+            whose.setdefault(spoken_of([name]), (name, []))[1].append(what)
+    lines = "".join(f'<li class="agent-row"><b>{called(name)}</b><span>{e(", ".join(what))}</span></li>' for name, what in whose.values())
+    more = "".join(f'<li class="agent-row"><b>{called(name)}</b>{button("begin-engine", token, "Connect", "", "Connect " + name, engine=name)}</li>' for name in (*connect.agents_here(), *connect.models_here()) if name not in there)
+    return f'<ul class="rows-of team" aria-label="Who does the work">{lines}{more}</ul>' if lines else ""
+
+
+ROLES = ("plans", "chief", "builds", "spare", "at_once")   # what the form that begins a project asks of who does what
+
+
+def picked(name, offered, now, suggested_, says=spoken_of):
+    """A choice among engines, the suggested one marked."""
+    return f'<select name="{e(name)}">' + "".join(f'<option value="{e(one)}"{" selected" if one == now else ""}>{e(words or says([one]))}{" (suggested)" if one == suggested_ else ""}</option>' for one, words in offered) + "</select>"
+
+
+def who_does_what(does, typed):
+    """Who does what in a project that is begun now: each role with the engine Nyx suggests and why, for the owner to change."""
+    import opening   # here, not at the top: it reads the modules this one does
+    import staff
+    names = lambda listed: [(one, "") for one in dict.fromkeys(filter(None, listed))]
+    def role(name, words, why, offered, suggested_):
+        return f'<label>{words} {picked(name, offered, typed.get(name) or suggested_, suggested_)}<small>{e(why)}</small></label>' if len(offered) > 1 else ""
+    could = [does["builds"], *does["others"]]
+    rows = (role("plans", "Plans the work", "a strong one: everything after rests on the plan", names(does["models"]), does["plans"])
+            + role("chief", "Reviews and merges", "a strong one that only reads, and another than the one that builds", names(does["chiefs"]), does["chief"])
+            + role("builds", "Builds", does["why"], names(could), does["builds"])
+            + (role("spare", "Takes over what is hard", "and what the first one can't finish", [*names([does["spare"], *could]), (opening.NOBODY, "Nobody")], does["spare"] or opening.NOBODY) if len(could) > 1 else ""))
+    most = staff.together() if does["outside"] else 1
+    if does["outside"]:
+        rows += role("at_once", "Tasks at the same time", "where the plan has that many that need nothing of each other; this computer has room for " + str(most), [(str(number), f"up to {number}" if number > 1 else "one") for number in range(1, service.nyx.TASKS_AT_ONCE + 1)], str(most))
+    who = [(spoken_of([does[one]]), what) for one, what in (("plans", "plans"), ("chief", "reviews"), ("builds", "builds"), ("spare", "takes over what is hard")) if does[one]]
+    team = "; ".join(f"{name} {run.listed([what for other, what in who if other == name], str)}" for name in dict.fromkeys(name for name, _ in who))   # the suggestion in one line, to open and change
+    return f'<details class="options staff"{" open" if any(typed.get(one) for one in ROLES) else ""}><summary>{e(team)}</summary>{rows}</details>' if rows else ""
+
+
 def idea_step(home, token, typed=None):
     """A project from an idea alone: one field, and what else there is to say folded under it. "" while an engine is missing, which the list below says."""
     import opening   # here, not at the top: it reads the modules this one does
@@ -2003,7 +2380,7 @@ def idea_step(home, token, typed=None):
     return (f'<form class="ask goal" method="post" action="/new"><input type="hidden" name="token" value="{e(token)}">'
             f'<div class="composer"><textarea name="idea" maxlength="{opening.GOAL}" required autofocus aria-label="What do you want to build?" placeholder="Describe your idea: who it is for and what it does">\n{e(typed.get("idea", ""))}</textarea><div><span></span><button>Start building</button></div></div>'
             + (tick("leave", f"{spoken_of(does['outside'])} may read this project's code", "outside this computer, through your own sign-in", True) if does["outside"] else "")
-            + f'<details class="options"{" open" if any(typed.get(name) for name in ("name", "where", "market", "mine")) else ""}><summary>Options</summary>'
+            + who_does_what(does, typed) + f'<details class="options"{" open" if any(typed.get(name) for name in ("name", "where", "market", "mine")) else ""}><summary>Options</summary>'
             f'<label>Name <input type="text" name="name" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="from your words" value="{e(typed.get("name", ""))}"></label>'
             f'<label>Folder <input type="text" name="where" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{e(shortened(opening.beside(home)))}" value="{e(typed.get("where", ""))}"></label>'
             + (tick("mine", "Ask me each time", "you approve every plan and every merge yourself") if does["chief"] else "") + tick("market", "Write posts about it", "each waits for your yes, and you post it")
@@ -2046,7 +2423,7 @@ def goal_step(home, token, folder, typed=None):
             f'<div><a class="chip" href="/?view=add&amp;in=~" title="{e(shortened(pathlib.Path(seen["folder"])))}, branch {e(seen["branch"])}. Choose another">{e(seen["name"])}</a><button>Make a plan</button></div></div>'
             + (tick("leave", f"{spoken_of(does['outside'])} may read this project's code", "outside this computer, through your own sign-in", True) if away else "")
             + (f'<p class="meta">A chief agent approves the plan and merges what passes into {e(seen["branch"])}. It asks you only what it can\'t decide.{"" if does["second"] else " It is the same model as the planner: connect a second agent for an independent check."}</p>' if does["chief"] else "")
-            + f'<details class="options"{" open" if typed else ""}><summary>{e(found)} · Options</summary>'
+            + who_does_what(does, typed) + f'<details class="options"{" open" if typed else ""}><summary>{e(found)} · Options</summary>'
             f'<label>Test commands <small>one a line, run here for each change</small><textarea class="lines" name="tests" rows="2" spellcheck="false">\n{e(tests)}</textarea></label>'
             + (tick("github", "Open pull requests", f"at {seen['repo']}, where you merge them; a main branch that requires no review is accepted") if seen["repo"] else "")
             + (tick("mine", "Ask me each time", "you approve every plan and every merge yourself") if does["chief"] else "")
@@ -2077,7 +2454,7 @@ def begin(home, token, doing, within=None):
     told = "".join(note(doing, key, None if key == "project" and doing.folder else bool(done.get(key))) for key in steps)   # a survey or a draft that went well is said, though no project is added yet
     body = "" if doing.working else project_step(home, token, doing, within) if first == "project" else {"name": name_step, "engine": engine_step}[first](home, token, doing)
     asks = GOAL_ASKED if first == "project" and doing.folder and within is None and not doing.working else "Connecting your agent" if doing.working and doing.step == "engine" else ASKS[first]
-    return f'<section class="begin" aria-label="How to begin"><ol class="setup">{row}</ol><h2>{asks}</h2>{told}{body}</section>'
+    return f'<section class="begin" aria-label="How to begin"><ol class="setup">{row}</ol><h2>{asks}</h2>{told}{body}{team(home, token) if first == "project" and not doing.working and within is None and not doing.folder else ""}</section>'
 
 
 def unmet(line):
@@ -2098,6 +2475,19 @@ def unmet(line):
         needs = [words.partition("NOT USABLE: ")[2] or words]
     said = "".join(f'<p>{e(need[:1].upper() + need[1:].rstrip("."))}.</p>' for need in needs)
     return f'<div class="job need"><b>{e(name)}</b>{said}<code>nyx {e(command)}</code></div>'
+
+
+def speaking(home, token):
+    """The switch for talking with the chief, where a model of this computer hears and speaks."""
+    import voice   # here, not at the top: it reads the modules this one does
+    now = voice.on(home)
+    able = [now] if now else voice.listed(home)
+    if not able:
+        return '<h3>Voice</h3><p class="meta">No model of this computer is listed. Hearth does both: <code>nyx connect engine hearth</code></p>'
+    words = (f"You can talk with your chief, and its answers are read aloud. {spoken_of([now])} does it on this computer." if now
+             else "Talk with your chief instead of typing. A model of this computer hears you and reads the answers aloud. Nothing said is kept as sound, and a yes stays a press.")
+    press = lambda name: "Switch it off" if now else "Switch it on" if len(able) == 1 else f"Switch on with {name}"
+    return f'<h3>Voice</h3><div class="switch"><p>{e(words)}</p>{"".join(button("voice", token, press(name), "", press(name) + ": voice", name=name, on="no" if now else "yes") for name in able)}</div>'
 
 
 def connections(found):
@@ -2196,11 +2586,11 @@ def readiness(kinds):
     return f'<details><summary>Is it ready?{f" {lacking} to set up" if lacking else ""}</summary>{"".join(drawn(kind) for kind in kinds)}</details>' if kinds else ""
 
 
-def project(about, needs, drafts, made=(), start=None, kinds=()):
+def project(about, needs, drafts, made=(), start=None, kinds=(), inbox=()):
     """One application in the details: how it stands, what needs the owner there (`needs`, drawn already), what it only showed and what its agents made, by kind.
     With `start`, what service.start says of it, after what was made: its newest survey in a few lines,
     the jobs that can be asked under their labels, and the command that asks one. With `kinds`, whether it is ready, as `readiness`
-    draws it. Both are for setting it up, so they are folded and come last."""
+    draws it. Both are for setting it up, so they are folded and come last. By the `inbox`, what was made and still waits is said to wait for whom."""
     def asking():
         named = lambda group: e(group["label"] or "no label")
         survey = (f'<p class="meta">survey of {e(moment(start["survey"]["at"]))}{"".join(f"<br>{e(field)}: {e(text)}" for field, text in start["survey"]["lines"])}</p>' if start["survey"]
@@ -2214,7 +2604,7 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
     def listed(group):
         def row(one):
             link = f'<span class="long"><a href="{e(one["ref"])}"{OUT}>{e(one["ref"])}</a></span>' if one["ref"].startswith("https://") else loose(one["ref"])
-            return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"].removeprefix(one["job"] + ": "), 110, tabled) or e(group["kind"])}</a></td><td>{loose(one["end"])}</td><td>{link}</td></tr>'
+            return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"].removeprefix(one["job"] + ": "), 110, tabled) or e(group["kind"])}</a></td><td>{loose(stands_now(one["id"], one["end"], inbox))}</td><td>{link}</td></tr>'
         return f'<h3>{e(group["kind"])}</h3><table>{"".join(row(one) for one in group["shown"])}</table>' + (f'<p class="meta">and {group["more"]} more</p>' if group["more"] else "")
     def rows(items):
         return "<table>" + "".join(f'<tr><td>{loose(one["status"])}</td><td>{loose(one["job"])}</td><td>{loose(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(title_of(one), 110, tabled) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
@@ -2252,7 +2642,7 @@ def keep_chosen(drawn, only):
 
 HOOD = {"applications": "Projects", "pipeline": "Pipeline", "agents": "Agents", "changes": "Changes", "system": "System", "connections": "Setup"}   # what the details show, as the page's title calls it
 TABS = {"agents": "agents", "pipeline": "agents", "changes": "changes", "connections": "connections", "applications": "connections", "system": "connections"}   # the tab each of them stands under: three are enough to choose from, and the others are reached from within
-AT_HOME = ("needs", "work", "new", "done", "chief", "launch")   # what an application's home is asked for by name; "work" is the home itself
+AT_HOME = ("needs", "work", "new", "done", "chief", "launch", "links", "team")   # what an application's home is asked for by name; "work" is the home itself
 
 
 def renews(seconds):
@@ -2275,14 +2665,17 @@ def brand(now, inbox, app=""):
     if not now:
         standing = '<span class="stopped">How Nyx stands can&#x27;t be read now</span>'
     else:
-        standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else ""
+        standing = f'<span class="stopped">All projects are paused: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else f'<span class="stopped">Paused: {e(", ".join(now["alone"]))}</span>' if now["alone"] else ""
         standing += f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>' if now["ledger"] else ""
     return f'<a class="tab name" href="{e("/" + ("?" + urllib.parse.urlencode({"only": app}) if app else ""))}">Nyx</a>{number}{SIGN}{standing}'   # the style puts the mark before the name, over what is pressed there
 
 
-def halting(token, now):
-    """The button that stops everything, on every page while there is something to stop. Without a `token` there is none."""
-    return "" if not token or now and now["stop"] else button("stop", token, "Stop everything", "halt")
+def halting(token, now, app=""):
+    """The button that pauses one application, on its home; on every other page the one that pauses them all. Each says what it holds, and a terminal
+    alone takes it back. Without a `token` there is none, nor where it is paused."""
+    if not token or now and (now["stop"] or app and app in now["alone"]):
+        return ""
+    return button("stop", token, f"Pause {app}", "halt", app=app) if app else button("stop", token, "Pause all projects", "halt")
 
 
 DETAILS = '<a class="tab" href="/?view=details">Details</a>'   # it opens the tab that was open last
@@ -2342,7 +2735,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         if item is None:
             id = (shown_first(one.items, inbox) or {}).get("id")
             item = service.item(home, id, shares=True) if id else None
-            if item and item["kind"] == "item" and not any(each["id"] == item["id"] and each["need"]["yours"] for each in inbox) and tasks_of(one, inbox, None, {})[0]:   # its tasks are approved: how they stand is what there is to see, and none of them is opened unasked
+            if item and (item["kind"] == "item" or item["status"] == run.DONE) and not any(each["id"] == item["id"] and each["need"]["yours"] for each in inbox) and tasks_of(one, inbox, None, {})[0]:   # its tasks are approved, or this one's change is merged: how they stand is what there is to see, and none of them is opened unasked
                 item = None
             if one.ask and one.group != "working" and not any(each["id"] in {mine["id"] for mine in one.items} for each in inbox) and result_of(home, token, one):   # its goal was looked at: that is what there is to see, not the last of its tasks
                 item = None
@@ -2351,10 +2744,10 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         middle = note + (worked(home, token, one, item, inbox, bool(chosen)) if item or one.ask else at_work_now(home, app, one))
         if change:
             right = beside(change, shut == "no", "/?" + urllib.parse.urlencode(here), "/?" + urllib.parse.urlencode(here | {"change": "no"}), makers(item))
-        open_ = {"id": item["id"], "title": service.title(item)[:200] or item["kind"]} if item else {"id": f'owner/{one.ask["id"]}', "title": one.title[:200]} if one.ask else None   # an asking of which nothing was made, as chief.open_item knows it
+        open_ = {"id": item["id"], "title": entitled(home, item)[:200] or item["kind"]} if item else {"id": f'owner/{one.ask["id"]}', "title": one.title[:200]} if one.ask else None   # an asking of which nothing was made, as chief.open_item knows it
         if not chosen and all_of(token, one, inbox):   # the whole plan is open, not the first of its tasks
             open_ = None
-        named = ((service.title(item) or item["kind"])[:120] if chosen else one.title[:120], app)
+        named = ((entitled(home, item) or item["kind"])[:120] if chosen else one.title[:120], app)
     elif chosen:
         middle, named = note + (whole(home, token, item) if item else '<p class="meta">No single item is known by this.</p>'), ("Not known", app)
     elif job:
@@ -2364,13 +2757,20 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
     elif view == "launch":
         middle, named, on = launch(home, token, app, said), ("Launch", app), "launch"
         moving = moving or 'class="dot busy"' in middle
+    elif view == "links":
+        middle, named, on = links_view(home, token, app, said), ("Connections", app), "links"
+        moving = moving or 'class="dot busy"' in middle
+    elif view == "team":
+        middle, named, on = team_view(home, token, app, said), ("Team", app), "team"
     elif view == "done":
         done = [one for one in work if one.group == "done"]
-        middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120, coded)}</a><br><small>{e(one.who)} · {e(one.how)}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
+        middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120, coded)}</a><br><small>{e(brief(one))}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
     else:
         fresh = view == "new" or view in ("", "work") and to and not said   # with nothing under way, a new task
         middle, named, on = "", ("New task" if fresh else "Chat", app), "new" if fresh else "chief"
     words = BEGINNINGS[int(begun) - 1] if begun in ("1", "2", "3") and not middle else ""
+    if middle and on != "launch":   # there it stands at its place
+        middle = alarm(home, token, app) + middle
     drawn = desk(named, side(token, now, inbox, app if only else "", app, found, work, on), f'<div class="work"><article>{middle}</article></div>' if middle else FRESH if on == "new" and to and not begun else conversation(home, app, said, anew=view == "new"),
                  field(token, app, open_, words, moving, one.key if one else "", view == "needs" and not only and len(found) > 1, cannot(home, app) if middle or on == "new" and (not to or begun) else "", to if on == "new" and not begun else ""), right)   # the conversation says it itself
     return keep_chosen(drawn, app) if only else drawn
@@ -2408,7 +2808,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         kinds = next((one["kinds"] for one in ready.found(home, app)), ())
         needs = f'<p><a href="/?view=needs">{need_you(about["waiting"])}</a></p>' if about["waiting"] else ""
         ways = "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # both leave the choice, as the menu's All does where there is a menu
-        return top + f'<div class="wide">{ways}{project(about, needs, service.drafts(home, app), service.made(home, app), service.start(home, app), kinds)}</div></html>'
+        return top + f'<div class="wide">{ways}{project(about, needs, service.drafts(home, app), service.made(home, app), service.start(home, app), kinds, inbox)}</div></html>'
     if view == "system":   # these two are asked for again and again, so of the pipeline only what is counted above is read for them
         return top + f'<div class="wide">{system(service.topology(home, port, app), found)}</div></html>'
     if view == "agents":
@@ -2417,14 +2817,14 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         apart = [one for one in ran if tabs and not app and one[1].get("app") not in listed and one[1].get("app") != shown][-10:]   # room of their own: newer lines of the open tab's don't push them out
         last = sorted([one for one in ran if shown in (None, one[1].get("app"))][-25:] + apart, key=lambda one: -one[0])
         pictures = waits_for([one for one in service.graph(home, app=shown) if one.get("nodes")], inbox)
-        return top + f'<div class="wide">{"".join(drawn(one, token) for one in pictures)}<p><a href="/?view=pipeline">All that waits, is held or was made lately</a></p>{crew(service.agents(home, lines, shown), [line for _, line in last], service.output(home, box[0], out) if out else None)}</div></html>'
+        return top + f'<div class="wide">{"".join(drawn(one, token) for one in pictures)}<p><a href="/?view=pipeline">All that waits, is held or was made lately</a></p>{crew(service.agents(home, lines, shown), [line for _, line in last], service.output(home, box[0], out) if out else None, inbox)}</div></html>'
     if view == "changes":
         return top + f'<div class="wide">{commits(service.commits(home, app=shown), service.commit(home, box[0], commit) if commit else None)}</div></html>'
     if view == "connections":
         import connect   # here, not at the top: it reads the modules this one does
         names = "".join(f'<li class="agent-row"><b><a href="{e("/?" + urllib.parse.urlencode({"only": one["name"], "view": "applications"}))}">{e(one["name"])}</a></b><small>{e(one["state"])}</small></li>' for one in found if not app or one["name"] == app)
         ways = ADD if not app else "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # as where one project is shown
-        return top + (f'<div class="wide"><h3>Projects</h3>{f"<ul class=rows-of>{names}</ul>" if names else ""}{f"<p>{ways}</p>" if ways else ""}{connections(connect.connections(home, app))}'
+        return top + (f'<div class="wide"><h3>Projects</h3>{f"<ul class=rows-of>{names}</ul>" if names else ""}{f"<p>{ways}</p>" if ways else ""}{speaking(home, token)}{connections(connect.connections(home, app))}'
                       f'<p><a href="/?view=system">See how it all fits together</a></p></div></html>')
     gone = [one for one in here if not one["listed"]]   # of every one no longer listed, in every tab, unless one application was chosen
     mine = [one for one in here if one["listed"] and shown in (None, one["app"])]   # what the open tab is about; the page never opens on what is of an application no longer listed
@@ -2509,7 +2909,7 @@ const become = (now, next) => {   // makes one part of a page what the server sa
 };
 """
 SCRIPT = BECOME + """
-const form = document.querySelector('form[action="/chief-ask"]'), box = form.elements.text, line = document.createElement("p"), about = form.elements.about;
+const form = document.querySelector('form[action$="/chief-ask"]'), box = form.elements.text, line = document.createElement("p"), about = form.elements.about;
 const mine = "unsent " + form.elements.only.value + (about ? " " + (form.dataset.piece || about.value) : ""), says = "/ for commands";
 const parts = from => [".side", ".mid .work"].map(one => (from.querySelector(one) || {}).outerHTML).join(""); let was = parts(document);   // as the server wrote it, before anything here changes it
 const asked = async (where, how) => { const answer = await fetch(where, {cache: "no-store", ...how}); return new DOMParser().parseFromString(await answer.text(), "text/html"); };
@@ -2584,7 +2984,7 @@ const met = () => {   // once for each document the frame loads, which it does b
     sending--; if (by) by.disabled = false;
     const said = inside().querySelector(".top .said"); if (said) said.remove();
     if (!page || !page.querySelector(".top")) { line.textContent = "Nyx did not answer. Press it again."; return follow(); }
-    draw(page); follow(); if (to.pathname === "/chief-start") look();
+    draw(page); follow(); if (to.pathname.endsWith("/chief-start")) look();
   });
 };
 if (talk) talk.addEventListener("load", met);
@@ -2633,13 +3033,15 @@ for (const way of ways) way.addEventListener("click", event => {
   box.value = !box.value.trim() || begun.includes(box.value) ? way.textContent : box.value.trimEnd() + "\\n" + way.textContent;
   keep(box.value); box.focus();
 });
-const yes = () => document.querySelector('form[action="/approve-all"] button'), revise = () => document.querySelector(".revise");   // a plan is answered with a key as well, while nothing is typed: Escape leaves the field, a approves, s asks for changes
+const yes = () => document.querySelector('form[action$="/approve-all"] button'), revise = () => document.querySelector(".revise");   // a plan is answered with a key as well, while nothing is typed: Escape leaves the field, a approves, s asks for changes
 addEventListener("keydown", event => {
   if (!yes() || event.ctrlKey || event.metaKey || event.altKey || event.repeat || event.target.closest("input, textarea, select")) return;
   if (event.key === "a") yes().click();
   if (event.key === "s" && revise()) { event.preventDefault(); revise().open = true; revise().querySelector("textarea").focus(); }
 });
+let listens = false;   // whether what the chief says in short can be heard
 const dress = () => {   // what this script adds to a page, and adds again to a part of it that was changed
+  if (listens) for (const one of document.querySelectorAll(".in-short")) { if (one.querySelector(".hear")) continue; const press = document.createElement("button"); press.type = "button"; press.className = "hear"; press.textContent = "Listen"; press.addEventListener("click", () => plays ? hush() : aloud(one.dataset.says)); one.append(press); }
   if (yes()) yes().title = "a";
   if (revise()) revise().querySelector("summary").title = "s";
   for (const code of document.querySelectorAll(".typed-in code")) {   // a command the owner carries out: it is copied with a press; a click in it marks all of it, where a window has no clipboard
@@ -2657,9 +3059,9 @@ const work = document.querySelector(".mid .work");
 try { const back = JSON.parse(store("back") || "null"); store("back", "null");   // loaded anew by itself: what was open and where it was read stay
   if (back && back.at === location.href) { for (const one of folds_()) if (back.open.includes(named(one))) one.open = true; if (work) work.scrollTop = back.top; } } catch {}
 const PARTS = [".side", ".mid .work", "aside"], about_ = from => (from.dataset.piece || "") + " " + !!from.elements.about + " " + !!from.elements.to;
-const alike = page => { const next = page.querySelector('form[action="/chief-ask"]'); return !!next && about_(next) === about_(form) && !!page.querySelector("iframe") === !!talk && PARTS.every(one => !page.querySelector(one) === !document.querySelector(one)); };
+const alike = page => { const next = page.querySelector('form[action$="/chief-ask"]'); return !!next && about_(next) === about_(form) && !!page.querySelector("iframe") === !!talk && PARTS.every(one => !page.querySelector(one) === !document.querySelector(one)); };
 const show = page => {   // the page is still about the same: only what differs is changed, and nothing is loaded
-  const low = live() && live().scrollTop + live().clientHeight >= live().scrollHeight - 4, next = page.querySelector('form[action="/chief-ask"]');
+  const low = live() && live().scrollTop + live().clientHeight >= live().scrollHeight - 4, next = page.querySelector('form[action$="/chief-ask"]');
   for (const one of document.querySelectorAll(".copies")) one.remove();
   for (const one of PARTS) if (document.querySelector(one)) become(document.querySelector(one), page.querySelector(one));
   for (const name of ["token", "about"]) if (form.elements[name]) form.elements[name].value = next.elements[name].value;
@@ -2678,9 +3080,10 @@ const look = async () => {
   if (used()) { if (!box.readOnly) line.textContent = "There is something new here. It is shown once you are done, or load the page again."; return; }
   if (alike(page)) { if (line.textContent.startsWith("There is something new")) line.textContent = says; return show(page); }
   if (box.value && Date.now() - wrote < 15000) return;
+  if (starts || call && (call.speaking || call.hearing || call.words.length || plays)) return;   // nobody is cut off in the middle of a sentence
   store("back", JSON.stringify({at: location.href, open: folds_().filter(one => one.open).map(named), top: work ? work.scrollTop : 0})); location.reload();
 };
-if (form.dataset.stands && location.pathname === "/chief-ask") history.replaceState(null, "", "/chief?only=" + encodeURIComponent(form.elements.only.value));   // the page an answer brought has no address of its own to be asked for again
+if (form.dataset.stands && location.pathname.endsWith("/chief-ask")) history.replaceState(null, "", "chief?only=" + encodeURIComponent(form.elements.only.value));   // the page an answer brought has no address of its own to be asked for again
 looking = setTimeout(look, form.dataset.moving ? 5000 : 10000);
 box.addEventListener("keydown", event => {
   const taken = list.hidden || event.isComposing || event.keyCode === 229 ? null : typed.find(one => one.classList.contains("on"));
@@ -2705,8 +3108,8 @@ const send = async words => {   // the conversation is open: the words stand in 
   if (turns) { turns.prepend(mine); turns.scrollTop = 0; }
   talk.className = ""; const old = document.querySelector(".mid > .said"), first = document.querySelector(".mid .fresh"); if (old) old.remove(); if (first) first.hidden = true;
   sent = new AbortController(); sending++; let page = null;
-  try { page = await asked("/chief-ask", {method: "POST", body: given, signal: sent.signal}); } catch {}
-  sending--; const next = page && page.querySelector('form[action="/chief-ask"]');
+  try { page = await asked("chief-ask", {method: "POST", body: given, signal: sent.signal}); } catch {}
+  sending--; const next = page && page.querySelector('form[action$="/chief-ask"]');
   if (!next || next.elements.text.value) mine.remove();   // else it stands there until the conversation is drawn with it
   if (!next) {
     if (sent.signal.aborted) return;
@@ -2725,10 +3128,127 @@ form.addEventListener("submit", event => {
   const words = box.value.trim(), leaves = event.submitter && event.submitter.name === "leave";
   if (box.readOnly) return event.preventDefault();
   if (yes() && begins.test(words)) { event.preventDefault(); line.textContent = "That is said with a button: press " + yes().textContent + "."; yes().focus(); return; }   // the yes is to the tasks that stand here, and never read out of words
-  const stays = inside() && location.pathname === "/chief" && !leaves && !words.startsWith("/") && !form.elements.to;
+  const stays = inside() && location.pathname.endsWith("/chief") && !leaves && !words.startsWith("/") && !form.elements.to;
   if (stays) { event.preventDefault(); if (!words) return; send(box.value); }
   box.readOnly = true; list.hidden = true; line.textContent = "Sending. Escape opens the field again."; keep(""); if (stays) box.value = ""; });
 addEventListener("pageshow", event => { if (event.persisted) unlock(); });
+// The voice, where its owner switched it on: a conversation, begun once and open until it is ended. What is said between two pauses goes the way of typed words,
+// the answer is read as it comes, sentence after sentence, and who speaks into it is heard. Words that were heard press nothing.
+const token_ = () => ({"X-Nyx-Token": form.elements.token.value}), talks = document.createElement("button"), mutes = document.createElement("button");
+let starts = false;   // it is being begun: the browser may be asking its owner for the microphone
+let call = null;   // the conversation: its microphone, what was heard and is not sent yet, and what is still to be read aloud
+let sounds = null, plays = null; const line_ = [];   // what plays, the sentence that is playing, and those that follow it
+const hush = () => { line_.length = 0; if (plays) { const one = plays; plays = null; one.stop(); } };
+const sound = async words => { const answer = await fetch("voice-say", {method: "POST", headers: token_(), body: words}); if (!answer.ok) throw new Error(await answer.text()); return sounds.decodeAudioData(await answer.arrayBuffer()); };
+const plays_ = async () => {   // one after another; each is fetched while the one before it is heard
+  if (plays || !line_.length) return;
+  const mine = plays = {stop() {}}, next = line_.shift();
+  try {
+    const all = await next.sound; if (plays !== mine) return;
+    const one = sounds.createBufferSource(); one.buffer = all; one.connect(sounds.destination); plays = one; if (sounds.state !== "running") await sounds.resume();
+    one.onended = () => { if (plays === one) { plays = null; if (call) { call.quiet = Date.now(); if (next.to) call.heard = next.to; } plays_(); } }; one.start();
+  } catch (why) { if (plays === mine) plays = null; line.textContent = why.message || "It could not be read aloud."; plays_(); }
+};
+const aloud = (words, to) => { if (!words.trim()) return; if (!sounds) sounds = new AudioContext(); const one = {sound: sound(words), to}; one.sound.catch(() => {}); line_.push(one); if (call) call.told = (call.told + " " + words).slice(-2000); plays_(); };
+const wave = (parts, rate) => {   // what was said as a wav of 16 bits, at a rate a model of speech takes
+  const step = Math.max(1, Math.floor(rate / 16000)), from = new Float32Array(parts.reduce((sum, one) => sum + one.length, 0)); let at = 0; for (const one of parts) { from.set(one, at); at += one.length; }
+  const count = Math.floor(from.length / step), view = new DataView(new ArrayBuffer(44 + 2 * count)), text = (at, words) => [...words].forEach((one, number) => view.setUint8(at + number, one.charCodeAt(0))), hz = Math.round(rate / step);
+  text(0, "RIFF"); view.setUint32(4, 36 + 2 * count, true); text(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, hz, true); view.setUint32(28, 2 * hz, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, 2 * count, true);
+  for (let number = 0; number < count; number++) { let sum = 0; for (let each = 0; each < step; each++) sum += from[number * step + each]; view.setInt16(44 + 2 * number, Math.max(-1, Math.min(1, sum / step)) * 32767, true); }
+  return view.buffer;
+};
+const bare = words => words.toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+const heard_ = (mine, bytes) => {   // one after another, so that what was said first is sent first
+  mine.hearing++;
+  const before = mine.line, told = mine.told;
+  mine.line = (async () => {
+    try {
+      const answer = await fetch("voice-hear", {method: "POST", headers: {...token_(), "Content-Type": "audio/wav"}, body: bytes}), words = (await answer.text()).trim(); await before;
+      if (call !== mine) return;
+      const echo = bare(words).split(" ").length > 2 && (" " + bare(told) + " ").includes(" " + bare(words) + " ");   // its own voice, come back through the room
+      if (!answer.ok) mine.why = words; else if (bare(words) && !echo) { mine.why = ""; mine.words.push(words); if (mine.into && mine.turn) { mine.seen.add(mine.turn); mine.turn = ""; } }   // who speaks into an answer wants no more of it; what was not begun yet is still to be heard
+    } catch { mine.why = "Nyx did not answer."; } finally { mine.hearing--; }
+  })();
+};
+const keeps_ = () => { const mine = call; if (mine && mine.seen) store(spot_, JSON.stringify({seen: [...mine.seen].slice(-60), turn: mine.turn, heard: mine.heard, text: mine.text.slice(0, 40)})); };   // where the talk stands, for the next page of this window
+const ends = () => { starts = false; const mine = call; if (!mine) return; call = null; clearInterval(mine.beat); hush(); for (const each of mine.way.getTracks()) each.stop(); mine.ear.disconnect(); store("talking", "0"); store("muted", "0"); store(spot_, "null"); talks.textContent = "Talk"; talks.classList.remove("on"); mutes.hidden = true; if (!box.readOnly) line.textContent = says; };
+const draft_ = "draft " + form.elements.only.value, spot_ = "talk " + form.elements.only.value;
+const gives = () => { const left = store(draft_); if (left && !box.value && !box.readOnly && !sending) { box.value = left; keep(left); store(draft_, ""); } };   // what was half written when something was said comes back
+const spoken = turn => {   // the words of an answer as they stand now, a line for each of its parts, without what no ear wants
+  const all = turn.querySelector(":scope > .theirs"); if (!all) return ""; const copy = all.cloneNode(true);
+  for (const one of copy.querySelectorAll("pre, table")) one.remove();
+  for (const one of copy.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, br")) one.after("\\n");
+  return copy.textContent;
+};
+const goes = mine => {   // ten times a second: what was heard is sent, what is answered is read, and the line says whose turn it is
+  const body = inside(), all_ = body ? [...body.querySelectorAll(".turns > .turn[id]")].reverse() : [], now = Date.now(), works = one => !!one.querySelector(".dot.busy"), answers = one => !!one.querySelector(":scope > .theirs");
+  if (body && !mine.seen && body.querySelector(".top")) {   // what was answered before the talk is not read; on another page of it, what was not heard yet is
+    let left = null; try { left = JSON.parse(store(spot_) || "null"); } catch {}
+    mine.seen = new Set(left ? left.seen : all_.filter(one => !works(one)).map(one => one.id)); if (left && left.turn) { mine.turn = left.turn; mine.read = mine.heard = left.heard; mine.text = left.text; }
+  }
+  if (mine.seen && !mine.speaking && !mine.hearing && !sending) {
+    const turn = all_.find(one => one.id === mine.turn) || all_.find(one => !mine.seen.has(one.id) && (works(one) || answers(one)));
+    if (turn) {
+      const over = !works(turn) && !(flows && flows.id === turn.id), all = over ? spoken(turn) : spoken(turn).trimEnd();   // the line that is being written has no end yet
+      if (mine.turn !== turn.id) { mine.turn = turn.id; mine.read = mine.heard = 0; mine.text = ""; }
+      if (!all.startsWith(mine.text) && !(mine.text.startsWith(all) && !over)) mine.read = mine.heard = 0;   // it says something else now: what it said before was on its way to this
+      if (mine.read < all.length) {
+        const rest = all.slice(mine.read), ends_ = over ? rest.length : Math.max(...[...rest.matchAll(/[.!?](?=\\s)|\\n(?=\\s*\\S)/g)].map(one => one.index + 1), 0);
+        if (ends_ && mine.read < 900) { mine.read += ends_; rest.slice(0, ends_).trim() ? aloud(rest.slice(0, ends_), mine.read) : 0; if (mine.read >= 900 && mine.read < all.length) aloud("The rest is on the page."); }
+      }
+      mine.text = all.slice(0, Math.min(40, mine.read));   // of what was read alone: the end of a line that is being written may still change
+      if (over && (mine.read >= all.length || mine.read >= 900) && !plays && !line_.length) { if (!all.trim()) aloud("That could not be answered. The page says why."); mine.seen.add(turn.id); mine.turn = ""; }
+    }
+  }
+  if (mine.words.length && !mine.speaking && !mine.hearing && !box.readOnly && !sending) {
+    const words = mine.words.splice(0).join(" "); mine.last = now;
+    if (yes() && begins.test(words)) aloud("That is your yes, and it is a button: press " + yes().textContent + ".");   // a yes is pressed, and never read out of a voice
+    else if (form.elements.to) { box.value = (box.value.trim() + " " + words).trim(); keep(box.value); }   // what begins work at once is sent by hand
+    else { if (box.value.trim()) store(draft_, box.value); if (!form.elements.aloud) { const one = document.createElement("input"); one.type = "hidden"; one.name = "aloud"; form.append(one); } form.elements.aloud.value = "yes"; box.value = words; form.requestSubmit(); form.elements.aloud.value = ""; }
+  }
+  if (now - Math.max(mine.last, mine.quiet) > 600000) { ends(); line.textContent = "The talk ended: nothing was said for ten minutes."; return; }
+  const says_ = mine.why || (mine.muted ? "Your microphone is off. The talk goes on." : mine.speaking ? "Listening to you" : mine.hearing ? "Understanding what you said" : plays || line_.length ? "Speaking. Talk to interrupt." : sending || all_.some(works) ? "Thinking" : "Listening. Just talk.");
+  if (line.textContent !== says_) line.textContent = says_;
+};
+const begins_ = async () => {
+  if (call || starts) return;
+  starts = true; talks.textContent = "End the talk"; line.textContent = "Waiting for the microphone";
+  let way = null; const off = words => { if (way) for (const each of way.getTracks()) each.stop(); if (starts) { starts = false; talks.textContent = "Talk"; line.textContent = words; } };
+  try {
+    if (!sounds) sounds = new AudioContext();
+    way = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); if (!starts) return off("");
+    await Promise.race([sounds.resume(), new Promise(done => setTimeout(done, 1500))]); if (!starts) return off("");
+    if (sounds.state !== "running") return off("Press Talk to go on talking.");   // the browser wants a press first
+  } catch { return off("This window may not use the microphone. Allow it for this page, and press Talk again."); }
+  starts = false;
+  const ear = sounds.createScriptProcessor(4096, 1, 1), mine = call = {way, ear, words: [], line: null, hearing: 0, speaking: false, muted: store("muted") === "1", seen: null, turn: "", text: "", read: 0, heard: 0, told: "", into: false, last: Date.now(), quiet: 0, why: ""};
+  const each = 4096 / sounds.sampleRate * 1000; let kept_ = [], loud = 0, still_ = 0, levels = [];   // the pieces kept, how long it is loud and how long it is quiet, in ms, and how loud it was of late
+  ear.onaudioprocess = event => {
+    if (call !== mine) return;
+    if (mine.muted) { kept_ = []; levels = []; loud = still_ = 0; mine.speaking = false; return; }
+    const piece = new Float32Array(event.inputBuffer.getChannelData(0)); let sum = 0; for (const one of piece) sum += one * one;
+    const level = Math.sqrt(sum / piece.length); levels.push(level); if (levels.length * each > 5000) levels.shift();
+    const over = level > Math.max(.01, Math.min(...levels) * 2.5) * (plays ? 2 : 1);   // the quietest moment of the last seconds is what the room sounds like: nobody speaks that long without one. While Nyx speaks, a little of that comes back
+    kept_.push(piece);
+    if (over) { loud += each; still_ = 0; } else { still_ += each; if (!mine.speaking) loud = Math.max(0, loud - each); }
+    if (!mine.speaking) { while (kept_.length * each > 900) kept_.shift(); if (loud > (plays ? 330 : 160)) { mine.speaking = true; mine.last = Date.now(); mine.into = !!(plays || line_.length || mine.heard); hush(); mine.read = mine.heard; } return; }   // what came just before it was sure is a part of it. Where it was no speech, the answer goes on with the sentence it broke off
+    if (still_ > 1000 || kept_.length * each > 120000) { const all = kept_; kept_ = []; loud = still_ = 0; mine.speaking = false; mine.last = Date.now(); heard_(mine, wave(all, sounds.sampleRate)); }
+  };
+  sounds.createMediaStreamSource(way).connect(ear); ear.connect(sounds.destination);   // it gives out nothing, and runs only where it is connected
+  mine.beat = setInterval(() => goes(mine), 100); store("talking", "1"); talks.textContent = "End the talk"; talks.classList.add("on"); mutes.hidden = false; mutes.textContent = mine.muted ? "Unmute" : "Mute";
+  fetch("voice-hear", {method: "POST", headers: {...token_(), "Content-Type": "audio/wav"}, body: wave([new Float32Array(16000)], 16000)}).catch(() => {});   // the model of speech is loaded while the first words are said
+};
+const voices = async () => {
+  try { if ((await (await fetch("voice")).text()) !== "on") return; } catch { return; }
+  listens = true; dress();
+  if (!navigator.mediaDevices || !window.AudioContext) return;
+  for (const one of [mutes, talks]) { one.type = "button"; one.className = "talks"; } mutes.hidden = true; talks.textContent = "Talk"; talks.title = "Talk with your chief instead of typing";
+  talks.addEventListener("click", () => { if (starts) { starts = false; talks.textContent = "Talk"; line.textContent = says; } else call ? ends() : begins_(); }); mutes.addEventListener("click", () => { if (call) { call.muted = !call.muted; store("muted", call.muted ? "1" : "0"); mutes.textContent = call.muted ? "Unmute" : "Mute"; } });
+  const sends = form.querySelector("button:not([type=button]):not([name=leave])"); sends.before(mutes, talks);
+  addEventListener("pagehide", keeps_); setInterval(gives, 300);
+  if (store("talking") === "1") begins_();   // the conversation goes on where its owner goes to another page of this window
+};
+voices();
 """
 RENEWS = BECOME + """
 const pace = page => { const said = page.querySelector('meta[name="renews"]'); return said ? +said.content * 1000 : 0; }, script = page => { const one = page.querySelector("script"); return one ? one.textContent : ""; };
@@ -2912,7 +3432,7 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
     word = "resting" if service.resting(stands["why"]) else stands["state"]
     spot = {"ready": "fine", "answering": "busy", "resting": "skip", "stopped": "off", "not set up": "skip"}.get(word, "")
     act = button("chief-stop", token, "Stop", "halt small", only=app) if under else "" if part == "head" else f'<details><summary>Clear</summary>{button("chief-clear", token, "Clear all that was said", "small", only=app)}</details>' if turns else ""   # opened first: it stands where Stop stood a moment ago
-    anew = "5;url=" + chief_at(app, part=part) if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
+    anew = "5;url=" + chief_at(app, part=part).lstrip("/") if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
     said_so_far = "" if part == "head" else f'<div class="turns">{"".join(map(not_yet, reversed(later)))}{"".join(map(one, reversed(turns)))}</div>'
     # the newest comes first and the sheet lays it at the bottom, where the list opens and stays while it grows, with no script
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
@@ -2930,21 +3450,44 @@ LONGEST_FORM = 65536   # bytes of one form
 NEWER = 'Nyx was updated since this window was opened, and still runs the earlier version. <a href="/?view=closing">Close it</a>, and open Nyx again.'
 
 
-def handler(home, token, port, beside, window=None):
+def shut(words=""):
+    """What is shown to whoever asks without the key of this start: nothing of any application, and how the owner gets in."""
+    typed_ = f'<pre class="sent copy">{e(words)}</pre>' if words else ""
+    return (f'<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nyx</title>{SHEET}<section class="closing"><b>Nyx</b>'
+            f'<p>This page opens only from Nyx itself. Nothing was done. Open Nyx again, or the address that <code>nyx ui</code> printed.</p>{typed_}</section></html>')
+
+
+def below(base, body):
+    """A page whose every own address stands below `base`. What anyone wrote is escaped, so a quotation mark is always the page's own."""
+    return re.sub(r'((?:href|action|src)=")/(?!/)', lambda found: f"{found[1]}{base}/", body)
+
+
+def handler(home, token, port, beside, window=None, door="", base=""):
+    """`door` is the key of this start: the address that Nyx opens or prints carries it, and the browser that came with it is known from then on by a cookie. Any program of this computer can ask for the
+    page, one of an agent's too, and who reads it can press its buttons: so nobody else is shown anything. A browser sends a cookie to every port of one address, and an agent can listen at one: so the
+    whole page stands below `base`, a folder whose name nobody else is told, and the cookie is for that folder alone."""
+    known = f"nyx-{port}"
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *args): pass
 
-        def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False, lasting=False):
+        def send(self, code, body, kind="text/html; charset=utf-8", location=None, framed=False, lasting=False, cookie=""):
             """`framed` is for the conversation with the chief alone, which may stand in a frame of this page and no other. A page that holds that
             frame, and one that holds a script, are told by what `desk`, `conversation` and `renews` write: what anyone else wrote is escaped, and makes neither.
             `lasting` is for a file asked for by the mark of its content: a browser keeps that, and nothing else."""
-            data = (handed_out(body, token) if window and window.hands_out and kind.startswith("text/html") else body).encode("utf-8")
+            data = body
+            if self.inside and kind.startswith("text/html"):   # whoever asks from outside is not told its name
+                data = below(base, handed_out(body, token) if window and window.hands_out else body)
+            data, body = (data, "") if isinstance(data, bytes) else (data.encode("utf-8"), body)
             self.send_response(code)
-            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=31536000, immutable" if lasting else "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"),
+            for name, value in (("Content-Type", kind), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=31536000, immutable" if lasting else "no-store"), ("X-Frame-Options", "SAMEORIGIN" if framed else "DENY"), ("X-Content-Type-Options", "nosniff"), ("Cross-Origin-Resource-Policy", "same-origin"),
                                 ("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'" + ("; frame-ancestors 'self'" if framed else "") + ("; frame-src 'self'" if '<iframe name="talk"' in body else "")
                                  + next((f"; script-src {source}; connect-src 'self'" for one, source in SOURCES.items() if f"<script>{one}</script>" in body), "")), ("Referrer-Policy", "no-referrer")):
                 self.send_header(name, value)
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
+            if location and location.startswith("/"):
+                location = base + location
             if location:   # after a button, back to the application that was chosen, where one was
                 self.send_header("Location", location + ("&" + urllib.parse.urlencode({"only": self.only}) if getattr(self, "only", "") else ""))
             self.end_headers()
@@ -2954,13 +3497,38 @@ def handler(home, token, port, beside, window=None):
             """Only this computer, asking for this page by its own address: another site's script can't reach it under another name."""
             return self.client_address[0] in ("127.0.0.1", "::1") and self.headers.get("Host") in hosts
 
+        def came_in(self):
+            """Is this the browser that the owner opened the page with, asking below the folder of this start?"""
+            if not self.inside:
+                return False
+            held = [value for name, _, value in (one.strip().partition("=") for one in self.headers.get("Cookie", "").split(";")) if name == known]
+            return any(secrets.compare_digest(value.encode(), door.encode()) for value in held)
+
+        inside = False
+
+        def entered(self):
+            """The address without the folder of this start, where it stands below it."""
+            self.inside = self.path.startswith(f"{base}/")
+            self.path = self.path[len(base):] if self.inside else self.path
+
         def do_GET(self):
+            self.entered()
             url = urllib.parse.urlsplit(self.path)
             if not self.local():
                 return self.send(403, "refused")
+            if url.path == "/" and not self.inside and (key := urllib.parse.parse_qs(url.query).get("door")):   # the key leaves the address at once, so that it is in no history and no copied link
+                if not secrets.compare_digest(key[0].encode(), door.encode()):
+                    return self.send(403, shut())
+                rest = urllib.parse.urlencode([one for one in urllib.parse.parse_qsl(url.query) if one[0] != "door"])
+                return self.send(303, "", location="/" + (f"?{rest}" if rest else ""), cookie=f"{known}={door}; Path={base}/; HttpOnly; SameSite=Lax")
             if url.path in FILES:   # asked for by another mark, as by a page of another version, it is given and not kept
                 return self.send(200, *FILES[url.path], lasting=self.path == marked(url.path, FILES[url.path][0]))
+            if not self.came_in():
+                return self.send(403, shut())
             query = urllib.parse.parse_qs(url.query)
+            if url.path == "/voice":
+                import voice   # here, not at the top: it reads the modules this one does
+                return self.send(200, "on" if voice.on(home) else "off", "text/plain; charset=utf-8")
             if url.path == "/chief":
                 return self.chief_shown(*(query.get(name, [""])[0][:200] for name in ("only", "part", "about", "show")))
             if url.path == "/out" and window:
@@ -2969,6 +3537,11 @@ def handler(home, token, port, beside, window=None):
                     return self.lost(403, "refused: this address is not one that Nyx shows")
                 window.out(to)
                 return self.send(204, "")   # nothing to show: the browser of the window stays where it is
+            if url.path == "/picture":
+                import pictures   # here, not at the top: it reads the modules this one does
+                app, sha = (query.get(name, [""])[0] for name in ("app", "sha"))
+                one = (pictures.latest(home, app, query["name"][0]) if "name" in query else pictures.shown(home, app, sha)) if app in run.applications(home) else None
+                return self.send(200, *one) if one else self.send(404, "not found")
             if url.path == "/favicon.ico":   # a browser asks for it by itself: nothing is read for that
                 return self.send(404, "not found")
             if url.path != "/":
@@ -3024,19 +3597,47 @@ def handler(home, token, port, beside, window=None):
                 item, said = unread(about), unkept(error)
             self.send(200, chief_page(home, token, only, item, said=said))
 
+        def voiced(self):
+            """What was said, as words, or words, as sound. The key of this start comes in a header, which no page of another site can send."""
+            import voice   # here, not at the top: it reads the modules this one does
+            plain = lambda code, words: self.send(code, words, "text/plain; charset=utf-8")
+            if not self.local() or not self.came_in() or not secrets.compare_digest(self.headers.get("X-Nyx-Token", "").encode(), token.encode()):
+                return plain(403, "refused: this page is of an earlier start of Nyx; open it again")
+            length, hears = int(self.headers.get("Content-Length") or 0) if (self.headers.get("Content-Length") or "0").isdecimal() else 0, self.path == "/voice-hear"
+            if length > (voice.LONGEST_SOUND if hears else LONGEST_FORM):
+                self.close_connection = True
+                return plain(413, "that is too long")
+            given = self.rfile.read(length)
+            try:
+                if hears:
+                    return plain(200, voice.heard(home, given, self.headers.get("Content-Type", "")))
+                sound = voice.spoken(home, given.decode("utf-8", "replace"))
+            except voice.Silent as error:
+                return plain(503, str(error)[:300])
+            self.send_response(200)
+            for name, value in (("Content-Type", "audio/wav"), ("Content-Length", str(len(sound))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")):
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(sound)
+
         def do_POST(self):
+            self.entered()
+            if self.path in ("/voice-hear", "/voice-say"):
+                return self.voiced()
             try:
                 length = max(0, int(self.headers.get("Content-Length", 0)))
                 given = self.rfile.read(min(length, 16 * LONGEST_FORM))   # read past the limit, so that the browser hears the answer
                 if length > LONGEST_FORM:   # never cut and then kept
-                    return self.lost(413, "too long: nothing was changed", "") if self.local() else self.send(403, "refused")
+                    return self.lost(413, "too long: nothing was changed", "") if self.local() and self.came_in() else self.send(403, "refused")
                 form = {name: values[0] for name, values in urllib.parse.parse_qs(given.decode("utf-8")).items()}
             except ValueError:
                 form = {}
-            if window and self.local() and self.path == "/window" and self.headers.get("X-Nyx"):   # `nyx desktop` started once more; a page of another site can't send this header
+            if window and self.local() and self.path == "/window" and self.headers.get("X-Nyx") and secrets.compare_digest(self.headers.get("X-Nyx-Door", "").encode(), door.encode()):   # `nyx desktop` started once more; a page of another site can't send this header
                 return self.send(200, window.again(self.headers["X-Nyx"] == "with its loop", self.headers.get("X-Token", "")[:200]), "text/plain; charset=utf-8")
             if not self.local():
                 return self.send(403, "refused")
+            if not self.came_in():   # as where Nyx was started anew under an open page: what was typed there is given back to copy
+                return self.send(403, shut(form.get("text", "") or form.get("idea", "")), framed="/" + self.path.rpartition("/")[2] in IN_FRAME)   # also where it stands below an earlier start's folder
             if not secrets.compare_digest(form.get("token", ""), token):   # in the frame it is said too, as where Nyx was started anew under an open page
                 if self.path == "/chief-ask":   # the words are given back to copy, never in a form with this start's key: another site could have sent them
                     return self.send(403, given_back(home, "this page is of an earlier start of Nyx", form))
@@ -3097,7 +3698,7 @@ def handler(home, token, port, beside, window=None):
                             press.where = "/?" + urllib.parse.urlencode({"only": only, "ask": result["reason"]})
                             return self.send(303, "", location=press.where)
                         item = chief.open_item(home, only, item["id"]) if item else None
-                        self.put(chief, only, words, item)
+                        self.put(chief, only, words, item, form.get("aloud") == "yes")
                         where = press.where = chief_at(only, about=item["id"]) if item else where
                     elif self.path == "/chief-again":
                         note = next((one for one in chief.waiting(home, only) if one["id"] == form.get("turn", "") and one["ended"]), None)
@@ -3139,17 +3740,17 @@ def handler(home, token, port, beside, window=None):
                     return self.send(303, "", location=where + ("#started" if self.path == "/chief-start" else ""))   # by which the page around the frame knows to show the new piece of work
                 self.send(200, chief_page(home, token, only, item, words, said, to="" if item or leave else form.get("to", "")[:200]).replace('<form class="ask"', '<form class="ask" data-stands="yes"' if leave and not said else '<form class="ask"') if asks else chief_talk(home, token, only, said, beside.ended, typed, first, so_far=beside.so_far), framed=not asks)
 
-        def put(self, chief, app, words, about):
+        def put(self, chief, app, words, about, aloud=False):
             """Ask an application's chief. Where Nyx is busy, or others wait already, it is kept, and asked by itself in its turn."""
             why = "what you asked before it goes first" if any(not one["ended"] for one in chief.waiting(home, app)) else ""
             try:
-                asking = None if why else chief.begin(home, app, words, about)
+                asking = None if why else chief.begin(home, app, words, about, aloud)
             except chief.Passing as error:
                 asking, why = None, error.why
             except state.Busy:
                 asking, why = None, "the record is in use on this computer"
             if asking is None:
-                beside.later(app, chief.Later(home, app, words, about, why))
+                beside.later(app, chief.Later(home, app, words, about, why, aloud))
             elif not beside.ask(app, asking):
                 raise chief.Refused(NOT_STARTED)
 
@@ -3163,7 +3764,7 @@ def handler(home, token, port, beside, window=None):
             if name in ("new", "needs"):
                 return "/?" + urllib.parse.urlencode({"only": app, "view": name})
             if name == "stop":
-                result = service.stop(home, service.owner(home))
+                result = service.stop(home, service.owner(home), app)
                 if result["result"] != "stopped":
                     raise chief.Refused(result["reason"])
                 return "/?" + urllib.parse.urlencode({"only": app, "view": "work", "said": f"{result['result']}: {result['reason']}"})
@@ -3253,6 +3854,8 @@ def handler(home, token, port, beside, window=None):
                 else:
                     result = (service.approve(home, id, form.get("fingerprint", ""), who, service.at(named) if named else None) if not named or service.at(named) is not None
                               else {"result": "refused", "reason": "that is not a time; nothing was approved"})
+                if form.get("view") == "launch":   # asked on that page, and answered there
+                    return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": form.get("of", ""), "view": "launch", **({"said": f"{result['result']}: {result['reason']}"[:300]} if result["result"] == "refused" else {})}))
             elif self.path == "/merge":   # the same as `nyx merge <id>`: the owner's own merge of the change they were shown
                 result = service.merge(home, id, form.get("fingerprint", ""), who, form.get("without", ""))
             elif self.path == "/edit":   # the words of an effect and nothing else; it then waits for a yes to the new content
@@ -3287,7 +3890,11 @@ def handler(home, token, port, beside, window=None):
             elif self.path == "/judge":
                 result = service.judge(home, id, form.get("verdict", ""), " ".join(form.get("why", "").split())[:300], who)
             elif self.path == "/stop":
-                result = service.stop(home, who)
+                app = form.get("app", "")
+                result = service.stop(home, who, app or None)
+                if app:
+                    self.only = app
+                    return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "work", "said": f"{app} is paused. The other projects go on." if result["result"] == "stopped" else f"{result['result']}: {result['reason']}"}))
             elif self.path == "/run":   # the same as `nyx run <app> <job>`, started here and left to finish on its own
                 app, job = form.get("app", ""), form.get("job", "")
                 self.only = self.only or app if any((one["app"], one["job"]) == (app, job) for one in service.jobs(home)) else self.only   # back to the tab of the application whose job was run
@@ -3324,8 +3931,8 @@ def handler(home, token, port, beside, window=None):
                         except connect.Refused as error:
                             return False, [*said, f"{one} is not connected: {error}", f"{name} is connected and can build; press again to try the one that plans." if said else "Nothing was changed."]
                     return True, [f"{spoken_of([name])} is connected."]
-                if name not in connect.agents_here():
-                    beside.tell("engine", False, "Only a coding agent installed on this computer is connected here; nothing was changed.")
+                if name not in (*connect.agents_here(), *connect.models_here()):
+                    beside.tell("engine", False, "Only a coding agent or a model that is on this computer is connected here; nothing was changed.")
                 elif stop is not None:   # under a stop no engine is asked
                     beside.tell("engine", False, f"stopped: {stop}")
                 else:
@@ -3358,11 +3965,11 @@ def handler(home, token, port, beside, window=None):
                     beside.tell("project", False, "That project is not the one chosen here: choose it again. Nothing was opened.")
                     return self.back("/?view=add")
                 try:
-                    done = opening.opened(home, folder, plain("goal"), plain("tests").splitlines(), ticked("leave"), ticked("github"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"))
+                    done = opening.opened(home, folder, plain("goal"), plain("tests").splitlines(), ticked("leave"), ticked("github"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"), team={name: plain(name) for name in ROLES})
                 except state.Busy:
                     done = {"app": "", "lines": ["the record is in use on this computer; try again in a moment"]}
                 if not done["app"]:
-                    beside.tell("project", False, "Nothing was opened.", *done["lines"], typed={name: plain(name) for name in ("goal", "tests", "github", "market", "posts", "leave", "mine")})
+                    beside.tell("project", False, "Nothing was opened.", *done["lines"], typed={name: plain(name) for name in ("goal", "tests", "github", "market", "posts", "leave", "mine", *ROLES)})
                     return self.back("/?view=add")
                 beside.forget()
                 self.take_up(done["app"], *(one for one, _ in done["asks"]))
@@ -3418,6 +4025,18 @@ def handler(home, token, port, beside, window=None):
                     return self.lost(403, "refused: this computer has no owner yet", "")
                 said, ok = ops.stay_on(home, pathlib.Path(__file__).with_name("nyx.py"), form.get("on") == "yes")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": form.get("app", ""), "view": "launch", "said": said if ok else f"Not changed: {said}"}))
+            elif self.path == "/voice":   # its owner's switch for talking with the chief
+                import voice   # here, not at the top: it reads the modules this one does
+                result = voice.switch(home, form.get("name", "") if form.get("on") == "yes" else "", who)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "connections", "said": "" if result["result"] == run.DONE else f"Not changed: {result['reason']}"}))
+            elif self.path == "/team":   # its owner says which engine does which work
+                import staff   # here, not at the top: it reads the modules this one does
+                app, now = form.get("app", ""), home.host() or {}
+                grant, of = now.get("applications", {}).get(form.get("app", ""), {}), lambda kind: {name.removeprefix(kind): value for name, value in form.items() if name.startswith(kind)}
+                changed = lambda kind, kept: {job: name for job, name in of(kind).items() if name != kept.get(job, "")}   # only what the owner changed is written
+                number = form.get("at_once", "")
+                result = staff.chosen(home, app, who, changed("job.", grant.get("engines", {})), changed("spare.", grant.get("spare", {})), form.get("chief") if form.get("chief") and form["chief"] != grant.get("chief") else None, int(number) if re.fullmatch("[0-9]{1,3}", number) and int(number) != grant.get("at_once", 1) else None)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "team", "said": "Saved." if result["result"] == run.DONE else f"Not changed: {result['reason']}"}))
             elif self.path == "/market":   # its owner switches on the job that writes posts, and asks for the first
                 import opening   # here, not at the top: it reads the modules this one does
                 app = form.get("app", "")
@@ -3426,15 +4045,68 @@ def handler(home, token, port, beside, window=None):
                     with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
                         self.take_up(app, "marketing")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/occasion":
+                import campaign   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = campaign.plan(home, app, form.get("about", ""), service.at(form.get("at", "")), who)
+                if result["result"] == "asked":
+                    with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
+                        self.take_up(app, "marketing")
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "Its posts are being written." if result["result"] == "asked" else f"Not planned: {result['reason']}"}))
+            elif self.path == "/picture-take":
+                import deploy, pictures   # here, not at the top: they read the modules this one does
+                app, application = form.get("app", ""), run.applications(home).get(form.get("app", ""))
+                result = service.answer(run.REFUSED, "there is no such project") if application is None else pictures.press(home, app, deploy.way(home.host(), app)[1], who, beside.go, form.get("page", ""))
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": result["reason"][:1].upper() + result["reason"][1:]}))
+            elif self.path == "/market-ask":   # the first post of an account that is connected
+                import opening   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = service.ask(home, app, "marketing", opening.FIRST_POST, who) if who else service.answer(run.REFUSED, "this computer has no owner yet")
+                if result["result"] == "asked":
+                    with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
+                        self.take_up(app, "marketing")
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/market-on":   # its owner lets the account that was connected in a terminal be posted from, each post after their yes
+                import opening   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = opening.posting(home, app, who)
+                if result["result"] == "asked":
+                    with contextlib.suppress(RuntimeError):   # as above
+                        self.take_up(app, "marketing")
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path in ("/link", "/links", "/link-try", "/link-off"):   # its owner connects an account, chooses the networks, asks one or takes one away
+                import links   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                if self.path == "/link":
+                    result = links.begin(home, app, form.get("network", ""), {name: form.get(name, "") for name in ("address", "client", "own", "key")}, who, go=beside.go)
+                elif self.path == "/links":
+                    result = links.choose(home, app, [name.removeprefix("net.") for name in form if name.startswith("net.")], who)
+                else:
+                    result = (links.tried if self.path == "/link-try" else links.off)(home, app, form.get("output", ""), who, form.get("kind", ""))
+                said = result["reason"][:1].upper() + result["reason"][1:]
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "links", "said": (said + "." if said else "") if result["result"] == run.DONE else f"Not done: {result['reason']}"}))
+            elif self.path == "/by-itself":   # its owner says what an account may post without their yes
+                import opening   # here, not at the top: it reads the modules this one does
+                app, count, bounds = form.get("app", ""), lambda name: int(form[name]) if re.fullmatch("[0-9]{1,3}", form.get(name, "")) else -1, None
+                if form.get("on") == "yes":
+                    never = [word.strip() for word in form.get("never", "").split(",") if word.strip()]
+                    bounds = {"after": count("after"), "a_day": count("a_day"), **({"hours": form["hours"].replace(" ", "")} if form.get("hours", "").strip() else {}), **({"never": never} if never else {}), "replies": form.get("replies") == "yes"}
+                result = opening.by_itself(home, app, form.get("output", ""), bounds, who)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": ("It posts by itself " if bounds else "From now on ") + f"{result['reason']}." if result["result"] == run.DONE else f"Not changed: {result['reason']}"}))
+            elif self.path == "/listen":   # its owner lets what users write become work
+                import opening   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = opening.listened(home, app, form.get("where", ""), form.get("leave") == "yes", who)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": f"{result['reason']}." if result["result"] == run.DONE else f"{result['result']}: {result['reason']}"}))
             elif self.path == "/new":   # a project from an idea alone
                 import opening   # here, not at the top: it reads the modules this one does
                 plain, ticked = lambda name: form.get(name, "").replace("\r\n", "\n"), lambda name: form.get(name) == "yes"
                 try:
-                    done = opening.begun(home, plain("idea"), plain("name"), plain("where"), ticked("leave"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"))
+                    done = opening.begun(home, plain("idea"), plain("name"), plain("where"), ticked("leave"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"), team={name: plain(name) for name in ROLES})
                 except state.Busy:
                     done = {"app": "", "lines": ["the record is in use on this computer; try again in a moment"]}
                 if not done["app"]:
-                    beside.tell("project", False, "Nothing was started.", *done["lines"], typed={name: plain(name) for name in ("idea", "name", "where", "market", "posts", "leave", "mine")})
+                    beside.tell("project", False, "Nothing was started.", *done["lines"], typed={name: plain(name) for name in ("idea", "name", "where", "market", "posts", "leave", "mine", *ROLES)})
                     return self.back("/?view=add")
                 beside.forget()
                 self.take_up(done["app"], *(one for one, _ in done["asks"]))
@@ -3490,11 +4162,14 @@ def handler(home, token, port, beside, window=None):
     return Handler
 
 
-def server(home, port=8717, window=None):
-    """The page's server, bound to this computer only. `port` 0 picks a free one; `window` is what the page may ask of the window of `nyx desktop` it is shown in."""
+def server(home, port=0, window=None):
+    """The page's server, bound to this computer only, at a free port unless one is named: whoever held a port before could have left
+    a script in the browser (a service worker) that sees every address asked there, the next start's key too, before Nyx does. `window` is what the page may ask of the window of `nyx desktop` it is shown in."""
     made = http.server.ThreadingHTTPServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
     made.beside = Beside(home)   # whoever ends the server ends this too
     if window:
         window.beside = made.beside
-    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], made.beside, window)
+    made.door, made.base = secrets.token_urlsafe(32), "/" + secrets.token_hex(16)
+    made.opens = f"http://127.0.0.1:{made.server_address[1]}/?door={made.door}"   # the one address that lets a browser in
+    made.RequestHandlerClass = handler(home, secrets.token_urlsafe(32), made.server_address[1], made.beside, window, made.door, made.base)
     return made

@@ -2,6 +2,7 @@
 import http.client, json, os, pathlib, re, sys, threading, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import engines, run, service, state, ui
+from browser import Browser
 import test_path
 
 Fixture = type("Fixture", (unittest.TestCase,), {name: value for name, value in vars(test_path.Path).items() if not name.startswith("test_")})
@@ -18,7 +19,7 @@ class Page(Fixture):
         """What a button started beside the page has ended: it writes in folders that go when a test does."""
         for one in self.server.beside.started: one.join(60); self.assertFalse(one.is_alive(), "what the page started still runs")
     def ask(self, method, path, form=None, host=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn = Browser(self.server, timeout=10)
         conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return answer.status, body, answer.getheader("Location") or "", answer.getheader("Content-Security-Policy") or ""
@@ -79,7 +80,7 @@ class Page(Fixture):
         self.waiting(); body = self.ask("GET", "/?view=pipeline")[1]
         self.assertIn('<a class="box" href="/?app=example&amp;box=job%2Fpost">', body); self.assertNotIn("<script", body)
         job = self.ask("GET", "/?app=example&box=job%2Fpost")[1]
-        for text in ('<a class="box on" href="/?app=example&amp;box=job%2Fpost">', "Its instructions, from the main branch", "What it last did", "<dt>record</dt>", "1 open"): self.assertIn(text, job)
+        for text in ('<a class="box on" href="/?app=example&amp;box=job%2Fpost">', "Its instructions, from the main branch", "What it last did", "<dt>record</dt>", "1 needs you"): self.assertIn(text, job)
         item = service.inbox(self.home)[0]; service.judge(self.home, item["id"], "wrong", "not what was asked", "the-owner")
         self.assertIn('<span class="tag wrong">wrong</span> not what was asked', self.ask("GET", "/?app=example&box=job%2Fpost")[1])   # which ones were wrong, and why
         self.assertIn("<dt>made by</dt><dd>post</dd>", self.ask("GET", "/?app=example&box=out%2Foutbox")[1])
@@ -91,7 +92,7 @@ class Page(Fixture):
         for text in ("what is involved, and where", f"127.0.0.1:{self.port}" if hasattr(self, "port") else "127.0.0.1:", "Owner: the-owner", "example", "ledger verified", 'http-equiv="refresh"'): self.assertIn(text, system)
         self.assertNotIn("<script", system.replace(f"<script>{ui.RENEWS}</script>", ""))   # but the page's own
         agents = self.ask("GET", "/?view=agents")[1]
-        for text in ('class="agent"', "What they last did", "1 open", "box=job%2Fpost"): self.assertIn(text, agents)
+        for text in ('class="agent"', "What they last did", "1 needs you", "box=job%2Fpost"): self.assertIn(text, agents)
         self.assertNotIn('http-equiv="refresh"', self.ask("GET", "/")[1])                                     # nothing reloads under a person who is typing
         note = {"pid": os.getpid(), "born": run.born(os.getpid()), "app": "example", "job": "post", "since": 1.0}
         (self.home.data / "now").mkdir(exist_ok=True); (self.home.data / "now/example.json").write_text(json.dumps(note))
@@ -198,6 +199,8 @@ class Page(Fixture):
     def test_it_can_stop_and_demote_and_never_the_reverse(self):
         item = self.waiting(); token = self.token()
         self.assertEqual(self.ask("POST", "/demote", {"token": token, "app": "example", "job": "post"})[0], 303)
+        self.assertIn("Pause example", self.ask("GET", "/")[1]); self.assertIn("Pause all projects", self.ask("GET", "/?view=system")[1])
+        self.assertEqual(self.ask("POST", "/stop", {"token": token, "app": "example"})[0], 303); self.assertTrue(self.home.stop_of("example").exists()); self.assertFalse(self.home.stop_file.exists())   # one alone
         self.assertEqual(self.ask("POST", "/stop", {"token": token})[0], 303)
         for path in ("/resume", "/restore"):
             self.assertEqual(self.ask("POST", path, {"token": token, "app": "example", "job": "post"})[0], 404)
@@ -220,9 +223,9 @@ class Page(Fixture):
         settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace("enabled = true", "enabled = false")); self.commit("off")
         for path in ("/", "/?only=example"): self.assertIn("no job is switched on: enabled = true", self.ask("GET", path)[1])
     def test_an_application_halted_alone_is_not_shown_as_running(self):
-        self.assertNotIn("Halted", self.ask("GET", "/")[1]); self.assertIn("not stopped", self.ask("GET", "/?view=system")[1])
+        self.assertNotIn("Paused", self.ask("GET", "/")[1]); self.assertIn("not stopped", self.ask("GET", "/?view=system")[1])
         service.stop(self.home, "the-owner", "example")
-        self.assertIn("Halted alone: example", self.ask("GET", "/")[1]); self.assertIn("<p class=stopped>Halted: ", self.ask("GET", "/")[1]); self.assertIn("halted alone: example", self.ask("GET", "/?view=system")[1])
+        self.assertIn("<p class=stopped>Paused: ", self.ask("GET", "/")[1]); self.assertIn("halted alone: example", self.ask("GET", "/?view=system")[1])
     def test_what_a_job_or_a_stranger_wrote_is_shown_as_text(self):
         nasty = '<script>alert(1)</script><img src=x onerror=alert(1)>"'
         run.cycle(self.home, {"plain": lambda app, job, *a: [{"kind": "outbox", "content": {"text": nasty}}] if job == "post" else []})

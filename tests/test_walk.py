@@ -3,6 +3,7 @@
 import collections, html, html.parser, http.client, pathlib, re, sys, threading, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, run, service, ui
+from browser import Browser
 from test_one_application import ENGINES, Two
 
 LONG = "A title that goes on and on, " * 8 + "to its very end"
@@ -63,9 +64,9 @@ class Walk(Two):
         self.port = self.serve()
     def serve(self, window=None):
         made = ui.server(self.home, 0, *([window] if window else [])); self.addCleanup(made.server_close); self.addCleanup(made.shutdown)   # as `nyx ui` makes it
-        threading.Thread(target=made.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); return made.server_address[1]
+        threading.Thread(target=made.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start(); self.servers = getattr(self, "servers", {}) | {made.server_address[1]: made}; return made.server_address[1]
     def ask(self, path, form=None, port=None, host=None):
-        port = port or self.port; conn = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+        port = port or self.port; conn = Browser(self.servers[port], timeout=30)
         conn.request("POST" if form else "GET", path, urllib.parse.urlencode(form) if form else None, {"Host": host or f"127.0.0.1:{port}"})
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return (answer.status, body) if form or answer.status != 303 else self.ask(answer.headers["Location"], None, port, host)   # as a browser goes on
@@ -93,7 +94,7 @@ class Walk(Two):
                 elif adding: self.assertTrue(page.title.startswith("Open a project"), path)   # one thing to do, with nothing beside it
                 elif "item" in query: self.assertTrue(page.title.startswith(service.title(service.item(self.home, query["item"][0]))[:20]), (path, page.title))
                 elif "ask" in query: self.assertTrue(page.title.startswith("A title"), (path, page.title))
-                elif not page.title.startswith(("A title", "New in")): self.assertIn(page.title.split(" · ")[0], ("Chat", "New task", "Needs you", "Done", "Launch"), path)   # a home opens on the work that is under way
+                elif not page.title.startswith(("A title", "New in")): self.assertIn(page.title.split(" · ")[0], ("Chat", "New task", "Needs you", "Done", "Launch", "Connections", "Team"), path)   # a home opens on the work that is under way
                 titles.setdefault(page.title, path)
             for where in [where for where, _ in page.links]: self.assertTrue(where.startswith(("/", "https://")), (path, where))
             waiting.extend([(where, False) for where, _ in page.links if where.startswith("/")] + [(where, True) for where in page.frames])
@@ -169,6 +170,7 @@ class Walk(Two):
                 self.assertLessEqual(pixels(held.get(name, "0px")) or 0, 360, (selector, name))
             for size in re.findall(r"(?<![\w.])[\d.]+(?:px|rem)", re.sub(r"minmax\(([^,]*),[^)]*\)", r"\1", held.get("grid-template-columns", ""))): self.assertLessEqual(pixels(size), 360, selector)   # of a column that may grow, what it is at least
         self.assertGreater(seen, 30)
+        header, = [held for narrow, selector, held in rules(ui.STYLE) if (narrow, selector) == (699, ".side header")]; self.assertEqual((header.get("flex"), header.get("min-width")), ("1 1 auto", "0"))   # it may shrink, so that what it says of a stop wraps
         flat = [(narrow, selector) for narrow, selector, held in rules(ui.STYLE) if held.get("font-size")]; self.assertIn((None, "small"), flat)   # a browser's own `smaller` goes below 12
         self.assertNotRegex(ui.STYLE, r"code \{ font-family: monospace")   # that one word alone makes a browser take 13 of 16 of the size
     def test_a_drawing_keeps_its_size_and_scrolls_in_its_own_box(self):

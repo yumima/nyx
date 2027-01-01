@@ -55,6 +55,11 @@ class Kept(test_page_chief.Fixture):
         for words in ("--- data: how it stands now ---", "Make it blue", "a1b2c3d4", "open pull requests: 2 of 2", "Never send the owner to look up what stands there"): self.assertIn(words, answer)
         self.assertLess(answer.index("how it stands now ---"), answer.index("--- the owner asks ---"))
         with unittest.mock.patch.object(chief, "stands_now", side_effect=KeyError("title")): self.assertIn("It could not be read just now (KeyError)", self.ask_("And now?"))
+    def test_it_is_told_what_is_planned_and_not_begun(self):
+        self.assertNotIn("planned, each built", self.stands()); st = self.home.state()
+        for id, marks, content in (("d1b2c3d4", (), {"title": "first"}), ("d2b2c3d4", (), {"title": "The map", "after": "first"}), ("d3b2c3d4", ("U",), {"title": "SECRET words", "after": "The map"})): st.add_item(id, "example", "plan", "item", content, marks); st.set_item(id, run.DONE, "")
+        st.db.close(); told = chief.stands_now(self.home, "example")["work"]["planned, each built once the one before it is merged"]
+        self.assertEqual((told["how many"], [one["number"] for one in told["the first"]], told["the first"][0]["title"]), (2, ["d2b2c3d4", "d3b2c3d4"], "The map")); self.assertNotIn("SECRET", self.stands())
     def ask_(self, words): return chief.begin(self.home, "example", words).answer()["answer"]
     def test_what_strangers_wrote_and_the_business_keeps_is_told_without_its_words(self):
         for marks in (("U",), ("P",), ("P", "U")):

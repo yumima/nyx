@@ -22,6 +22,7 @@ To be shown parts of files, at most %(ASKED)d at once:
 To make your change and end:
 {"write": [{"path": "<file>", "content": "<the whole file>"}], "edit": [{"path": "<file>", "old": "<text that is in the file exactly once>", "new": "<what replaces it>"}], "summary": "<two sentences: what was wrong, and what you did>"}
 `write` makes a new file or replaces a whole one; `edit` changes one place of a file that is there. Either may be left out.
+An answer has room for about 250 lines. Where the change is longer, make it in parts: one or two files an answer, with "more": true beside them. You are then asked for the next part, and the answer without "more" ends.
 To end without a change: {"nothing": "<why>"}
 You are asked %(STEPS)d times at most, and the last answer must end. Read only what you need, then decide.
 
@@ -38,6 +39,7 @@ You are asked %(STEPS)d times at most, and the last answer must end. Read what y
 
 """
 STEPS = 8          # askings for one task
+PARTS = 16         # and how many more for one whose change is made in parts
 ASKED = 6          # parts of files shown for one answer
 HELD = 5           # the whole conversation is at most this many times the model's room; what was shown earliest goes first
 BLOCK = 120        # lines shown from one place at most
@@ -104,6 +106,15 @@ def numbered(lines, start, end):
     return "\n".join(f"{number + 1}: {lines[number][:LINE]}" for number in range(start, end))
 
 
+def told_of(one):
+    """What a model asked to be shown, as a person reads it."""
+    if not isinstance(one, dict):
+        return "nothing that can be shown"
+    path, find = str(one.get("path")), one.get("find")
+    return (f"{path}, its definitions" if one.get("outline") is True else f"{path}, from {find.strip()!r}" if isinstance(find, str) and find.strip()
+            else f"{path}, lines {one['from']} to {one.get('to', one['from'])}" if type(one.get("from")) is int else path)[:200]
+
+
 def shown(folder, asked, room, lines=None):
     """What a model asked to read, as text and never more than its room. `lines` reads a file where it is not the folder's own."""
     lines_of = lines or (lambda folder, path: globals()["lines_of"](folder, path))
@@ -129,8 +140,8 @@ def shown(folder, asked, room, lines=None):
             start = max(one["from"] - 1, 0)
             end = min(max(one.get("to", one["from"]), start + 1), start + BLOCK, len(lines))
             said.append(f"{path}, lines {start + 1} to {end} of {len(lines)}:\n" + numbered(lines, start, end))
-        else:
-            said.append(f"{path}: say find, from and to, or outline")
+        else:   # named alone: its beginning, which is often all of it
+            said.append(f"{path}, lines 1 to {min(BLOCK, len(lines))} of {len(lines)}:\n" + numbered(lines, 0, min(BLOCK, len(lines))))
     if len(asked) > ASKED:
         said.append(f"(only the first {ASKED} were shown)")
     text = "\n\n".join(said)
@@ -254,57 +265,122 @@ def fitted(turns, most):
     return turns
 
 
+def spelled(inputs):
+    """What a task spells out, apart from the rest: (the inputs without it, its words as they stand, "" when there are none). Code inside a JSON text
+    is all marks and no lines, and a small model copies it wrongly."""
+    rest, words = [], ""
+    for one in inputs or []:
+        content = one.get("content") if isinstance(one, dict) else None
+        if isinstance(content, dict) and isinstance(content.get("spec"), str) and content["spec"].strip():
+            one, words = {**one, "content": {**content, "spec": "(written out below)"}}, f"{words}\n\nThe spec of the task, as it was approved. Do all of it:\n{content['spec'].strip()}\n"
+        rest.append(one)
+    return rest, words
+
+
+def whole(words):
+    """The files that came whole in an answer that was cut off: its `write` from the beginning, up to the first that is not whole. A change of places of a
+    file is not taken so, for what was to come may belong to it."""
+    start = re.match(r'\s*(?:```(?:json)?\s*)?\{\s*"write"\s*:\s*\[', words or "")
+    found, at = [], start.end() if start else None
+    while at is not None:
+        with contextlib.suppress(ValueError, RecursionError):
+            one, at = json.JSONDecoder().raw_decode(words, re.compile(r"[\s,]*").match(words, at).end())
+            if isinstance(one, dict) and isinstance(one.get("path"), str) and isinstance(one.get("content"), str):
+                found.append({"path": one["path"], "content": one["content"]})
+                continue
+        break
+    return found
+
+
+def promised(inputs):
+    """The files the task itself names, as a list of paths."""
+    return [path for one in inputs or [] if isinstance(one, dict) and isinstance(one.get("content"), dict) and isinstance(one["content"].get("files"), list)
+            for path in one["content"]["files"] if isinstance(path, str)]
+
+
 def hand(engine, steps=STEPS):
     """A model engine as a coding engine: (app, job, brief, inputs, folder) -> what it said it did."""
     def coding(app, job, brief, inputs, folder):
         room, log = getattr(engine, "room", engines.ROOM), str(folder) + ".log"
         names = "\n".join(tracked(folder))
+        names_files = promised(inputs)
+        inputs, spec = spelled(inputs)
+        spec = spec if len(spec) <= room else spec[:room] + "\n(cut here: the spec is longer than can be passed on. Do what is written above, and say in your summary that the rest is missing)\n"
         task, (rest, line) = json.dumps({"inputs": inputs}, ensure_ascii=False), engines.apart(inputs)
         first = (task if len(task) <= room else json.dumps({"inputs": rest}, ensure_ascii=False)[:max(room - len(line), 0)] + "\n(cut here: the rest was too long to pass on; read the files for it)" + line) \
-            + "\n\nThe files of the folder:\n" + (names if len(names) <= room else names[:room] + "\n(cut here: there are more)")
+            + spec + "\n\nThe files of the folder:\n" + (names if len(names) <= room else names[:room] + "\n(cut here: there are more)")
         turns, system = [{"role": "user", "content": first}], FRAME % {"ASKED": ASKED, "STEPS": steps} + brief
         def note(text):
             with open(log, "a", encoding="utf-8", errors="replace") as told:
                 told.write(text + "\n")
-        cut = False
-        for step in range(steps):
+        def unfinished(why):
+            """What was written so far is kept and measured like any change, and said to be a part."""
+            note(f"--- it ended before it said it was done: {why} ---")
+            return sound(f"This is not all of the task: {why}. Written so far: {'; '.join(dict.fromkeys(made))}."[:2000])
+        cut, made, step, doubted, lacked = False, [], -1, not spec, []   # what was written so far, one part after another
+        while step + 1 < steps:
+            step += 1
             try:
                 words, cut = engine.ask(system, fitted(turns, room * HELD)), False
             except engines.CutOff as error:
+                came = whole(error.words)
                 note("  (an answer that was cut off at its longest)")
-                if cut or step == steps - 1:   # asked for a shorter one, and cut off again: each asking more would cost as much
+                if came and len(made) < PARTS:   # taken as the part it is, and the rest is asked for
+                    words, cut = json.dumps({"write": came, "more": True}, ensure_ascii=False), False
+                elif (cut or step == steps - 1) and made:
+                    return unfinished("its answers were cut off at their longest")
+                elif cut or step == steps - 1:   # asked for a shorter one, and cut off again: each asking more would cost as much
                     note(f"--- it ended: {error} ---")
                     raise
-                words, cut = "(cut off)", True
+                else:
+                    words, cut = "(cut off)", True
             except engines.Failed as error:
                 note(f"--- it ended: {error} ---")
                 raise
             answer = engines.parsed(words)
             turns.append({"role": "assistant", "content": words[:room * 2]})
             if cut:
-                reply = engines.SHORTER + " Change what is there with small edits, not whole files."
+                reply = engines.SHORTER + ' Change what is there with small edits, not whole files, and make a long change in parts: one file an answer, with "more": true.'
             elif answer is None:
                 reply = "That was not one JSON object. Answer in one of the three forms."
                 note("  (an answer that was not one JSON object)")
-            elif "nothing" in answer:
+            elif "nothing" in answer and not made and not doubted:   # what was planned and approved is there to be done: a small model that says so without having looked is asked once more
+                doubted, reply = True, "This task was approved and is not done yet. Make the change its spec describes, in parts if it is long. Only if something it needs is really not there, answer with nothing once more, and name it."
+                note(f"  nothing: {str(answer['nothing'])[:400]} (asked once more)")
+            elif "nothing" in answer and not made:
                 note(f"  nothing: {str(answer['nothing'])[:400]}")
                 return sound(f"Nothing was changed: {str(answer['nothing'])[:1000]}")
             elif "write" in answer or "edit" in answer:
                 changed, why = change(folder, answer)
-                note(f"  → change {', '.join(changed)}" if changed else f"  → a change that was not made: {why}")
-                if changed:
+                missing = [path for path in names_files if (where := inside(folder, path)) is not None and not where.exists()] if changed else []
+                note(f"· Writes {', '.join(changed)}" if changed else f"· Its change was not made: {why}")
+                if changed and len(made) < PARTS and (answer.get("more") is True or missing and missing != lacked):   # said to be all of it while files its task names are not there: they are asked for, and once more only where some came
+                    lacked = [] if answer.get("more") is True else missing
+                    made.append(", ".join(changed))
+                    step -= 1   # a part that was made uses up no asking: there are PARTS of them at most
+                    reply = f"Written: {'; '.join(made)}. " + (f"The task names these files too, and they are not there yet: {', '.join(missing)}. " if missing else "") + f"Now the next part, or, with nothing left to change, {{\"done\": true, \"summary\": \"<two sentences>\"}}."
+                elif changed and answer.get("more") is True:
+                    made.append(", ".join(changed))
+                    return unfinished(f"{PARTS} parts are the most of one task")
+                elif changed:
                     note(f"  {str(answer.get('summary', ''))[:1000]}")
                     return sound(str(answer.get("summary", ""))[:2000])
-                reply = f"Nothing was changed: {why}. Answer again."
+                else:
+                    reply = f"Nothing was changed: {why}. Answer again."
+            elif made and (answer.get("done") is True or "nothing" in answer):
+                note(f"  {str(answer.get('summary', ''))[:1000]}")
+                return sound(str(answer.get("summary", ""))[:2000])
             elif isinstance(answer.get("read"), list) and answer["read"]:
                 for one in answer["read"][:ASKED]:
-                    note(f"  → read {json.dumps(one, ensure_ascii=False)[:200]}")
+                    note(f"· Reads {told_of(one)}")
                 reply = shown(folder, answer["read"], room)
             else:
                 reply = "Answer in one of the three forms: read, write and edit, or nothing."
             if step == steps - 2:
                 reply += "\n\nYou have been shown enough: your next answer is the last, and must be write and edit, or nothing."
             turns.append({"role": "user", "content": reply})
+        if made:
+            return unfinished(f"no answer could be used in {steps} askings more")
         note(f"--- it ended without a change after {steps} askings ---")
         raise engines.Failed(f"the model made no change in {steps} askings")
     coding.room = getattr(engine, "room", engines.ROOM)

@@ -70,7 +70,7 @@
   nyx add <folder | owner/name> --settings <folder>   the same, with its .nyx kept in another folder: a git repository of your own that need never be pushed, so that a public
                             repository shows nothing of it. An application that is listed already is given it, and its own .nyx is not read any more
   nyx connect               everything outside Nyx this computer names or could name, what each still needs, and the one command that finishes it
-  nyx connect engine <name> [model] [--cap <n | unlimited>]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
+  nyx connect engine <name> [model] [--cap <n | unlimited>]   connect an engine: hearth (a model on this computer, no key), claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
                             coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
                             that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
   nyx connect job <application> <job> <engine>   have that one job done by that engine and by no other; --order in the engine's place gives it back to the order of host.toml
@@ -92,7 +92,7 @@
   nyx session               the session, in this terminal: type what you want done, or / for its commands
   nyx session <application>   the session with that application chosen: its status, inbox, log, askings and agents alone
   nyx help [all]            the commands that set Nyx up and look after it; with all, this list
-  nyx ui [port]             the admin page, served to this computer only
+  nyx ui [port]             the admin page, for the browser you open its address with
   nyx api [port]            the queries as JSON over HTTP, read-only, to this computer only and to whoever names its token
   nyx desktop               the page in a window of its own with the loop behind it; --install puts its icon among your applications, on the desktop and in the dock
 
@@ -113,7 +113,7 @@ import time
 import tomllib
 import urllib.parse
 
-from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, BUILDS_AT_ONCE, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
+from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, AUTO_A_DAY, AUTO_AFTER, AUTO_CONNECTORS, BUILDS_AT_ONCE, DELICATE, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
 
 def apps_file():
     """Where this computer lists its applications, one checkout per line: with the owner's settings, wherever those are kept."""
@@ -133,6 +133,7 @@ SECRETS = {
 # A source carries U (text written by strangers) and P (private data). Nyx's own connectors are listed
 # here; a connector an application brings (./connectors/...) counts as both.
 SOURCE_CONNECTORS = {"folder": "U", "web": "U", "feed": "U", "github-issues": "U", "github-runs": "U", "mastodon": "U", "bluesky": "U", "x": "U", "tiktok": "U", "facebook": "U", "mail": "U", "mcp": "U", "s3": "U"}   # folder: files in a folder on this computer; the others: network/<name>.py
+NETWORKS_FIRST = ("x", "youtube", "reddit", "tiktok", "rednote", "facebook")   # what the page offers of connect.NETWORKS until the owner chooses others
 BY_HAND = "by-hand"   # the output a person carries out; Nyx hands the finished text over and sends nothing
 OUTPUT_CONNECTORS = ("file", "mastodon", "bluesky", "x", "facebook", "mail", "mcp", "tiktok", BY_HAND)   # Nyx's own connectors for effects. file: one line per effect, in a file on this computer; by-hand: no program; the others: network/<name>.py
 REACHES = {"https": 443, "imaps": 993, "smtps": 465}   # how a connector's location may begin, and the port it reaches when the location names none
@@ -600,13 +601,45 @@ def cap_of(setting):
     return math.inf if cap == UNLIMITED else cap
 
 
+def minutes(hours):
+    """Two times of a day as the owner writes them, "08:00-20:00", in minutes of it; None where they are none."""
+    found = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)", hours) if isinstance(hours, str) else None
+    begins, ends = (int(found[1]) * 60 + int(found[2]), int(found[3]) * 60 + int(found[4])) if found else (0, 0)
+    return (begins, ends) if begins != ends else None   # from eight to eight is no time or all of it: it is not said which
+
+
+def autopost_problem(table):
+    """What is wrong with the bounds within which the owner lets an account post without their yes, as what follows its name; "" where nothing is."""
+    if not isinstance(table, dict) or any(not isinstance(one, dict) for one in table.values()):
+        return " must be a table of output = its bounds"
+    for name, one in table.items():
+        if set(one) - {"at", "off", "after", "a_day", "hours", "never", "replies"}:
+            return f".{name} may hold only at, off, after, a_day, hours, never and replies"
+        for field, (least, most) in (("after", AUTO_AFTER), ("a_day", AUTO_A_DAY)):
+            if field in one and (type(one[field]) is not int or not least <= one[field] <= most):
+                return f".{name}.{field} must be a whole number, {least} to {most}"
+        if "hours" in one and minutes(one["hours"]) is None:
+            return f'.{name}.hours must be two times of a day, such as "08:00-20:00"'
+        if "never" in one and not (isinstance(one["never"], list) and all(isinstance(word, str) and word.strip() for word in one["never"])):
+            return f".{name}.never must be a list of words"
+        for field in ("replies", "off"):
+            if field in one and type(one[field]) is not bool:
+                return f".{name}.{field} must be true or false"
+        if "at" in one and not (isinstance(one["at"], str) and one["at"]):
+            return f".{name}.at must be the address of the account"
+    return ""
+
+
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
-    if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "builds_at_once", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
-        return ["host.toml may hold only owner, heartbeat, hidden, builds_at_once, and [engines.<name>] and [applications.<name>] tables"]
+    if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "builds_at_once", "voice", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
+        return ["host.toml may hold only owner, heartbeat, hidden, builds_at_once, voice, and [engines.<name>] and [applications.<name>] tables"]
     # hidden: a folder of cases no engine is ever shown outside a grading and no room holds, <application>/<job>.toml. Grading on them says only counts.
     if "hidden" in host and not (isinstance(host["hidden"], str) and host["hidden"].startswith(("/", "~/"))):
         return ["hidden must be the path of the folder that holds the hidden cases, from / or from ~/"]
+    # voice: the model of this computer that hears what the owner says to the chief and reads its answers aloud. Absent, the voice is off. Sound goes to no engine outside.
+    if "voice" in host and not ((spoken := host.get("engines", {}).get(host["voice"]) if isinstance(host["voice"], str) else None) and isinstance(spoken, dict) and (spoken.get("kind"), spoken.get("runs")) == ("model", "local") and spoken.get("url")):
+        return ["voice must be the name of a model in host.toml that runs on this computer and has an address"]
     # builds_at_once: the most applications' tests, with what makes them ready, that run here at the same time. Nyx starts fewer while this computer is busy; absent, only its own number bounds them.
     if "builds_at_once" in host and not (type(host["builds_at_once"]) is int and 1 <= host["builds_at_once"] <= BUILDS_AT_ONCE):
         return [f"builds_at_once is how many builds and test runs may go on here at the same time, at most: 1 to {BUILDS_AT_ONCE}"]
@@ -627,19 +660,27 @@ def host_problems(host):
     # deploy = "<command>", address = "<address>": how the owner puts it live, and where it then is. Only their own press runs it.
     # watch = "<address>": the monitor asks it beside the addresses the application names itself; written once it was put live there.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "approval", "alarm_to", "deploy", "address", "watch"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to", "deploy", "address", "watch"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch", "autopost", "networks"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch", "autopost", "networks"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, chief, alarm_to, deploy, address, watch, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, autopost, networks, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
+        if "spare" in grant and (not isinstance(grant["spare"], dict) or not all(isinstance(engine, str) and engine for engine in grant["spare"].values())):
+            return [f"applications.{name}.spare must be a table of job = the engine that takes what its first one can't"]
+        if "at_once" in grant and (type(grant["at_once"]) is not int or not 1 <= grant["at_once"] <= TASKS_AT_ONCE):
+            return [f"applications.{name}.at_once must be a whole number, 1 to {TASKS_AT_ONCE}: how many of its tasks are built at the same time"]
         if "chief" in grant and not (isinstance(grant["chief"], str) and grant["chief"]):
             return [f"applications.{name}.chief must be the name of an engine"]
         if "deploy" in grant and not (isinstance(grant["deploy"], str) and grant["deploy"].strip() and grant["deploy"].isprintable()):
             return [f"applications.{name}.deploy must be the one command that puts it live"]
         if any(field in grant and not (isinstance(grant[field], str) and askable_address(grant[field])) for field in ("address", "watch")):
             return [f"applications.{name}: address and watch must each be an http or https address, with no sign-in in it"]
+        if "autopost" in grant and (wrong := autopost_problem(grant["autopost"])):
+            return [f"applications.{name}.autopost{wrong}"]
+        if "networks" in grant and not (isinstance(grant["networks"], list) and all(isinstance(one, str) and re.fullmatch("[a-z]{1,20}", one) for one in grant["networks"])):
+            return [f"applications.{name}.networks must be a list of the networks its page offers"]
         if "alarm_to" in grant and not (isinstance(grant["alarm_to"], str) and re.fullmatch(r"[^\s@<>,;\"]+@[^\s@<>,;\"]+", grant["alarm_to"])):
             return [f"applications.{name}.alarm_to must be the one mail address an alarm goes to, and nothing beside it"]   # what stands there is not repeated: it is the owner's own
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
@@ -654,10 +695,13 @@ def host_problems(host):
     # A coding engine with sealed = true is started in a room too: the folder of its task to change, `reads` to read,
     # `writes` for the folders of its own that it keeps its sessions in, the ports of this computer in `ports` to reach,
     # or with network = "open" whatever this computer reaches.
+    from engines import nyx_own as own_folders   # here, not at the top, for the same reason
     for name, table in [*((f"applications.{name}", grant) for name, grant in grants.items()), *((f"engines.{name}", engine) for name, engine in host.get("engines", {}).items() if isinstance(engine, dict))]:
         for option in ("reads", "writes"):
             if option in table and (not isinstance(table[option], list) or not all(isinstance(path, str) and path.startswith(("/", "~/")) for path in table[option])):
                 return [f"{name}.{option} must be a list of paths, each from / or from ~/"]
+            if any(pathlib.Path(path).expanduser().resolve() in (own, *own.parents) for path in table.get(option, ()) for own in own_folders()):   # the key of the open page is kept there, and the record
+                return [f"{name}.{option} holds Nyx's own record or settings: name the folders inside that are needed"]
         if "ports" in table and (not isinstance(table["ports"], list) or not all(type(port) is int and 0 < port < 65536 for port in table["ports"])):
             return [f"{name}.ports must be a list of port numbers"]
         if table.get("network", "open") != "open" or (name.startswith("engines.") and any(option in table for option in ("reads", "writes", "ports", "network")) and table.get("sealed") is not True):
@@ -729,6 +773,17 @@ def read_host(path):
         return None, [f"can't be read: {getattr(error, 'strerror', None) or error}"]
     wrong = host_problems(host)
     return (None, wrong) if wrong else (host, [])
+
+
+def shortly(text, most):
+    """A text of at most `most` characters: a longer one ends behind a whole word, or before a pair of backticks it would part, and then in an ellipsis. Only a run that is most of it is cut inside."""
+    if len(text) <= most:
+        return text
+    short, at = text[:most - 1], text.rfind(" ", 0, most)
+    short = text[:at] if at >= most // 2 else short
+    if short.count("`") % 2 and "`" in text[len(short):]:   # one that stands alone, as typed for an apostrophe, parts no pair
+        short = short.rpartition("`")[0].rstrip() or short
+    return short.rstrip() + "…"
 
 
 def once(home, key, ask):
@@ -1622,8 +1677,10 @@ def command(home, name, rest, run, service):
             over.set()
     if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
         import desktop, ui
-        made = ui.server(home, int(rest[0]) if rest else 8717)
-        print(f"http://127.0.0.1:{made.server_address[1]}  (this computer only; Ctrl-C ends it)", flush=True)
+        made = ui.server(home, int(rest[0]) if rest else 0)
+        print(f"{made.opens}  (this computer only, and only the browser you open this address with; Ctrl-C ends it)", flush=True)
+        if rest:
+            print("A port that is the same each time is less safe: a program that holds it while Nyx is off can leave a script in your browser that reads the next address.", flush=True)
         try:
             with desktop.ended_by_signal(lambda: sys.exit(0)):
                 made.serve_forever()
@@ -1837,9 +1894,11 @@ def command(home, name, rest, run, service):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
     if name == "suggest" and len(rest) == 2 and rest[0] == "--due":   # what the loop starts beside an application's due jobs, which don't wait for it
-        import decide, outage
+        import decide, hearing, outage
         try:
             for line in outage.look(home, rest[1]):   # first: what is down can't wait for the rest
+                print(line, flush=True)
+            for line in hearing.look(home, rest[1]):
                 print(line, flush=True)
             for line in decide.look(home, rest[1]):
                 print(line, flush=True)

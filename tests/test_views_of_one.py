@@ -3,6 +3,7 @@
 import http.client, pathlib, re, sys, threading, unittest, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import service, ui
+from browser import Browser
 from test_one_application import Two
 
 
@@ -13,7 +14,7 @@ class Views(Two):
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)
     def ask(self, path):
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn = Browser(self.server, timeout=10)
         conn.request("GET", path, None, {"Host": f"127.0.0.1:{self.port}"})
         answer = conn.getresponse(); body = answer.read().decode().replace("owner/example", "its repository"); conn.close()   # both applications of the fixture name that repository
         return answer.status, body
@@ -50,12 +51,12 @@ class Views(Two):
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)
     def test_a_button_leads_back_to_the_chosen_application_and_one_off_the_list_and_halted_says_so(self):
         token = re.search(r'name="token" value="([^"]+)"', self.ask("/?view=pipeline")[1]).group(1)
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        conn = Browser(self.server, timeout=10)
         conn.request("POST", "/run", urllib.parse.urlencode({"token": token, "app": "another", "job": "nothing", "only": "another"}), {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/x-www-form-urlencoded"})
         answer = conn.getresponse(); answer.read(); conn.close()
         self.assertEqual(answer.status, 303); self.assertTrue(answer.getheader("Location").endswith("&only=another"), answer.getheader("Location"))
         service.stop(self.home, "the-owner", "another"); (self.home.config / "apps").write_text(f"{self.app}\n")
-        for path in ("/?only=another", "/?view=applications&only=another"): self.assertIn("Halted: ", self.ask(path)[1])   # something of it still waits: needs you, and halted is said
+        for path in ("/?only=another", "/?view=applications&only=another"): self.assertIn("Paused: ", self.ask(path)[1])   # something of it still waits: needs you, and halted is said
         (self.home.config / "apps").write_text(f"{self.app}\n{self.other}\n")
         for item in service.inbox(self.home, "another"): service.reject(self.home, item["id"], "the-owner")
         (self.home.config / "apps").write_text(f"{self.app}\n")

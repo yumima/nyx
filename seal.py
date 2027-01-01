@@ -22,6 +22,7 @@ not read is refused, though its name can be asked for. A room on macOS has a hom
 only what was named, and a program in it does not reach a port it opened itself.
 """
 import contextlib
+import json
 import os
 import pathlib
 import shutil
@@ -61,7 +62,7 @@ sys.exit(subprocess.run(sys.argv[1:]).returncode)
 
 # Runs first inside a room: joins each named port of this computer to the same port inside, then becomes the program.
 WITHIN = r'''
-import os, socket, subprocess, sys, threading
+import json, os, shutil, socket, subprocess, sys, threading
 def pipe(a, b):
     try:
         while (data := a.recv(65536)): b.sendall(data)
@@ -83,6 +84,10 @@ for port in sys.argv[1:cut]:
     listener = socket.socket(); listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     listener.bind(("127.0.0.1", int(port))); listener.listen()
     threading.Thread(target=serve, args=(listener, port), daemon=True).start()
+for number, path in enumerate(json.load(open("/tmp/.nyx/given.json"))):
+    if not os.path.lexists(path):   # one that is there lies in a folder the room holds already
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        shutil.copyfile(f"/tmp/.nyx/given/{number}", path); os.chmod(path, 0o600)
 ended = subprocess.run(sys.argv[cut + 1:]).returncode
 sys.exit(128 - ended if ended < 0 else ended)   # by a signal: said as a shell says it
 '''
@@ -351,6 +356,19 @@ def apart(path):
             APART.append(place)
 
 
+def copied(writes, hidden):
+    """The files among `writes`, of which a room holds a copy of its own: [(its place, where it is read from)]. Only what lies below
+    the home folder, and nothing of a folder no room holds, by its name or by where a link leads."""
+    home = pathlib.Path(os.path.abspath(pathlib.Path.home()))
+    shut = {pathlib.Path(place) for one in (*KEPT_OUT, *APART, *map(str, hidden)) for place in (os.path.abspath(one), os.path.realpath(one))}
+    found = []
+    for path in (pathlib.Path(os.path.abspath(pathlib.Path(path).expanduser())) for path in writes):
+        real = path.resolve()
+        if real.is_file() and home in path.parents and not any(one in (path, real, *path.parents, *real.parents) for one in shut):
+            found.append((path, real))
+    return found
+
+
 @contextlib.contextmanager
 def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=()):
     """The words that start `command` in a room, for as long as the block lasts. The program may change `folder` and
@@ -358,6 +376,8 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
     and nothing else under the home folder. It reaches the ports of this computer in `ports`, each at its own number,
     and no other address; with `network`, it reaches what this computer reaches. `hidden` names more folders that are
     not there for it, and `writes` the folders of its own that it may change besides: where a program keeps its sessions.
+    A file in `writes` is there as a copy, which the program may change and which is gone afterwards: a program puts a new file in the
+    place of its settings, which can't be done to a single file of a room, and two at once would undo each other's.
     What it says is to be read through a pipe: macOS asks about each write, even to a file that was opened for the
     program. Raises Missing before anything starts."""
     if not available():
@@ -374,6 +394,11 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
         scratch = pathlib.Path(scratch)
         (scratch / "within.py").write_text(WITHIN)
         (scratch / "door").mkdir()
+        (scratch / "given").mkdir()
+        given = copied(writes, hidden)
+        for number, (_, real) in enumerate(given):
+            shutil.copyfile(real, scratch / "given" / str(number))
+        (scratch / "given.json").write_text(json.dumps([str(path) for path, _ in given]))
         listeners = []
         try:
             for port in () if network else ports:
@@ -385,7 +410,7 @@ def room(command, folder, reads=(), ports=(), network=False, hidden=(), writes=(
             words = ["bwrap", "--unshare-all", *(["--share-net"] if network else []), "--die-with-parent",
                      "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", str(home)]
             # Where a person's other things are, and where the services of this computer listen: a socket there is a way out.
-            for gone in ("/run", "/root", "/mnt", "/media", *map(str, hidden)):
+            for gone in ("/run", "/root", "/mnt", "/media", "/var/log", *map(str, hidden)):
                 if os.path.isdir(gone) and not os.path.islink(gone):
                     words += ["--tmpfs", gone]
             if network and os.path.isdir("/run/systemd/resolve"):   # how names are looked up, where that is kept under /run
@@ -428,6 +453,12 @@ def room_mac(command, folder, reads, ports, network, hidden, writes):
                     with contextlib.suppress(OSError):   # one that lies in another named folder is there already
                         link.parent.mkdir(parents=True, exist_ok=True)
                         link.symlink_to(path)
+        for path, real in copied(writes, hidden):
+            own = scratch / "home" / path.relative_to(os.path.abspath(home))
+            if not os.path.lexists(own):   # one that is there lies in a folder the room holds already
+                own.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(real, own)
+                own.chmod(0o600)
         rules = SEALED + "(allow ipc-posix-shm)\n(allow pseudo-tty)\n(allow file-read*)\n"
         # Where a person's things are, what other programs keep for a while, and other disks.
         rules += f'(deny file-read* {refused(home, "/private/tmp", "/private/var/folders", "/private/var/root", "/Volumes", *(path for path in map(str, hidden) if os.path.isdir(path)))})\n'

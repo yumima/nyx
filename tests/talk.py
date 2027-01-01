@@ -4,7 +4,7 @@ Run by tests/test_chat_in_the_window.py, on a screen nobody sees. Every line it 
 import ctypes, json, pathlib, sys, time
 sys.path.insert(0, sys.argv[1]); import desktop
 Gdk, GLib, Gtk, WebKit2 = desktop.toolkit()
-url, out = sys.argv[2], pathlib.Path(sys.argv[3]); out.mkdir(parents=True, exist_ok=True)
+url, out = sys.argv[2], pathlib.Path(sys.argv[3]); out.mkdir(parents=True, exist_ok=True); url, _, door = url.partition("#"); opens = "/".join(url.split("/")[:3]) + "/?door=" + door   # the address that lets the window in
 x11, xtst = ctypes.CDLL("libX11.so.6"), ctypes.CDLL("libXtst.so.6"); x11.XOpenDisplay.restype = ctypes.c_void_p; scr = ctypes.c_void_p(x11.XOpenDisplay(None))
 SEES = r'''(() => { const talk = document.querySelector("iframe").contentDocument, box = document.querySelector("form.ask textarea"), said = document.querySelector(".mid > .said"), top = talk.querySelector(".turn"), roll = talk.scrollingElement;
 return JSON.stringify({page: window.marked === 1, frame: talk.marked === 1, field: box.value, locked: box.readOnly, said: said ? said.innerText : "", turns: talk.querySelectorAll(".turn").length, top: top ? top.innerText : "", bold: top ? top.querySelectorAll(".theirs b").length : 0,
@@ -55,7 +55,8 @@ def talk(view):
 def begin():
     window = next(one for one in Gtk.Window.list_toplevels() if hasattr(one.get_child(), "get_uri")); view = window.get_child()
     if view.is_loading() or not (view.get_uri() or "").startswith(url): return True
+    if "/chief" not in view.get_uri(): view.load_uri(url + "/chief?only=example"); return True   # let in by the address that opens, then to the chief
     try: spin(.8); talk(view)
     except Exception as error: print(json.dumps({"at": "broke", "so": False, "why": repr(error)}), flush=True)
     __import__("os")._exit(0)
-GLib.timeout_add(500, begin); desktop.web_view(url + "/chief?only=example", out / "profile", None)
+GLib.timeout_add(500, begin); desktop.web_view(opens, out / "profile", None)

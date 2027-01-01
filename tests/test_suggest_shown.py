@@ -51,12 +51,18 @@ class Shown(test_needs.Kept):
         self.effect(); self.keep("m1", "item", {"what": "down", "address": "https://shop.example.com"}, run.WAITING, job=nyx.MONITOR); self.look(); asked = len(self.asked)
         found = {one["id"]: one["suggestion"] for one in service.needs(self.home)}
         self.assertEqual(found["e1"], {"came": "suggested", "label": "Approve now", "does": "", "then": "it is sent at once, exactly as shown", "take": "nyx approve e1", "why": "It says what shipped.",
-                                       "wrong_if": "it did not ship", "missing": "", "cut": "", "engine": "wise", "model": "", "measured": "none of this kind is answered yet, so how good it is is not known", "careful": []})
+                                       "wrong_if": "it did not ship", "missing": "", "cut": "", "short": "", "engine": "wise", "model": "", "measured": "none of this kind is answered yet, so how good it is is not known", "careful": []})
         self.assertIsNone(found["m1"]); self.assertEqual((asked, len(self.asked)), (1, 1))
+    def test_the_whole_matter_stands_first_in_a_few_words_marked_as_the_engines_own(self):
+        import ui
+        one = suggest.parsed(json.dumps({"answer": "1", "why": "w", "wrong_if": "i", "missing": "", "short": 'A post about the new map. <b>"Nyx"</b> sends it.'}), {"1": {"label": "Approve now", "does": ""}}) | {"engine": "wise", "then": "", "take": "", "measured": "", "cut": "", "careful": []}
+        self.assertEqual(suggest.lines(one)[0], "in short, wise says: “A post about the new map. <b>'Nyx'</b> sends it.”"); self.assertNotIn("<b>\"", ui.in_short(one)); self.assertIn("In short", ui.in_short(one)); self.assertEqual(ui.in_short(one | {"short": ""}), "")
+        unsure = suggest.parsed(json.dumps({"answer": "0", "missing": "the colour", "short": "A colour is to be chosen."}), {}); self.assertEqual((unsure["came"], unsure["short"]), (suggest.UNTOLD, "A colour is to be chosen."))
+        self.assertEqual(suggest.parsed(json.dumps({"answer": "1", "why": "w", "wrong_if": "i"}), {"1": {"label": "Approve now", "does": ""}})["came"], suggest.SUGGESTED)   # an engine that leaves it out is still heard
     def test_at_the_page_the_suggested_answer_is_first_and_filled_and_goes_the_way_of_any_answer(self):
         self.words = says("4"); item = self.effect(); self.look(); body = self.ask("GET", "/?view=needs")[1]
-        for text in ("<b>Suggested: Reject</b> <small>by wise</small>", "Its reason: “It says what shipped.”", "Then: nothing is sent", "Wrong if, it says: “it did not ship”", '<button class="go" aria-label="Reject: Hello">', '<button class="" aria-label="Approve now: Hello">', '<pre class="sent">Hello\n\nDrafted with AI, approved by a person.</pre>'): self.assertIn(text, body)
-        self.assertLess(body.index('action="/reject"'), body.index('action="/approve"')); self.assertEqual(body.count('class="go"'), 1); self.assertLess(body.index("Send this post"), body.index("Suggested:"))
+        for text in ("<b>Suggested: Reject</b> <small>by Wise</small>", "Its reason: “It says what shipped.”", "Then: nothing is sent", "Wrong if, it says: “it did not ship”", '<button class="go" aria-label="Reject: Hello">', '<button class="" aria-label="Approve now: Hello">', '<pre class="sent">Hello\n\nDrafted with AI, approved by a person.</pre>'): self.assertIn(text, body)
+        self.assertLess(body.index('action="/reject"'), body.index('action="/approve"')); self.assertEqual(body.count('class="go"'), 1); self.assertLess(body.index("Post this to"), body.index("Suggested:"))
         whole = self.ask("GET", "/?item=e1")[1]; self.assertIn("<b>Suggested: Reject</b>", whole); self.assertLess(whole.index('action="/reject"'), whole.index('action="/approve"'))
         self.ask("POST", "/approve", {"token": self.token(), "id": "e1", "fingerprint": "0" * 64}); self.assertEqual((service.item(self.home, "e1")["status"], self.sent()), ("waiting", []))
         self.ask("POST", "/reject", {"token": self.token(), "id": "e1", "fingerprint": item["fingerprint"]}); self.assertEqual((service.item(self.home, "e1")["status"], self.sent()), ("rejected", []))

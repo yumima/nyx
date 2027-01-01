@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An application's home: its work on the left, what was chosen in the middle with the field always under it, a change beside it only where there is one."""
-import html, os, pathlib, re, sys, unittest, unittest.mock
+import html, os, pathlib, re, sys, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import chief, nyx, run, service, ui
 from test_page_reads_once import Kept
@@ -61,9 +61,29 @@ class Home(Kept):
         self.close("example-plan-0", "example-pull-0"); body = self.shown(); self.assertIn("What do you want to achieve?", body); self.assertIn('name="to" value="plan"', body)   # nothing asked is under way
         with unittest.mock.patch.object(ui, "planner", return_value=""): self.assertIn('<iframe name="talk"', self.shown())   # with no job that takes one, the chief is asked
     def test_an_asking_is_called_by_its_first_clause_and_a_short_one_whole(self):
-        for words, name in (("review, test and improve the search so that : 1) it finds what is meant, 2) it is fast", "Review, test and improve the search"), ("asked 0", "asked 0"), ("one line\nand more", "one line"), ("a: " + "b" * 80, "a: " + "b" * 80), ("make the list shorter. It holds far too many things that nobody has read", "Make the list shorter")): self.assertEqual(ui.short(words), name)
+        for words, name in (("review, test and improve the search so that : 1) it finds what is meant, 2) it is fast", "Review, test and improve the search"), ("asked 0", "asked 0"), ("one line\nand more", "one line"), ("a: " + "b" * 80, "a: " + "b" * 80), ("make the list shorter. It holds far too many things that nobody has read", "Make the list shorter"),
+                            ("Shoplist: a page for a shared list of what to buy. Tick a thing and it is gone for everyone", "Shoplist: a page for a shared list of what to buy")): self.assertEqual(ui.short(words), name)
         words = "review, test and improve the search so that : 1) it finds what is meant, 2) it is fast"; asked = service.ask(self.home, "example", "plan", words, "the-owner")["reason"]
         body = self.shown(ask=asked); self.assertIn("<h2>Review, test and improve the search</h2>", body); self.assertIn(f'<summary>What you asked</summary><pre class="words">{words}</pre>', body)   # all of it is there
+    def test_the_way_says_who_has_a_plan_and_that_one_is_built_while_others_wait(self):
+        def way(need, who="you", group="needs", building=False, place=0):
+            plans = tuple({"id": f"p{at}", "kind": "item", "status": status, "content": {}, **more} for at, (status, more) in enumerate(((run.WAITING, {"need": need}), (run.DONE, {}))))
+            return ui.way_of(ui.Piece("t", group, place, who, "", "", {}, {"id": "a", "state": "done"}, plans, building))
+        self.assertIn("<small>ready for you</small>", way({"yours": True}))
+        with_chief = way({"yours": False, "chief": True}, "chief", "working", place=(0, 1)); self.assertIn("<small>with the chief</small>", with_chief); self.assertNotIn("ready for you", with_chief)
+        built = way({"yours": False, "chief": True}, "fix", "working", True, (0, 1)); self.assertRegex(built, 'aria-current=step><strong>Build</strong><small>0 of 1 built'); self.assertNotIn("ready for you", built)
+        self.assertIn("ready for you", way({"yours": True}, building=True))   # what needs the owner comes first
+    def test_a_task_whose_change_was_sent_back_is_being_built_and_not_counted_as_built(self):
+        plans = [{"id": f"p{at}", "kind": "item", "status": run.DONE, "made": at, "content": {"title": f"task {at}"}, "reason": ""} for at in (1, 2)]
+        for words, built, state in (("", 1, "rejected"), (f"{service.SENT_BACK}: the file is lost", 0, "building"), (f"{service.HAD_AGAIN}: the file is lost", 0, "building")):
+            change = {"id": "c1", "kind": "pull-request", "status": run.REJECTED, "made": 3, "content": {"title": "task 1", "for": "p1"}, "reason": words}
+            one = ui.Piece("t", "working", (0, 1), "fix", "", "", {}, {"id": "a", "state": "done"}, (*plans, change), True)
+            self.assertIn(f"<small>{built} of 2 built</small>", ui.way_of(one)); self.assertRegex(ui.tasks_of(one, [], None, {})[0], f"task 1</b><small>{state}</small>")
+    def test_a_task_that_was_planned_anew_is_listed_once_where_the_old_one_stood(self):
+        made = lambda id, title, at, **more: {"id": id, "kind": "item", "job": "planner", "status": run.DONE, "reason": "", "content": {"title": title}, "made": at, **more}
+        items = [made("aaaaaaaa00", "first", 1, status=run.REPLACED, reason="item cccccccc takes its place"), made("bbbbbbbb00", "second", 2), made("cccccccc00", "first, better", 3)]
+        drawn, shown = ui.tasks_of(types.SimpleNamespace(ask={"id": "a"}, items=items, building=False), [], None, {})
+        self.assertEqual(re.findall(r"<b>(.*?)</b>", drawn), ["first, better", "second"]); self.assertEqual(shown, {one["id"] for one in items})
     def test_a_task_that_is_built_while_another_change_waits_is_of_the_same_work(self):
         self.keep("next-thing", "item", {"title": "next thing", "spec": "do `it`"}, run.DONE, "plan"); self.record(lambda st: st.note(run.state.action_id("example", "plan", "run", ["owner/example0"]), "made/next-thing", 1)); self.close("example-plan-0")
         with run.noted(self.home, "example", "fix"), unittest.mock.patch.object(service, "taker", lambda home, st, config, item: ("at work", "fix", "")):
