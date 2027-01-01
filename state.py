@@ -1084,8 +1084,9 @@ class State:
         return [tuple(row) for row in self.db.execute("select about, what from said where substr(about, 1, ?) = ?", (len(head), head))]
 
     def unapprove(self, id, why=""):
-        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew, and it never goes without them. `why` is told where they are asked."""
-        self.say(f"anew/{id}", why)
+        """Every yes to this item counts no longer: what it was given to has changed around it, so a person is asked anew. With a `why`, which is told where they are asked, it never goes without them."""
+        if why:
+            self.say(f"anew/{id}", why)
         self.db.execute("delete from approvals where id = ?", (id,))
 
     def forget(self, before):
