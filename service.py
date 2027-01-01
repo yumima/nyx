@@ -1188,7 +1188,7 @@ def needed(home, st, item, apps, known):
         return wants(True, first + unsure["ask"], [(one["label"], one["does"]) for one in unsure["answers"]], unsure["place"], note=note)
     import hearing   # here, not at the top: it reads modules that read this one
     if hearing.kept(st, item) and item["status"] in OPEN:
-        place = hearing.post_of(item["content"].get("report", ""), linked(config["outputs"].get(hearing.account(config, st.said_of(f"owners/{id}")), {}).get("location")))
+        place = written_at(st, config, item)
         return wants(True, "Will you answer this yourself?", [(MINE, "no job is given it or answers it"), (HAND_ON, "the jobs read it like any other post, and an answer they write still waits for your yes")], place, [place] if place else ())
     nothing = unbuilt(home, st, config, item)
     row = st.set_aside_as(id, nothing[0] if nothing else None)
@@ -1491,6 +1491,12 @@ def instead_told(item):
     return [plain_line(f"{row['who']} asked for it another way") + (f": {plain_line(row['words'])}" if row["words"] else ""), stands]   # the words are emptied with the item's content
 
 
+def written_at(st, config, item):
+    """Where somebody wrote what is the owner's to answer, as far as it can be told; or else the account it was written to."""
+    import hearing   # here, not at the top: it reads modules that read this one
+    return hearing.post_of(item["content"].get("report", ""), linked(config.get("outputs", {}).get(hearing.account(config, st.said_of(f"owners/{item['id']}")), {}).get("location"))) or ""
+
+
 def came(home, did, id, said):
     """What came of an answer to one item, for the person who gave it: {"tone", "done", "next", "place", "undo",
     "anew", "item"}, `anew` being whether it can be asked for again. `did` is approve, reject, instead, again, edit, undo, judge, merge, posted, not-posted or posted-again, or busy when the record was in use; `said` is what the
@@ -1503,8 +1509,10 @@ def came(home, did, id, said):
         return {"tone": tone, "done": done, "next": then, "place": place, "undo": undo, "anew": anew, "item": found}
     if found is None:
         return told("bad", "Nothing was changed.", stops)
+    import hearing   # here, not at the top: it reads modules that read this one
     status, config, st = found["status"], settings(apps, found["app"]), home.state()
     try:
+        theirs = written_at(st, config or {}, found) if hearing.kept(st, found) else None
         stands = (run.last_round(st, found["id"]) or {}).get("stands")   # of a revision: made is not at the code host yet, and asked or handed is one that was dropped
         word = st.said_of(f"word/{found['id']}") if did in ("posted", "not-posted") and not (st.result(found["id"]) or {}).get("by_hand") else None   # what a person said of an effect that may have been sent, or may have been taken back
     finally:
@@ -1567,6 +1575,8 @@ def came(home, did, id, said):
         ready = stands == "made"
         reached = found["kind"] == "pull-request" and not ready and bool(found["ref"] or config and "code_host" not in config)   # it is where a person merges it: opened, pushed, or the branch it stays
         return told("good" if reached else "bad" if about["yours"] else "soon", f"Approved, and opened at {where}." if about["place"] and not ready else "Approved." if reached else "Your yes is kept." if did == "approve" else "It waits.", about["ask"], place)
+    if status == run.REJECTED and theirs is not None:   # the owner answers what somebody wrote: that is no refusal
+        return told("good", "It is yours to answer.", "No agent is given it or answers it.", theirs)
     if status == run.REJECTED:
         return told("good", "Rejected.", "Nothing is sent." if output else "Its branch is removed, and nothing more happens with it." if found["kind"] == "pull-request" else "Nothing more happens with it.")
     if status == run.LET_GO:
