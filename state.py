@@ -713,6 +713,10 @@ class State:
         """The ids of the effects a person said no to, or wanted taken back, though it couldn't be told whether they are outside."""
         return {row[0] for row in self.db.execute("select substr(about, 9) from said where about like 'against/%'")}
 
+    def own_words(self):
+        """The ids of the effects whose words are Nyx's own, that something somebody wrote of is mended: no job made them, so they count for none."""
+        return {row[0] for row in self.db.execute("select substr(about, 8) from said where about like 'mended/%'")}
+
     def doubted(self):
         """{an effect's id: when it became one of which it couldn't be told}, for each a person answered or let go of since."""
         return {id: float(at) for id, at in self.db.execute("select substr(about, 9), what from said where about like 'doubted/%'")}

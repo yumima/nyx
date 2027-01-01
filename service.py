@@ -345,7 +345,7 @@ def graph(home, apps=None, listed=None, app=None):
     apps = chosen(home, app, apps)
     st, host, found = home.state(), home.host() or {}, []
     ready, listed = engines.available(host, home), {(one["app"], one["job"]): one for one in (jobs(home, apps) if listed is None else listed)}
-    open_items, record = [*st.items(*OPEN), *(item for item in st.items(run.UNKNOWN) if doubtful(item))], tally(st.items(), st.verdicts(), st.against())
+    open_items, record = [*st.items(*OPEN), *(item for item in st.items(run.UNKNOWN) if doubtful(item))], tally(st.items(), st.verdicts(), st.against(), st.own_words())
     at_work = {(one["app"], one["job"]) for one in doing(home)}
     for name, application in apps.items():
         config = application.config
@@ -2996,7 +2996,7 @@ def judge(home, id, verdict, why, who):
             else:
                 st.lesson_dropped(found["id"])
             run.record(home, app=found["app"], job=found["job"], stage="verdict", item=found["id"], kind=found["kind"], result=verdict, by=who)
-            return answer(verdict, said(tally(st.items(app=found["app"]), st.verdicts(), st.against()).get((found["app"], found["job"]), {}), found["job"])
+            return answer(verdict, said(tally(st.items(app=found["app"]), st.verdicts(), st.against(), st.own_words()).get((found["app"], found["job"]), {}), found["job"])
                           + (f". Its reason waits as a lesson: nyx lesson {found['id'][:8]} tell" if why else ""))
         finally:
             st.db.close()
@@ -3235,15 +3235,15 @@ def better(found):
     return max(earlier, key=lambda one: share(one)[0] / share(one)[1], default=None)
 
 
-def tally(items, verdicts, against):
+def tally(items, verdicts, against, own=()):
     """What became of each job's work: {(app, job): {"right": n, "wrong": n, "refused": n, "open": n, "unjudged": n}}.
     A person's verdict counts first. Without one, only what a person already decided counts: a pull request that was
     merged and an effect a person approved were right; what a person rejected or took back was wrong. What the guard
     refused is counted as refused, what still waits as open, and everything else is not judged, which is neither. What
-    Nyx itself found is no job's work, and is passed over."""
+    Nyx itself found, and what it wrote in its `own` words, is no job's work, and is passed over."""
     found = {}
     for item in items:
-        if item["job"] == nyx.MONITOR:
+        if item["job"] == nyx.MONITOR or item["id"] in own:
             continue
         counts = found.setdefault((item["app"], item["job"]), dict.fromkeys(("right", "wrong", "refused", "open", "unjudged"), 0))
         word = run.outcome(item, verdicts, against)
@@ -3306,7 +3306,7 @@ def reviews(home, app=None):
 def records(home):
     """Every job's record: what became of what it made."""
     st = home.state()
-    found = tally(st.items(), st.verdicts(), st.against())
+    found = tally(st.items(), st.verdicts(), st.against(), st.own_words())
     st.db.close()
     return found
 

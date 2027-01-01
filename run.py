@@ -279,7 +279,8 @@ def earned(st, config, job, maker, kind=None):
         return None
     edited, approved, verdicts, doubted, count = st.edited(), st.approved(), st.verdicts(), st.doubted(), 0   # one that was doubted stands where it became so: an answer given late takes nothing from what came after it
     makers, maker = st.makers(), tuple(maker)
-    mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {}) and kind in (None, one["kind"])]
+    own = st.own_words()   # what Nyx wrote itself is nobody's work; one that may have been sent ends every row, whoever wrote it
+    mine = [one for one in st.items(app=config["name"]) if one["job"] == job and one["kind"] in config.get("outputs", {}) and kind in (None, one["kind"]) and (one["id"] not in own or one["status"] == UNKNOWN or one["id"] in doubted)]
     def stood(one):
         """When this one ends the row, or counts in it. One that was doubted does so where it became so, unless something
         else came of it later. One that was asked for again and judged wrong, whichever try that was
@@ -533,6 +534,11 @@ def carry(home, st, application, item):
         status, reason = (DONE, f"{said[0]} lets the jobs read it") if said else (WAITING, item["reason"])
         st.set_item(id, status, reason)
         return status, reason
+    if why := hearing.gone(home, st, application, id):
+        if st.news(f"guard/{id}", f"False/{HELD}/{why}/{state.digest(item['content'])}"):
+            record(home, app=app, job=job, stage="guard", item=id, kind=kind, result=HELD, reason=why)
+        st.set_item(id, HELD, why)
+        return HELD, why
     action, now = question(home, st, application, item)
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
@@ -3265,9 +3271,9 @@ def outcome(item, verdicts, against=()):
 def turned_bad(st, app, job):
     """Why a job's record says it should do nothing on its own any more, or None. Counted from people's word only, and
     only from verdicts given and things made since its demotion was last lifted, so the owner's restore is a fresh start."""
-    verdicts, against, since = st.verdicts(), st.against(), st.restored(app, job)
+    verdicts, against, since, own = st.verdicts(), st.against(), st.restored(app, job), st.own_words()
     judged = sorted((verdicts[item["id"]][3] if item["id"] in verdicts else item["made"], outcome(item, verdicts, against))   # a verdict by when it was given, anything else by when the thing was made
-                    for item in st.items(app=app) if item["job"] == job and outcome(item, verdicts, against) in ("right", "wrong"))
+                    for item in st.items(app=app) if item["job"] == job and item["id"] not in own and outcome(item, verdicts, against) in ("right", "wrong"))
     last = [word for at, word in judged if at > since][-LAST:]
     wrong = last.count("wrong")
     return f"its record: {wrong} of the last {len(last)} things people judged were wrong" if len(last) >= JUDGED and wrong >= WRONG * len(last) else None
@@ -3571,7 +3577,8 @@ def summary(st, application, now):
     Names from the application's own settings, numbers, and addresses at the code host: nothing a job read or wrote."""
     config = application.config
     app, items, verdicts, against, demoted = config["name"], st.items(app=config["name"]), st.verdicts(), st.against(), st.demoted(config["name"])
-    items = [item for item in items if item["job"] != nyx.MONITOR]   # that issue may be public, and what the monitor found waits for no yes
+    own = st.own_words()
+    items = [item for item in items if item["job"] != nyx.MONITOR and item["id"] not in own]   # that issue may be public, and what the monitor found waits for no yes
     cell = lambda text: " ".join(str(text).replace("|", "/").split())
     lines = [f"What Nyx is doing for {cell(app)}, as of {datetime.datetime.fromtimestamp(now):%Y-%m-%d}. Nyx keeps this text current from its own record. "
              "It is read-only: nothing written here changes anything in Nyx.", "", "| Job | Mode | Last run | Right | Wrong | Not judged | Open |", "|---|---|---|---|---|---|---|"]

@@ -136,7 +136,7 @@ a.agent:hover { border-color: var(--tint); } .agent b { font-size: var(--t-m); }
 .judge { display: flex; gap: .4rem; align-items: center; margin-top: .6rem; } .judge input[type=text] { font: inherit; flex: 1; max-width: 26rem; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: var(--r-s); background: none; color: inherit; } .judge label { display: inline-flex; align-items: center; min-height: 1.75rem; } .when { margin-left: auto; font-size: var(--t-s); }
 button.run { padding: .1rem .7rem; font-size: var(--t-s); font-weight: 600; border: 1px solid var(--wire); border-radius: 1rem; background: var(--card); color: var(--tint); }
 :focus-visible { outline: 2px solid var(--tint); outline-offset: 2px; } a.box:focus-visible .card { stroke: var(--tint); stroke-width: 3; }
-pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 34rem; } .hand .judge .why { flex: 1 1 12rem; flex-direction: column; align-items: stretch; } .hand .judge input[type=text] { width: 100%; max-width: none; box-sizing: border-box; } .hand h4 { margin: .6rem 0 0; } pre.sent { font: inherit; padding: .9rem 1.1rem; border-radius: var(--r-m); background: var(--band); margin: .4rem 0; } .answers { margin: 1rem 0; } .answers p { margin: 0 0 .5rem; } .later { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; } .later input { font: inherit; padding: .4rem .6rem; }
+pre.copy { user-select: all; } .hand .judge { align-items: flex-end; max-width: 34rem; } .hand .judge .why { flex: 1 1 12rem; flex-direction: column; align-items: stretch; } .hand .judge input[type=text] { width: 100%; max-width: none; box-sizing: border-box; } .hand h4 { margin: .6rem 0 0; } pre.sent { max-height: 24rem; overflow-y: auto; font: inherit; padding: .9rem 1.1rem; border-radius: var(--r-m); background: var(--band); margin: .4rem 0; } .answers { margin: 1rem 0; } .answers p { margin: 0 0 .5rem; } .later { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-top: .6rem; } .later input { font: inherit; padding: .4rem .6rem; }
 .ask label { display: flex; flex-direction: column; gap: .3rem; } .judge { flex-wrap: wrap; } .judge .why { display: flex; flex: 1; gap: .4rem; align-items: center; } details { margin: .6rem 0; } summary::marker { color: var(--wire); }
 body.home { display: flex; flex-direction: column; height: 100vh; } body.home > .said { margin: 0; border-radius: 0; }
 .desk { flex: 1; min-height: 0; display: grid; grid-template-columns: 264px minmax(0, 1fr); } .desk.three { grid-template-columns: 264px minmax(0, 1fr) minmax(0, 1.1fr); } .desk > * { min-width: 0; min-height: 0; }
@@ -169,9 +169,9 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .crumbs { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1.25rem 0 -.4rem; color: var(--soft); font-size: var(--t-s); } .crumbs a { color: inherit; }
 .composer { border: 1px solid var(--line); border-radius: 1rem; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 6px 20px rgb(0 0 0 / .05); } .composer:focus-within { border-color: var(--wire); } .composer textarea { display: block; width: 100%; min-height: 7.5rem; field-sizing: content; max-height: 45vh; padding: 1rem 1.1rem .5rem; border: 0; background: none; outline: none; resize: none; } .composer div { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem .6rem .6rem .8rem; } .composer .chip { max-width: 60%; text-decoration: none; font-size: var(--t-s); background: none; } .composer button { padding: .35rem 1rem; border-radius: 1rem; }
 .goal { gap: .5rem; max-width: 40rem; } .goal .tick, .goal .options { margin: 0; padding: 0 1.1rem; font-size: var(--t-s); } .ask .tick { flex-direction: row; align-items: center; gap: .55rem; } .tick input { flex: none; } .tick small { color: var(--soft); } .options > summary { color: var(--soft); } .options > label { margin: .7rem 0; } .options label > small { color: var(--soft); } .goal textarea.lines { min-height: 3.2rem; font: 13px/1.5 ui-monospace, monospace; } .goal:not(:has([name=market]:checked)) .posts { display: none; } .unseen { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; min-height: 0; }
-.in-short { display: flow-root; margin: .6rem 0 .9rem; padding: .1rem 0 .1rem .9rem; border-left: 3px solid var(--ink); } .in-short b { display: block; font-size: .8rem; } .in-short small { color: var(--soft); }
+.in-short { display: flow-root; margin: .6rem 0 1rem; padding: .1rem 0 .1rem .9rem; border-left: 3px solid var(--ink); } .in-short b { display: block; font-size: .8rem; } .in-short small { color: var(--soft); }
 select { appearance: none; padding: .45rem 2rem .45rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background-color: var(--card); color: inherit; } .staff select, select { background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(135deg, var(--soft) 50%, transparent 50%); background-position: right 1.15rem center, right .85rem center; background-size: .3rem .3rem; background-repeat: no-repeat; }
-input[type=datetime-local] { padding: .45rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: inherit; } p.meta a { display: inline; min-height: 0; padding: 0; }
+input[type=datetime-local] { padding: .45rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: inherit; } p.meta a { display: inline; padding: 0; }
 .nets { margin-top: 1.25rem; } .tasks.nets > li > details > summary { grid-template-columns: 1.1rem minmax(0, 1fr) auto .6rem; } .tasks.nets > li > details > summary small { grid-column: 3; } .tasks.nets > li > details > summary::after { grid-column: 4; justify-self: end; width: 0; } .nets .task > :first-child { margin-top: .25rem; } .nets .task > :last-child { margin-bottom: 0; }
 .staff label { display: block; margin: .9rem 0 0; } .staff label small { display: block; color: var(--soft); } .staff label > b { display: block; } .staff label > b::first-letter { text-transform: uppercase; } .staff select { display: block; width: 100%; margin: .35rem 0; padding: .55rem 2rem .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-m); background-color: var(--card); color: var(--ink); font: inherit; } .staff .only { margin: .35rem 0; }
 .mid > .ask button.talks { border-color: var(--line); background: none; color: inherit; font-weight: normal; } .mid > .ask button.talks:not([hidden]) ~ button { margin-left: .5rem; } .in-short .hear { display: block; margin-top: .5rem; padding: .1rem .7rem; }
@@ -278,13 +278,10 @@ def title_of(item):
     return service.title(item).removeprefix(f'{item.get("job")}: ')
 
 
-WROTE = re.compile(r"(?:status|post|comment) \S+(?: on post \S+)? by ([^,\n]+)")   # the line Nyx's own connector puts above what somebody wrote
-
-
-def entitled(home, item):
+def entitled(home, item, open_=None):
     """An item's title in a list: an answer to somebody is told by whom it answers, since many answers can have the same words."""
     import hearing   # here, not at the top: it reads the modules this one does
-    who = WROTE.match(hearing.wrote(home, item)) if item["content"].get("reply_to") else None
+    who = hearing.WRITER.match(hearing.wrote(home, item, open_)) if item["content"].get("reply_to") else None
     return f"Reply to {who[1]}" if who else title_of(item)
 
 
@@ -428,8 +425,8 @@ def in_short(one):
 
 
 def suggested(one, quiet=False):
-    """What suggest.of says of an item: the suggestion in one line and, folded, its reason and the rest of it; or why there is none. "" for None. Nyx's own sentences are of `careful`. `quiet`, for a post, says nothing where there is none: whoever reads the words can judge them."""
-    if one is None or one.get("missing") == suggest.NEXT or quiet and one["came"] != suggest.SUGGESTED:   # it comes by itself: nothing to tell yet
+    """What suggest.of says of an item: the suggestion in one line and, folded, its reason and the rest of it; or why there is none. "" for None. Nyx's own sentences are of `careful`. `quiet`, for a post, says nothing where no engine was asked: whoever reads the words can judge them."""
+    if one is None or one.get("missing") == suggest.NEXT or quiet and one["came"] == suggest.NOT_ASKED:   # it comes by itself: nothing to tell yet
         return ""
     if one["came"] == suggest.SUGGESTED:
         why, label = suggest.says(one["why"]), "merge it" if " merge --no-edit " in one["does"] else one["label"] if one["label"] != service.THERE else "open it again" if one["then"] == service.REOPENED else "merge it"
@@ -729,7 +726,7 @@ def theirs(home, item):
     import hearing   # here, not at the top: it reads the modules this one does
     words = hearing.wrote(home, item)
     head, _, rest = words.partition("\n\n")
-    who = WROTE.match(head)
+    who = hearing.WRITER.match(head)
     return f'<h3>What {e(who[1]) if who else "they"} wrote</h3><pre class="sent">{e(rest if who and rest else words)}</pre>' if words else ""
 
 
@@ -808,8 +805,8 @@ def changed(text):
 def makers(item):
     """Who makes a change: the engines whose work is in it, from Nyx's own record, and for which of the application's jobs."""
     made = item.get("makers") or ["an engine that is not known"]
-    later = f', revised by <b>{e(", ".join(made[1:]))}</b>' if made[1:] else ""
-    return f'<p class="meta makers">Made by <b>{e(made[0])}</b>{later} · {e(item["job"])}</p>'
+    later = f', revised by <b>{e(spoken_of(made[1:]))}</b>' if made[1:] else ""
+    return f'<p class="meta makers">Made by <b>{e(spoken_of(made[:1]))}</b>{later} · {e(item["job"])}</p>'
 
 
 def beside(change, shut, opens, shuts, by=""):
@@ -1307,7 +1304,7 @@ def pieces(home, app, inbox):
             mine.sort(key=lambda one: (one["made"], one["id"]))
             at_it = {held[0] for one in mine if (held := coming(one)) and held[1]}
             told |= at_it
-            title = short(asking["text"]) if asking else entitled(home, mine[0]) or mine[0]["kind"]
+            title = short(asking["text"]) if asking else entitled(home, mine[0], st) or mine[0]["kind"]
             found.append(Piece(title, *stands(asking, mine, max(mine, key=lambda one: one["changed"], default=None)), {"ask": asking["id"]} if asking else {"item": shown_first(mine, inbox)["id"]}, asking, tuple(mine), bool(at_it)))
     finally:
         st.db.close()
@@ -2700,10 +2697,10 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         middle = note + (worked(home, token, one, item, inbox, bool(chosen)) if item or one.ask else at_work_now(home, app, one))
         if change:
             right = beside(change, shut == "no", "/?" + urllib.parse.urlencode(here), "/?" + urllib.parse.urlencode(here | {"change": "no"}), makers(item))
-        open_ = {"id": item["id"], "title": service.title(item)[:200] or item["kind"]} if item else {"id": f'owner/{one.ask["id"]}', "title": one.title[:200]} if one.ask else None   # an asking of which nothing was made, as chief.open_item knows it
+        open_ = {"id": item["id"], "title": entitled(home, item)[:200] or item["kind"]} if item else {"id": f'owner/{one.ask["id"]}', "title": one.title[:200]} if one.ask else None   # an asking of which nothing was made, as chief.open_item knows it
         if not chosen and all_of(token, one, inbox):   # the whole plan is open, not the first of its tasks
             open_ = None
-        named = ((service.title(item) or item["kind"])[:120] if chosen else one.title[:120], app)
+        named = ((entitled(home, item) or item["kind"])[:120] if chosen else one.title[:120], app)
     elif chosen:
         middle, named = note + (whole(home, token, item) if item else '<p class="meta">No single item is known by this.</p>'), ("Not known", app)
     elif job:

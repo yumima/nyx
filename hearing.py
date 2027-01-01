@@ -7,6 +7,7 @@
 
 Nothing here asks an engine. What is delicate is told by the guard's own words, and the word to a person is Nyx's, for the owner to change."""
 import re
+import subprocess
 
 import deploy
 import guard
@@ -15,10 +16,12 @@ import run
 import state
 
 THANKS = "Thank you for telling us. This is mended now, and the new version is live."
-DAILY = {"password", "dead", "death", "died", "kill", "child", "court", "accident", "threat", "election", "war ", "reporter"}   # of the guard's delicate words, those a fault is often told with: no answer to them goes alone, and the jobs still sort them
+DAILY = {"password", "dead", "death", "died", "kill", "child", "accident", "war "}   # of the guard's delicate words, those a fault is often told with: no answer to them goes alone, and the jobs still sort them
+GRAVE = ("kill myself", "kill me", "kill you", "kill your", "kill him", "kill her", "want to die", "end my life", "my child", "my kid", "death threat", "someone died", "somebody died")   # the same words, where no program is meant
+WRITER = re.compile(r"(?:status|post|comment) \S+(?: on post \S+)? by ([^,\n]+)")   # the line Nyx's own connector puts above what somebody wrote
 TOLD = 20        # words drafted for one release, at most
 KNOWN = 60       # titles of reports a job is shown, the newest
-SHOWS = 2000     # characters of what somebody wrote that the owner is shown
+LOOKS = 400      # commits of the main branch that are looked at for the one that brought a change
 
 
 def account(config, source):
@@ -29,9 +32,11 @@ def account(config, source):
 
 
 def heavy(words):
-    """The first delicate thing in these words that no trouble with a program is told with, or ""."""
+    """The first delicate thing in these words that no trouble with a program is told with, or "". The line above them, with the name of whoever wrote it, is none of them."""
+    head, parted, rest = words.partition("\n\n")
+    words = rest if parted and run.POSTED.match(head) else words
     spaced = " " + re.sub(r"[\W_]+", " ", guard.plain(words)) + " "
-    return next((one.strip() for one in nyx.DELICATE if one not in DAILY and " " + one in spaced), "")
+    return next((one.strip() for one in (*GRAVE, *nyx.DELICATE) if one not in DAILY and " " + one in spaced), "")
 
 
 def kept(st, item):
@@ -41,14 +46,13 @@ def kept(st, item):
 
 def owners(home, st, config, source, one):
     """Is this, which somebody wrote to the application's account, for its owner to answer? It waits for them, and no job is given it until they said that it may."""
-    text = one.get("text")
-    word = heavy(text) if isinstance(text, str) and account(config, source) else ""
-    if not word:
-        return False
-    app, id = config["name"], state.action_id(config["name"], "heard", "item", [source, one["id"]])
+    app, id, text = config["name"], state.action_id(config["name"], "heard", "item", [source, one["id"]]), one.get("text")
     found = st.item(id)
     if found is None:
-        content = {"title": f"Somebody wrote to you: it is about “{word}”", "report": text[:SHOWS]}
+        word = heavy(text) if isinstance(text, str) and account(config, source) else ""
+        if not word:
+            return False
+        content = {"title": f"Somebody wrote to you: it is about “{word}”", "report": text}
         with st.whole():
             st.say(f"owners/{id}", source)
             st.add_item(id, app, next(name for name, job in config["jobs"].items() if source in job["reads"]), "item", content, ("P", "U"))
@@ -58,16 +62,17 @@ def owners(home, st, config, source, one):
     return found["status"] != run.DONE
 
 
-def wrote(home, item):
-    """What somebody wrote that this item is about or answers, word for word; "" where there is none or it is not kept."""
-    st = home.state()
+def wrote(home, item, open_=None):
+    """What somebody wrote that this item is about or answers, word for word; "" where there is none or it is not kept. `open_` is the record, where it is open already."""
+    st = open_ or home.state()
     try:
         if kept(st, item):
             return str(item["content"].get("report", ""))
         name, shown = item["content"].get("reply_to"), (st.made_from(item["id"]) or ((), ()))[0]
-        return next((text for text in shown if name and (found := run.POSTED.match(text)) and found[1] == name), "")[:SHOWS]
+        return next((text for text in shown if name and (found := run.POSTED.match(text)) and found[1] == name), "")
     finally:
-        st.db.close()
+        if open_ is None:
+            st.db.close()
 
 
 def reports(st, config):
@@ -87,17 +92,51 @@ def reports(st, config):
     return found
 
 
-def mended(st, app, item, since, by):
-    """Is every task that came of this report merged before that time, and one of them after somebody wrote of it? Who writes of it later still has the trouble. A task that was turned down leaves it open, and so does one that is still to come."""
-    tasks = [one for one in st.items(app=app) if one["kind"] == "item" and one["id"] != item["id"]
-             and any(len(given := st.noted(made, "given") or []) == 1 and given[0].partition("#")[0] == f"{item['job']}/{item['id']}" for made, _ in st.runs_of(one["id"]))]
-    merges = {one["content"].get("for"): one["changed"] for one in st.items(run.DONE, app=app) if one["kind"] == "pull-request" and one["changed"] < by}
-    return bool(tasks) and all(task["id"] in merges for task in tasks) and max(merges[task["id"]] for task in tasks) > since
+def brought(application, st, pull):
+    """The commit that brought this merged change to the main branch, or "" where it can't be told. It is read with git alone: the first one on the main branch to which the change would add nothing."""
+    about, commit = f"brought/{pull['id']}", pull["content"].get("commit")
+    if (known := st.said_of(about)) or not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40,64}", commit):
+        return known or ""
+    ask = lambda *args: subprocess.run(["git", "-C", str(application.path), *args], capture_output=True, text=True, timeout=120)
+    found = commit if ask("merge-base", "--is-ancestor", commit, application.ref).returncode == 0 else ""   # merged as it is
+    if not found and (base := ask("merge-base", commit, application.ref)).returncode == 0:
+        for one in ask("rev-list", "--first-parent", "--reverse", f"{base.stdout.strip()}..{application.ref}").stdout.split()[:LOOKS]:   # squashed
+            made, tree = ask("merge-tree", "--write-tree", one, commit), ask("rev-parse", f"{one}^{{tree}}")
+            if made.returncode == 0 and tree.returncode == 0 and made.stdout.split()[:1] == tree.stdout.split():
+                found = one
+                break
+    if found:
+        with state.keeping(st) as record:
+            record.say(about, found)
+    return found
+
+
+def holds(application, live, commits):
+    """Is each of these commits in what is live?"""
+    return bool(commits) and all(subprocess.run(["git", "-C", str(application.path), "merge-base", "--is-ancestor", one, live], capture_output=True, timeout=120).returncode == 0 for one in commits)
+
+
+def fixes(application, st, every, tasks, item):
+    """The commits that mended what a report tells of: one for each task that came of it. [] while one is still to come, was turned down, or can't be found in the main branch. One in whose place another stands is passed over for that one."""
+    mine = [one for one in tasks.get(f"{item['job']}/{item['id']}", ()) if one["status"] != run.REPLACED]
+    found = [brought(application, st, every[one["id"]]) if one["id"] in every else "" for one in mine]
+    return found if all(found) else []
+
+
+def gone(home, st, application, id):
+    """Why a word that something is mended can't be sent now, or "": what mended it is to be live at this moment, as it was when the word was drafted."""
+    commits = st.said_of(f"mended/{id}")
+    if commits is None:
+        return ""
+    there = deploy.live(deploy.history(home, st, application.config["name"]))
+    if there is None or there["came"] != deploy.LIVE:
+        return "it says that something is mended, and whether that is live now can't be told"
+    return "" if holds(application, there["commit"], commits.split()) else "it says that something is mended, and what is live now does not hold that"
 
 
 def standing(st, app, job):
-    """What a job is shown beside what somebody wrote: the titles of its reports, so that five people with one trouble make one report; [] where there is none."""
-    titles = list(dict.fromkeys(one["content"]["title"][:200] for one in reversed(st.items(app=app)) if one["job"] == job and one["kind"] == "item" and not kept(st, one) and isinstance(one["content"].get("title"), str)))[:KNOWN]
+    """What a job is shown beside what somebody wrote: the titles of its reports, so that five people with one trouble make one report; [] where there is none. One that is over is not among them: who tells of it again has it again."""
+    titles = list(dict.fromkeys(one["content"]["title"][:200] for one in reversed(st.items(app=app)) if one["job"] == job and one["kind"] == "item" and not kept(st, one) and (one["status"] != run.DONE or st.stands_for(one["id"])) and isinstance(one["content"].get("title"), str)))[:KNOWN]
     return [{"id": "earlier", "text": "The titles of the reports there are. Where what you are given tells of the same thing, use that title exactly as it is. These make no report by themselves.\n" + "\n".join(titles)}] if titles else []
 
 
@@ -106,14 +145,37 @@ def look(home, app):
     application = run.applications(home).get(app)
     if application is None or application.config is None or run.stopped(home, app) is not None:
         return []
-    config, st, told = application.config, home.state(), []
+    config, st, told, due = application.config, home.state(), [], []
     try:
-        there = deploy.live(deploy.history(home, st, app))
-        if there is None or there.get("back") or st.said_of(f"heard/{app}") == there["commit"]:   # one that was live before mends nothing
+        kept_ = deploy.history(home, st, app)
+        there = deploy.live(kept_)
+        if there is None or there["came"] != deploy.LIVE or there.get("back") or st.said_of(f"heard/{app}") == there["commit"]:   # one that was live before mends nothing
             return []
+        found, tasks, commits = reports(st, config), {}, {}
+        if found:   # everything is read before anything is held: git takes its time
+            for one in st.items(app=app):
+                if one["kind"] == "item":
+                    for source in {given[0].partition("#")[0] for made, _ in st.runs_of(one["id"]) if len(given := st.noted(made, "given") or []) == 1}:
+                        tasks.setdefault(source, []).append(one)
+            merges = {one["content"].get("for"): one for one in st.items(run.DONE, app=app) if one["kind"] == "pull-request"}
+        for item, output, post, shown, at in found:
+            if item["id"] not in commits:
+                brought_ = fixes(application, st, merges, tasks, item)
+                first = min((one["at"] for one in kept_ if one["came"] == deploy.LIVE and holds(application, one["commit"], brought_)), default=None) if holds(application, there["commit"], brought_) else None
+                commits[item["id"]] = (brought_, first)
+            brought_, first = commits[item["id"]]
+            if first is not None and at < first:   # who writes of it once it is live still has the trouble
+                due.append((item, output, post, shown, brought_))
         with state.keeping(st) as record:
-            for item, output, post, shown, at in reports(st, config):
-                if len(told) == TOLD or st.said_of(f"thanked/{app}/{output}/{post}") is not None or not mended(st, app, item, at, there["at"]):
+            for item, (_, first) in commits.items():
+                if first is not None:
+                    record.let_go(item)   # it is over: the same trouble told again is a report of its own
+            for item, output, post, shown, brought_ in due:
+                who = WRITER.match(shown)
+                told_of = [f"thanked/{app}/{output}/{post}", *([f"thanked/{app}/{output}/{item['id']}/{who[1].casefold()}"] if who else [])]   # one word to one person, however many posts they wrote of it
+                if len(told) == TOLD:
+                    break
+                if any(st.said_of(one) is not None for one in told_of):
                     continue
                 job = next((name for name, one in config["jobs"].items() if one["enabled"] and output in one["makes"] and one["mode"] not in ("shadow", "draft")), "")
                 if not job:
@@ -122,7 +184,9 @@ def look(home, app):
                 id = state.action_id(app, job, output, content)
                 step = state.action_id(app, job, "run", [f"mended/{post}"])
                 with record.whole():
-                    record.say(f"thanked/{app}/{output}/{post}", item["id"])
+                    for one in told_of:
+                        record.say(one, item["id"])
+                    record.say(f"mended/{id}", " ".join(brought_))   # asked again before it is sent, and why it counts for no job
                     record.step(step, "input", lambda: [shown])   # whom it answers is told from this, as for any other reply
                     record.step(step, f"made/{id}", lambda: True)
                     record.say(f"anew/{id}", "it tells somebody that what they wrote of is mended: you say so, or nobody does")

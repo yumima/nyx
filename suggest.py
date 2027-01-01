@@ -179,10 +179,10 @@ def may_be_asked(home, st, application, reads, marks, code, host, ready, by_itse
 def decided(st, app):
     """What people answered to what an application's jobs made: {item id: ("yes" or "no", when)}. A verdict counts first. Only a
     pull request that was merged is a yes, and what nobody answered is not there."""
-    verdicts, against, yeses, found = st.verdicts(), st.against(), st.yeses(), {}
+    verdicts, against, yeses, own, found = st.verdicts(), st.against(), st.yeses(), st.own_words(), {}
     for item in st.items(app=app):
         id, status = item["id"], item["status"]
-        if item["job"] == nyx.MONITOR or item["kind"] in ("report", "draft") or st.said_of(f"by chief/{id}") is not None and id not in verdicts:   # what the chief decided is no answer of the owner's
+        if item["job"] == nyx.MONITOR or id in own or item["kind"] in ("report", "draft") or st.said_of(f"by chief/{id}") is not None and id not in verdicts:   # what the chief decided is no answer of the owner's
             continue
         if id in verdicts:
             found[id] = ("yes" if verdicts[id][0] == "right" else "no", verdicts[id][3])
