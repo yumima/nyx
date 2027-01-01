@@ -55,6 +55,27 @@ class Behind(Fixture):
         self.go("nothing"); self.assertNotIn("master", self.worked); self.assertEqual(self.pulls(), [])
         st = self.home.state(); (item,) = [one for one in st.items() if one["kind"] == "item"]; st.db.close(); self.worked.clear()
         st = self.home.state(); self.assertEqual(run.lifted(st, "example", "fix", {"item": item["id"]}), "an earlier try came to nothing"); self.assertEqual(run.lifted(st, "example", "other", {"item": item["id"]}), ""); st.db.close()
+    def test_a_task_the_first_keeps_failing_on_goes_to_the_one_behind_and_rests_when_that_fails_too(self):
+        for second, came, left in (("writes", ["coder"] * 3 + ["master"], 1), ("fails", ["coder"] * 3 + ["master"] * 3, 0)):
+            with self.subTest(second=second):
+                self.setUp(); self.go("fails", second); [self.happened({"plain": test_flow.analyst, "coder": self.hand("coder", "fails"), "master": self.hand("master", second)}) for _ in range(9)]
+                self.assertEqual((self.worked, len(self.pulls())), (came, left))
+    def test_one_whose_server_is_down_keeps_no_task_waiting(self):
+        def away(app, job, brief, inputs, folder): self.worked.append("coder"); raise engines.Away("connection refused")
+        self.happened({"plain": test_flow.analyst, "coder": away, "master": self.hand("master")}); self.assertEqual(self.worked, ["coder", "master"]); (pull,) = self.pulls(); self.assertEqual(self.made_by(pull), "master")
+        (line,) = [one for one in service.log(self.home, limit=None) if one["stage"] == "hand over"]; self.assertIn(run.AWAY, line["reason"]); self.assertEqual(staff.records(self.home).get("coder", {}).get("handed over", 0), 0)   # no fault of its work
+    def test_what_the_first_is_told_of_the_owner_never_reaches_one_outside_behind_it(self):
+        host = self.home.config / "host.toml"; host.write_text(host.read_text().replace('[engines.master]\nkind = "coding"\nruns = "local"\n', '[engines.master]\nkind = "coding"\nruns = "outside"\nmonthly_cap = 9\n')); settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text() + "\n[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n"); self.commit("it may leave")
+        given, secret = {}, lambda home, host, name: f"\nPRIVATE NOTE for {name}" if run.near(host, name) else ""
+        def hand(name):
+            def engine(app, job, brief, inputs, folder): given[name] = brief; (pathlib.Path(folder) / f"{name}.txt").write_text(name); return "x"
+            return engine
+        def plans(app, job, brief, inputs): return [{"kind": "item", "content": {"summary": f"{one}.txt is missing", "command": "true", "files": [f"{one}.txt"], "level": level}} for one, level in (("coder", "plain"), ("master", "hard"))] if job == "finder" else []
+        with unittest.mock.patch.object(run, "remembered", secret): self.happened({"plain": plans, "coder": hand("coder"), "master": hand("master")})
+        self.assertIn("PRIVATE NOTE for coder", given["coder"]); self.assertNotIn("PRIVATE", given["master"])
+    def test_no_engine_is_given_more_side_by_side_than_its_own_number(self):
+        st = self.home.state(); self.addCleanup(st.db.close); tasks = [{"id": str(n)} for n in range(5)]; wave = lambda own: len(run.side_by_side(st, {"engines": {"far": {"runs": "outside", **own}}}, tasks, 4, lambda one: (None, "far")))
+        self.assertEqual([wave(own) for own in ({}, {"at_once": 2}, {"at_once": 1})], [4, 2, 1])
     def test_the_last_revision_is_the_one_behinds_and_the_change_is_said_to_be_its(self):
         settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('reads = ["finder"]\nmakes = ["pull-request"]\n', 'reads = ["finder"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC)
         (self.app / ".nyx/jobs/critic.md").write_text("look closely\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); (self.home.config / "host.toml").write_text(BEHIND + WISE); self.commit("a critic")
@@ -83,5 +104,9 @@ class Chosen(Fixture):
     def test_the_page_offers_only_who_may_do_a_job_and_says_what_is_suggested(self):
         page = ui.team_view(self.home, "k", "example"); self.assertNotIn('name="job.finder"', page); self.assertIn("No engine that is connected may do this.", page); fix = page.split('name="job.fix"')[1].split("</select>")[0]; self.assertIn('value="coder"', fix); self.assertIn('value="master"', fix); self.assertIn("(suggested)", fix); self.assertIn('name="spare.fix"', page)
 
+    def test_what_is_chosen_stays_chosen_while_it_cannot_be_asked(self):
+        self.choose({"fix": "coder"}, spares={"fix": "master"})
+        with unittest.mock.patch.object(staff, "ready", lambda home: {}): page = ui.team_view(self.home, "k", "example")
+        self.assertIn('<option value="coder" selected>', page) if 'name="job.fix"' in page else self.fail("the choice is gone"); self.assertIn('<option value="master" selected>', page)
 
 if __name__ == "__main__": unittest.main()

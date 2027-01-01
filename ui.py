@@ -170,6 +170,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .goal { gap: .5rem; max-width: 40rem; } .goal .tick, .goal .options { margin: 0; padding: 0 1.1rem; font-size: var(--t-s); } .ask .tick { flex-direction: row; align-items: center; gap: .55rem; } .tick input { flex: none; } .tick small { color: var(--soft); } .options > summary { color: var(--soft); } .options > label { margin: .7rem 0; } .options label > small { color: var(--soft); } .goal textarea.lines { min-height: 3.2rem; font: 13px/1.5 ui-monospace, monospace; } .goal:not(:has([name=market]:checked)) .posts { display: none; } .unseen { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; min-height: 0; }
 .in-short { margin: .6rem 0 .9rem; padding: .7rem .9rem; border-left: 3px solid var(--ink); background: var(--card); border-radius: var(--r-m); } .in-short b { display: block; font-size: .8rem; } .in-short small { opacity: .65; }
 .staff label { display: block; margin: .9rem 0 0; } .staff label small { display: block; opacity: .7; } .staff select { display: block; width: 100%; margin: .35rem 0; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); color: var(--ink); font: inherit; } .staff .only { margin: .35rem 0; }
+.mid > .ask button.talks { border-color: var(--line); background: none; color: inherit; font-weight: normal; } .mid > .ask button.talks:not([hidden]) ~ button { margin-left: .5rem; } .in-short .hear { float: right; padding: .1rem .7rem; }
 .setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how input:not([type=checkbox]) { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
 .tasks { list-style: none; margin: 0 0 1rem; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow: hidden; } .tasks > li + li { border-top: 1px solid var(--line); } .tasks > li > a, .tasks > li > details > summary { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .6rem; padding: .65rem 1rem; color: inherit; text-decoration: none; } .tasks > li > a:hover, .tasks > li > details > summary:hover { background: var(--band); } .tasks > li > details > summary { list-style: none; } .tasks > li > details > summary::-webkit-details-marker { display: none; } .tasks details { margin: 0; } .tasks .dot { align-self: center; margin: 0; } .tasks .no { color: var(--soft); font-variant-numeric: tabular-nums; } .tasks b { font-weight: 500; } .tasks small { color: var(--soft); } .tasks > li > details > summary small, .tasks small.held { grid-column: 2; } .tasks > li > details > summary::after { content: ""; grid-column: 3; grid-row: 1; align-self: center; padding: .17rem; border: solid var(--wire); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); } .tasks .task { padding: 0 1rem 1rem 2.7rem; } .tasks > li.on > a { background: var(--band); } .tasks > li.over { color: var(--soft); }
 .task h4 { margin: .9rem 0 .15rem; font-size: var(--t-s); font-weight: 500; color: var(--soft); } .task p { margin: 0; white-space: pre-wrap; } .task ul { margin: 0; padding-left: 1.1rem; } .task code { padding: 0 .25rem; border-radius: .25rem; background: var(--band); font-size: var(--t-s); }
@@ -409,7 +410,7 @@ def careful(one):
 
 def in_short(one):
     """The whole matter in a few words, above all else that is said of an item: an engine's words, and marked as its."""
-    return f'<p class="in-short"><b>In short</b> {coded(one["short"])} <small>{e(one["engine"])}</small></p>' if one and one.get("short") else ""
+    return f'<p class="in-short" data-says="{e(one["short"])}"><b>In short</b> {coded(one["short"])} <small>{e(one["engine"])}</small></p>' if one and one.get("short") else ""
 
 
 def suggested(one):
@@ -1516,20 +1517,23 @@ def team_view(home, token, app, said=""):
     rows, builders = "", False
     for job, one in found.items():
         now, offered = grant.get("engines", {}).get(job, ""), [(name, "") for name in one["could"]]
+        gone = lambda kept, among: [(kept, f"{spoken_of([kept])}, not available now")] if kept and kept not in [name for name, _ in among] else []   # what is set stays what is chosen, whatever can be asked at this moment
         builds = staff.builds(application.config, job)
         builders = builders or builds
         by = by_engine(home, app, application.config, job) or "nobody can now"
         does_ = f"{one['why']}." if one["engine"] else "No engine that is connected may do this."
         kept = "; ".join(f"{spoken_of([name])} so far: {staff.said(known[name])}" for name in one["could"] if name in known) if builds else ""
         only = len(offered) < 2
-        choice_ = f'<span class="only">{e(by)}</span>' if only and not now else picked("job." + job, [("", "Nyx chooses" if now else f"Nyx chooses: {by}"), *offered], now, one["engine"])
+        choice_ = f'<span class="only">{e(by)}</span>' if only and not now else picked("job." + job, [("", "Nyx chooses" if now else f"Nyx chooses: {by}"), *offered, *gone(now, offered)], now, one["engine"])
         first = "The only one that can." if only and one["engine"] else f"Suggested: {spoken_of([one['engine']])}, {does_}" if one["engine"] else does_
         rows += f'<label><b>{e(job)}</b><small>{e(application.config["jobs"][job]["purpose"])}</small>{choice_}<small>{e(first)}{e(" " + kept + "." if kept else "")}</small></label>'
-        if builds and len(offered) > 1:
-            rows += f'<label><b>{e(job)}, second</b><small>takes over the tasks the plan calls hard, and what the first can&#x27;t finish</small>{picked("spare." + job, [("", "Nobody"), *offered], grant.get("spare", {}).get(job, ""), one["spare"])}</label>'
+        if builds and (len(offered) > 1 or grant.get("spare", {}).get(job)):
+            rows += f'<label><b>{e(job)}, second</b><small>takes over the tasks the plan calls hard, and what the first can&#x27;t finish</small>{picked("spare." + job, [("", "Nobody"), *offered, *gone(grant.get("spare", {}).get(job, ""), offered)], grant.get("spare", {}).get(job, ""), one["spare"])}</label>'
     chief, chiefs = grant.get("chief", ""), [(name, "") for name, table in staff.ready(home).items() if staff.judges(table)]
+    if chief and chief not in dict(chiefs):
+        chiefs.append((chief, f"{spoken_of([chief])}, not available now"))
     if chief and len(chiefs) > 1:
-        rows += f'<label><b>chief</b><small>approves plans, reviews and merges changes</small>{picked("chief", chiefs, decide.chief_of(host, app) or chief, "")}</label>'
+        rows += f'<label><b>chief</b><small>approves plans, reviews and merges changes</small>{picked("chief", chiefs, chief, "")}</label>'
     if builders and any(table["runs"] == "outside" for table in staff.ready(home).values()):
         most = service.nyx.TASKS_AT_ONCE
         rows += f'<label><b>Tasks at the same time</b><small>as many as the plan has that need nothing of each other, and this computer has room for; about {staff.together()} here. Each is an agent of its own. A model on this computer takes one at a time.</small>{picked("at_once", [(str(number), f"up to {number}" if number > 1 else "one") for number in range(1, most + 1)], str(grant.get("at_once", 1)), str(staff.together()))}</label>'
@@ -2233,6 +2237,20 @@ def unmet(line):
     return f'<div class="job need"><b>{e(name)}</b>{said}<code>nyx {e(command)}</code></div>'
 
 
+def speaking(home, token):
+    """The switch for talking with the chief, where a model of this computer hears and speaks."""
+    import voice   # here, not at the top: it reads the modules this one does
+    now = voice.on(home)
+    able = [now] if now else voice.found(home)
+    if not able:
+        return '<h3>Voice</h3><p class="meta">No model of this computer that hears and speaks is listed. Hearth does both: <code>nyx connect engine hearth</code></p>'
+    name = able[0]
+    words = (f"You can talk with your chief, and its answers are read aloud. {spoken_of([name])} does it on this computer." if now
+             else f"Talk with your chief instead of typing. {spoken_of([name])} would hear you and read the answers aloud, on this computer. Nothing said is kept as sound, and a yes stays a press.")
+    press = "Switch it off" if now else "Switch it on"
+    return f'<h3>Voice</h3><div class="switch"><p>{e(words)}</p>{button("voice", token, press, "", press + ": voice", name=name, on="no" if now else "yes")}</div>'
+
+
 def connections(found):
     """What can be connected and how each stands, as connect.connections tells it, in three tables. What is there comes first, and what else
     could be is folded under it. It takes nothing: each is finished by its command, in a terminal."""
@@ -2559,7 +2577,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         import connect   # here, not at the top: it reads the modules this one does
         names = "".join(f'<li class="agent-row"><b><a href="{e("/?" + urllib.parse.urlencode({"only": one["name"], "view": "applications"}))}">{e(one["name"])}</a></b><small>{e(one["state"])}</small></li>' for one in found if not app or one["name"] == app)
         ways = ADD if not app else "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # as where one project is shown
-        return top + (f'<div class="wide"><h3>Projects</h3>{f"<ul class=rows-of>{names}</ul>" if names else ""}{f"<p>{ways}</p>" if ways else ""}{connections(connect.connections(home, app))}'
+        return top + (f'<div class="wide"><h3>Projects</h3>{f"<ul class=rows-of>{names}</ul>" if names else ""}{f"<p>{ways}</p>" if ways else ""}{speaking(home, token)}{connections(connect.connections(home, app))}'
                       f'<p><a href="/?view=system">See how it all fits together</a></p></div></html>')
     gone = [one for one in here if not one["listed"]]   # of every one no longer listed, in every tab, unless one application was chosen
     mine = [one for one in here if one["listed"] and shown in (None, one["app"])]   # what the open tab is about; the page never opens on what is of an application no longer listed
@@ -2864,6 +2882,100 @@ form.addEventListener("submit", event => {
   if (stays) { event.preventDefault(); if (!words) return; send(box.value); }
   box.readOnly = true; list.hidden = true; line.textContent = "Sending. Escape opens the field again."; keep(""); if (stays) box.value = ""; });
 addEventListener("pageshow", event => { if (event.persisted) unlock(); });
+// The voice, where its owner switched it on: a conversation, begun once and open until it is ended. What is said between two pauses goes the way of typed words,
+// the answer is read as it comes, sentence after sentence, and who speaks into it is heard. Words that were heard press nothing.
+const token_ = {"X-Nyx-Token": form.elements.token.value}, talks = document.createElement("button"), mutes = document.createElement("button");
+let call = null;   // the conversation: its microphone, what was heard and is not sent yet, and what is still to be read aloud
+let sounds = null, plays = null; const line_ = [];   // what plays, the sentence that is playing, and those that follow it
+const hush = () => { line_.length = 0; if (plays) { const one = plays; plays = null; one.stop(); } };
+const sound = async words => { const answer = await fetch("/voice-say", {method: "POST", headers: token_, body: words}); if (!answer.ok) throw new Error(await answer.text()); return sounds.decodeAudioData(await answer.arrayBuffer()); };
+const plays_ = async () => {   // one after another; each is fetched while the one before it is heard
+  if (plays || !line_.length) return;
+  const mine = plays = {stop() {}}, next = line_.shift();
+  try {
+    const all = await next; if (plays !== mine) return;
+    const one = sounds.createBufferSource(); one.buffer = all; one.connect(sounds.destination); plays = one; if (sounds.state !== "running") await sounds.resume();
+    one.onended = () => { if (plays === one) { plays = null; if (call) call.quiet = Date.now(); plays_(); } }; one.start();
+  } catch (why) { if (plays === mine) plays = null; line.textContent = why.message || "It could not be read aloud."; plays_(); }
+};
+const aloud = words => { if (!words.trim()) return; if (!sounds) sounds = new AudioContext(); const one = sound(words); one.catch(() => {}); line_.push(one); plays_(); };
+const wave = (parts, rate) => {   // what was said as a wav of 16 bits, at a rate a model of speech takes
+  const step = Math.max(1, Math.floor(rate / 16000)), from = new Float32Array(parts.reduce((sum, one) => sum + one.length, 0)); let at = 0; for (const one of parts) { from.set(one, at); at += one.length; }
+  const count = Math.floor(from.length / step), view = new DataView(new ArrayBuffer(44 + 2 * count)), text = (at, words) => [...words].forEach((one, number) => view.setUint8(at + number, one.charCodeAt(0))), hz = Math.round(rate / step);
+  text(0, "RIFF"); view.setUint32(4, 36 + 2 * count, true); text(8, "WAVEfmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true); view.setUint32(24, hz, true); view.setUint32(28, 2 * hz, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true); text(36, "data"); view.setUint32(40, 2 * count, true);
+  for (let number = 0; number < count; number++) { let sum = 0; for (let each = 0; each < step; each++) sum += from[number * step + each]; view.setInt16(44 + 2 * number, Math.max(-1, Math.min(1, sum / step)) * 32767, true); }
+  return view.buffer;
+};
+const heard_ = async (mine, bytes) => {
+  mine.hearing++;
+  try {
+    const answer = await fetch("/voice-hear", {method: "POST", headers: {...token_, "Content-Type": "audio/wav"}, body: bytes}), words = (await answer.text()).trim();
+    if (call !== mine) return;
+    if (!answer.ok) mine.why = words; else if (/[\\p{L}\\p{N}]/u.test(words)) { mine.why = ""; mine.words.push(words); }
+  } catch { mine.why = "Nyx did not answer."; } finally { mine.hearing--; }
+};
+const ends = () => { const mine = call; if (!mine) return; call = null; clearInterval(mine.beat); hush(); for (const each of mine.way.getTracks()) each.stop(); mine.ear.disconnect(); store("talking", "0"); talks.textContent = "Talk"; talks.classList.remove("on"); mutes.hidden = true; if (!box.readOnly) line.textContent = says; };
+const spoken = turn => {   // the words of an answer as they stand now, a line for each of its parts, without what no ear wants
+  const all = turn.querySelector(":scope > .theirs"); if (!all) return ""; const copy = all.cloneNode(true);
+  for (const one of copy.querySelectorAll("pre, table")) one.remove();
+  for (const one of copy.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6, br")) one.after("\\n");
+  return copy.textContent;
+};
+const goes = mine => {   // ten times a second: what was heard is sent, what is answered is read, and the line says whose turn it is
+  const body = inside(), turn = body && body.querySelector(".turns > .turn"), busy = !!(turn && turn.querySelector(".dot.busy")), now = Date.now();
+  if (body && turn && !sending && !mine.speaking) {
+    const over = !busy && !flows, all = over ? spoken(turn) : spoken(turn).trimEnd();   // the line that is being written has no end yet
+    if (mine.turn !== turn.id) { if (mine.asked || busy) { mine.turn = turn.id; mine.read = 0; } else { mine.turn = turn.id; mine.read = Infinity; } }   // what was answered before the conversation is not read again
+    if (mine.read < all.length) {
+      const rest = all.slice(mine.read), ends_ = over ? rest.length : Math.max(...[...rest.matchAll(/[.!?](?=\\s)|\\n(?=\\s*\\S)/g)].map(one => one.index + 1), 0);
+      if (ends_ && mine.read < 900) { aloud(rest.slice(0, ends_)); mine.read += ends_; if (mine.read >= 900 && !(over && ends_ === rest.length)) { aloud("The rest is on the page."); mine.read = Infinity; } }
+    }
+    if (over && turn.id === mine.turn) mine.asked = false;
+  }
+  if (mine.words.length && !mine.speaking && !mine.hearing && !box.readOnly && !sending) {
+    const words = mine.words.splice(0).join(" ");
+    if (yes() && begins.test(words)) aloud("That is your yes, and it is a button: press " + yes().textContent + ".");   // a yes is pressed, and never read out of a voice
+    else if (form.elements.to) { box.value = (box.value.trim() + " " + words).trim(); keep(box.value); }   // what begins work at once is sent by hand
+    else { mine.asked = true; mine.last = now; const typed_ = box.value; if (!form.elements.aloud) { const one = document.createElement("input"); one.type = "hidden"; one.name = "aloud"; form.append(one); } form.elements.aloud.value = "yes"; box.value = words; form.requestSubmit(); form.elements.aloud.value = ""; mine.typed = typed_.trim() ? typed_ : ""; }
+  }
+  if (mine.typed && !box.readOnly && !sending) { if (!box.value) { box.value = mine.typed; keep(box.value); } mine.typed = ""; }
+  if (now - Math.max(mine.last, mine.quiet) > 600000) { ends(); line.textContent = "The talk ended: nothing was said for ten minutes."; return; }
+  const says_ = mine.why || (mine.muted ? "Your microphone is off. The talk goes on." : mine.speaking ? "Listening to you" : mine.hearing ? "Understanding what you said" : plays || line_.length ? "Speaking. Talk to interrupt." : sending || busy ? "Thinking" : "Listening. Just talk.");
+  if (line.textContent !== says_) line.textContent = says_;
+};
+const begins_ = async () => {
+  if (!sounds) sounds = new AudioContext();
+  let way; try { way = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); } catch { line.textContent = "This window may not use the microphone. Allow it for this page, and press Talk again."; return; }
+  await sounds.resume();
+  const ear = sounds.createScriptProcessor(4096, 1, 1), mine = call = {way, ear, words: [], hearing: 0, speaking: false, muted: false, asked: store("asked aloud") === "1", turn: "", read: Infinity, last: Date.now(), quiet: 0, why: "", typed: ""};
+  const first = inside() && inside().querySelector(".turns > .turn"); if (first) { mine.turn = first.id; mine.read = mine.asked ? 0 : Infinity; } store("asked aloud", "0");
+  const each = 4096 / sounds.sampleRate * 1000; let kept_ = [], loud = 0, still_ = 0, floor = .004;   // the pieces kept, how long it is loud and how long it is quiet, in ms, and how loud this room is by itself
+  ear.onaudioprocess = event => {
+    if (call !== mine) return;
+    const piece = new Float32Array(event.inputBuffer.getChannelData(0)); let sum = 0; for (const one of piece) sum += one * one;
+    const level = mine.muted ? 0 : Math.sqrt(sum / piece.length), over = level > Math.max(.01, floor * 3) * (plays ? 2 : 1);   // while it speaks itself, a little of that comes back
+    if (!mine.speaking && !over && !mine.muted) floor = floor * .95 + level * .05;
+    if (mine.muted) { kept_ = []; loud = 0; mine.speaking = false; return; }
+    kept_.push(piece);
+    if (over) { loud += each; still_ = 0; } else { still_ += each; if (!mine.speaking) loud = Math.max(0, loud - each); }
+    if (!mine.speaking) { while (kept_.length * each > 900) kept_.shift(); if (loud > (plays ? 330 : 160)) { mine.speaking = true; mine.last = Date.now(); hush(); mine.read = Infinity; } return; }   // what came just before it was sure is a part of it
+    if (still_ > 1000 || kept_.length * each > 120000) { const all = kept_; kept_ = []; loud = still_ = 0; mine.speaking = false; mine.last = Date.now(); heard_(mine, wave(all, sounds.sampleRate)); }
+  };
+  sounds.createMediaStreamSource(way).connect(ear); ear.connect(sounds.destination);   // it gives out nothing, and runs only where it is connected
+  mine.beat = setInterval(() => goes(mine), 100); store("talking", "1"); talks.textContent = "End the talk"; talks.classList.add("on"); mutes.hidden = false; mutes.textContent = "Mute";
+  fetch("/voice-hear", {method: "POST", headers: {...token_, "Content-Type": "audio/wav"}, body: wave([new Float32Array(16000)], 16000)}).catch(() => {});   // the model of speech is loaded while the first words are said
+};
+const voices = async () => {
+  try { if ((await (await fetch("/voice")).text()) !== "on") return; } catch { return; }
+  for (const one of document.querySelectorAll(".in-short")) { const press = document.createElement("button"); press.type = "button"; press.className = "hear"; press.textContent = "Listen"; press.addEventListener("click", () => plays ? hush() : aloud(one.dataset.says)); one.append(press); }
+  if (!navigator.mediaDevices || !window.AudioContext) return;
+  for (const one of [mutes, talks]) { one.type = "button"; one.className = "talks"; } mutes.hidden = true; talks.textContent = "Talk"; talks.title = "Talk with your chief instead of typing";
+  talks.addEventListener("click", () => call ? ends() : begins_()); mutes.addEventListener("click", () => { if (call) { call.muted = !call.muted; mutes.textContent = call.muted ? "Unmute" : "Mute"; } });
+  const sends = form.querySelector("button:not([type=button]):not([name=leave])"); sends.before(mutes, talks);
+  addEventListener("pagehide", () => { if (call) { store("talking", "1"); store("asked aloud", call.asked ? "1" : "0"); } });
+  if (store("talking") === "1") begins_();   // the conversation goes on where its owner goes to another page of this window
+};
+voices();
 """
 RENEWS = BECOME + """
 const pace = page => { const said = page.querySelector('meta[name="renews"]'); return said ? +said.content * 1000 : 0; }, script = page => { const one = page.querySelector("script"); return one ? one.textContent : ""; };
@@ -3096,6 +3208,9 @@ def handler(home, token, port, beside, window=None):
             if url.path in FILES:   # asked for by another mark, as by a page of another version, it is given and not kept
                 return self.send(200, *FILES[url.path], lasting=self.path == marked(url.path, FILES[url.path][0]))
             query = urllib.parse.parse_qs(url.query)
+            if url.path == "/voice":
+                import voice   # here, not at the top: it reads the modules this one does
+                return self.send(200, "on" if voice.on(home) else "off", "text/plain; charset=utf-8")
             if url.path == "/chief":
                 return self.chief_shown(*(query.get(name, [""])[0][:200] for name in ("only", "part", "about", "show")))
             if url.path == "/out" and window:
@@ -3159,7 +3274,32 @@ def handler(home, token, port, beside, window=None):
                 item, said = unread(about), unkept(error)
             self.send(200, chief_page(home, token, only, item, said=said))
 
+        def voiced(self):
+            """What was said, as words, or words, as sound. The key of this start comes in a header, which no page of another site can send."""
+            import voice   # here, not at the top: it reads the modules this one does
+            plain = lambda code, words: self.send(code, words, "text/plain; charset=utf-8")
+            if not self.local() or not secrets.compare_digest(self.headers.get("X-Nyx-Token", "").encode(), token.encode()):
+                return plain(403, "refused: this page is of an earlier start of Nyx; open it again")
+            length, hears = int(self.headers.get("Content-Length") or 0) if (self.headers.get("Content-Length") or "0").isdecimal() else 0, self.path == "/voice-hear"
+            if length > (voice.LONGEST_SOUND if hears else LONGEST_FORM):
+                self.close_connection = True
+                return plain(413, "that is too long")
+            given = self.rfile.read(length)
+            try:
+                if hears:
+                    return plain(200, voice.heard(home, given, self.headers.get("Content-Type", "")))
+                sound = voice.spoken(home, given.decode("utf-8", "replace"))
+            except voice.Silent as error:
+                return plain(503, str(error)[:300])
+            self.send_response(200)
+            for name, value in (("Content-Type", "audio/wav"), ("Content-Length", str(len(sound))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff")):
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(sound)
+
         def do_POST(self):
+            if self.path in ("/voice-hear", "/voice-say"):
+                return self.voiced()
             try:
                 length = max(0, int(self.headers.get("Content-Length", 0)))
                 given = self.rfile.read(min(length, 16 * LONGEST_FORM))   # read past the limit, so that the browser hears the answer
@@ -3232,7 +3372,7 @@ def handler(home, token, port, beside, window=None):
                             press.where = "/?" + urllib.parse.urlencode({"only": only, "ask": result["reason"]})
                             return self.send(303, "", location=press.where)
                         item = chief.open_item(home, only, item["id"]) if item else None
-                        self.put(chief, only, words, item)
+                        self.put(chief, only, words, item, form.get("aloud") == "yes")
                         where = press.where = chief_at(only, about=item["id"]) if item else where
                     elif self.path == "/chief-again":
                         note = next((one for one in chief.waiting(home, only) if one["id"] == form.get("turn", "") and one["ended"]), None)
@@ -3274,11 +3414,11 @@ def handler(home, token, port, beside, window=None):
                     return self.send(303, "", location=where + ("#started" if self.path == "/chief-start" else ""))   # by which the page around the frame knows to show the new piece of work
                 self.send(200, chief_page(home, token, only, item, words, said, to="" if item or leave else form.get("to", "")[:200]).replace('<form class="ask"', '<form class="ask" data-stands="yes"' if leave and not said else '<form class="ask"') if asks else chief_talk(home, token, only, said, beside.ended, typed, first, so_far=beside.so_far), framed=not asks)
 
-        def put(self, chief, app, words, about):
+        def put(self, chief, app, words, about, aloud=False):
             """Ask an application's chief. Where Nyx is busy, or others wait already, it is kept, and asked by itself in its turn."""
             why = "what you asked before it goes first" if any(not one["ended"] for one in chief.waiting(home, app)) else ""
             try:
-                asking = None if why else chief.begin(home, app, words, about)
+                asking = None if why else chief.begin(home, app, words, about, aloud)
             except chief.Passing as error:
                 asking, why = None, error.why
             except state.Busy:
@@ -3553,6 +3693,10 @@ def handler(home, token, port, beside, window=None):
                     return self.lost(403, "refused: this computer has no owner yet", "")
                 said, ok = ops.stay_on(home, pathlib.Path(__file__).with_name("nyx.py"), form.get("on") == "yes")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": form.get("app", ""), "view": "launch", "said": said if ok else f"Not changed: {said}"}))
+            elif self.path == "/voice":   # its owner's switch for talking with the chief
+                import voice   # here, not at the top: it reads the modules this one does
+                result = voice.switch(home, form.get("name", "") if form.get("on") == "yes" else "", who)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "connections", "said": "" if result["result"] == run.DONE else f"Not changed: {result['reason']}"}))
             elif self.path == "/team":   # its owner says which engine does which work
                 import staff   # here, not at the top: it reads the modules this one does
                 app, now = form.get("app", ""), home.host() or {}

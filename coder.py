@@ -313,6 +313,10 @@ def hand(engine, steps=STEPS):
         def note(text):
             with open(log, "a", encoding="utf-8", errors="replace") as told:
                 told.write(text + "\n")
+        def unfinished(why):
+            """What was written so far is kept and measured like any change, and said to be a part."""
+            note(f"--- it ended before it said it was done: {why} ---")
+            return sound(f"This is not all of the task: {why}. Written so far: {'; '.join(dict.fromkeys(made))}."[:2000])
         cut, made, step, doubted, lacked = False, [], -1, not spec, []   # what was written so far, one part after another
         while step + 1 < steps:
             step += 1
@@ -323,6 +327,8 @@ def hand(engine, steps=STEPS):
                 note("  (an answer that was cut off at its longest)")
                 if came and len(made) < PARTS:   # taken as the part it is, and the rest is asked for
                     words, cut = json.dumps({"write": came, "more": True}, ensure_ascii=False), False
+                elif (cut or step == steps - 1) and made:
+                    return unfinished("its answers were cut off at their longest")
                 elif cut or step == steps - 1:   # asked for a shorter one, and cut off again: each asking more would cost as much
                     note(f"--- it ended: {error} ---")
                     raise
@@ -353,6 +359,9 @@ def hand(engine, steps=STEPS):
                     made.append(", ".join(changed))
                     step -= 1   # a part that was made uses up no asking: there are PARTS of them at most
                     reply = f"Written: {'; '.join(made)}. " + (f"The task names these files too, and they are not there yet: {', '.join(missing)}. " if missing else "") + f"Now the next part, or, with nothing left to change, {{\"done\": true, \"summary\": \"<two sentences>\"}}."
+                elif changed and answer.get("more") is True:
+                    made.append(", ".join(changed))
+                    return unfinished(f"{PARTS} parts are the most of one task")
                 elif changed:
                     note(f"  {str(answer.get('summary', ''))[:1000]}")
                     return sound(str(answer.get("summary", ""))[:2000])
@@ -370,6 +379,8 @@ def hand(engine, steps=STEPS):
             if step == steps - 2:
                 reply += "\n\nYou have been shown enough: your next answer is the last, and must be write and edit, or nothing."
             turns.append({"role": "user", "content": reply})
+        if made:
+            return unfinished(f"no answer could be used in {steps} askings more")
         note(f"--- it ended without a change after {steps} askings ---")
         raise engines.Failed(f"the model made no change in {steps} askings")
     coding.room = getattr(engine, "room", engines.ROOM)

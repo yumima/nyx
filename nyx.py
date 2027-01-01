@@ -602,11 +602,14 @@ def cap_of(setting):
 
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
-    if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "builds_at_once", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
-        return ["host.toml may hold only owner, heartbeat, hidden, builds_at_once, and [engines.<name>] and [applications.<name>] tables"]
+    if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "builds_at_once", "voice", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
+        return ["host.toml may hold only owner, heartbeat, hidden, builds_at_once, voice, and [engines.<name>] and [applications.<name>] tables"]
     # hidden: a folder of cases no engine is ever shown outside a grading and no room holds, <application>/<job>.toml. Grading on them says only counts.
     if "hidden" in host and not (isinstance(host["hidden"], str) and host["hidden"].startswith(("/", "~/"))):
         return ["hidden must be the path of the folder that holds the hidden cases, from / or from ~/"]
+    # voice: the model of this computer that hears what the owner says to the chief and reads its answers aloud. Absent, the voice is off. Sound goes to no engine outside.
+    if "voice" in host and not ((spoken := host.get("engines", {}).get(host["voice"]) if isinstance(host["voice"], str) else None) and isinstance(spoken, dict) and (spoken.get("kind"), spoken.get("runs")) == ("model", "local") and spoken.get("url")):
+        return ["voice must be the name of a model in host.toml that runs on this computer and has an address"]
     # builds_at_once: the most applications' tests, with what makes them ready, that run here at the same time. Nyx starts fewer while this computer is busy; absent, only its own number bounds them.
     if "builds_at_once" in host and not (type(host["builds_at_once"]) is int and 1 <= host["builds_at_once"] <= BUILDS_AT_ONCE):
         return [f"builds_at_once is how many builds and test runs may go on here at the same time, at most: 1 to {BUILDS_AT_ONCE}"]

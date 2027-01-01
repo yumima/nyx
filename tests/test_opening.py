@@ -2,7 +2,7 @@
 """A project that is there is opened with a goal, in a terminal and at the page: what is found in it, what is refused, what is written and where, and that nothing is built before a yes."""
 import contextlib, html, io, os, pathlib, re, subprocess, sys, time, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import connect, engines, guard, nyx, opening, run, service, ui, staff
+import connect, engines, guard, newapp, nyx, opening, run, service, ui, staff
 import test_first_steps
 
 ENGINES = '''
@@ -97,10 +97,14 @@ class Opening(test_first_steps.Steps):
         for where, leave, who, words in ((there, True, "", "only the owner"), (there, True, nyx.CHIEF, "only the owner"), (there, False, owner, "may leave"), ("my inbox", True, owner, "where your users write")):
             done = opening.listened(self.home, "shop", where, leave, who); self.assertEqual(done["result"], run.REFUSED); self.assertIn(words, done["reason"])
         self.assertNotIn("feedback", run.applications(self.home)["shop"].config["jobs"])
+        kept = opening.place(self.home, "shop"); text = (kept / ".nyx/app.toml").read_text(); (kept / ".nyx/app.toml").write_text(text + '\n[sources.letters]\nconnector = "folder"\nlocation = "letters"\n'); newapp.git(kept, "commit", "-qam", "another source")
+        done = opening.listened(self.home, "shop", there, True, owner); self.assertEqual(done["result"], run.REFUSED); self.assertIn("letters would leave", done["reason"]); (kept / ".nyx/app.toml").write_text(text); newapp.git(kept, "commit", "-qam", "as before")   # a yes to one is no yes to all
         with self.named(): self.assertEqual(opening.listened(self.home, "shop", there, True, owner)["result"], run.DONE)
         application = run.applications(self.home)["shop"]; config = application.config
         self.assertEqual((config["sources"]["users"]["connector"], config["sources"]["users"]["location"], config["sources"]["users"]["personal_data"]), ("github-issues", "https://api.github.com/repos/me/shop", True))
-        self.assertIn("feedback", config["jobs"]["planner"]["reads"]); self.assertEqual(nyx.risks(config["jobs"]["feedback"], config), {"U", "P"}); self.assertNotIn('action="/listen"', ui.launch(self.home, "k", "shop"))
+        self.assertEqual([nyx.risks(config["jobs"][job], config) for job in ("planner", "builder", "triage", "mender")], [{"P"}, {"P"}, {"U", "P"}, {"U", "P"}])   # the owner's own work stays the chief's to decide
+        self.assertEqual((config["jobs"]["triage"]["reads"], config["jobs"]["mender"]["reads"]), (["feedback", "files"], ["triage"])); self.assertEqual(config["jobs"]["mender"].get("reviewed_by"), config["jobs"]["builder"].get("reviewed_by"))
+        self.assertEqual(nyx.risks(config["jobs"]["feedback"], config), {"U", "P"}); self.assertNotIn('action="/listen"', ui.launch(self.home, "k", "shop"))
         self.assertEqual(opening.listened(self.home, "shop", there, True, owner)["result"], run.REFUSED)
     def test_a_model_on_this_computer_builds_where_there_is_a_chief_and_the_owner_can_choose_another(self):
         self.host.write_text(self.host.read_text().replace('url = "https://example.invalid"\nmodel = "m"\n', 'sealed = true\ncommand = ["a", "{task}"]\nonly_reads = ["-r"]\n') + '[engines.near]\nkind = "model"\nruns = "local"\nurl = "http://127.0.0.1:9"\nmodel = "m"\n'); near = unittest.mock.patch.dict(STAND, near=thinker); near.start(); self.addCleanup(near.stop)

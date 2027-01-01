@@ -69,7 +69,7 @@ def records(home, app=None, lines=None):
     finally:
         st.db.close()
     for line in service.log(home, limit=None) if lines is None else lines:
-        if line.get("stage") == "hand over" and app in (None, line.get("app")):
+        if line.get("stage") == "hand over" and app in (None, line.get("app")) and not line["reason"].endswith(f": {run.AWAY}"):
             count(line["reason"].removeprefix("from ").partition(":")[0], "handed over")
     return found
 

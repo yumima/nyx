@@ -113,7 +113,7 @@ nyx init <account>                             # write this computer's settings
 nyx desktop --install                          # list Nyx among this account's applications, with its icon
 nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs
 nyx connect engine claude-code                 # an installed coding agent, or a model with its key (claude, grok, gemini, openai): tried once, then listed
-nyx connect engine hearth                      # the models of Hearth on this computer: with a strong model as chief to plan and review, they build, and no key is needed
+nyx connect engine hearth                      # the models of Hearth on this computer: with a strong model as chief to plan and review, they build, and no key is needed; it also hears and speaks, so you can talk with your chief
 nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
 nyx connect job my-app planner claude-code-strong   # one job done by one engine and by no other; --order gives it back to the order in host.toml
                                                # in Nyx's window, Team shows who does what, suggests an engine for each job with the reason, and how many tasks are built at once

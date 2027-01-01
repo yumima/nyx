@@ -43,6 +43,9 @@ class Hand(unittest.TestCase):
         parts = [{"write": [{"path": f"part{n}.py", "content": f"n = {n}\n"}], "more": True} for n in range(coder.STEPS + 2)]
         engine, said = self.do(*parts, {"done": True, "summary": "Ten files were added."}); self.assertEqual(said, "Ten files were added."); self.assertEqual(len(list(self.folder.glob("part*.py"))), coder.STEPS + 2)
         self.assertIn("Written: part0.py. Now the next part", engine.asked[1][1][-1]["content"])
+    def test_what_was_written_is_kept_when_the_rest_does_not_come_and_is_said_to_be_a_part(self):
+        part = {"write": [{"path": "a.py", "content": "n = 1\n"}], "more": True}
+        _, said = self.do(part, *["no object"] * (coder.STEPS + 1)); self.assertIn("This is not all of the task", said); self.assertTrue((self.folder / "a.py").exists())
     def test_a_spec_is_handed_over_as_it_was_written_and_a_hasty_nothing_is_asked_once_more(self):
         task = [{"id": "a", "content": {"title": "Count", "spec": 'Write `n.py`:\n```\nsay = "one"\n```'}}]; do = lambda *answers, room=4000: (lambda engine: (coder.hand(engine)("example", "fix", "Do it.", task, self.folder), engine))(scripted(*answers, room=room))
         said, engine = do({"nothing": "no need"}, {"write": [{"path": "n.py", "content": 'say = "one"\n'}], "summary": "Done."}); first = engine.asked[0][1][0]["content"]
@@ -64,7 +67,7 @@ class Hand(unittest.TestCase):
         engine = scripted(write("a.py"), write("b.py"), write("b.py")); self.assertEqual(coder.hand(engine)("example", "fix", "b", task, self.folder), "Done.")
         self.assertIn("not there yet: b.py, c.py.", engine.asked[1][1][-1]["content"]); self.assertIn("not there yet: c.py.", engine.asked[2][1][-1]["content"]); self.assertEqual(len(engine.asked), 3)   # none came the third time, so it ends
     def test_parts_have_an_end(self):
-        engine, said = self.do(*[{"write": [{"path": "a.py", "content": f"n = {n}\n"}], "more": True, "summary": "on and on"} for n in range(coder.PARTS + 1)]); self.assertEqual((said, len(engine.asked)), ("on and on", coder.PARTS + 1))
+        engine, said = self.do(*[{"write": [{"path": "a.py", "content": f"n = {n}\n"}], "more": True, "summary": "on and on"} for n in range(coder.PARTS + 1)]); self.assertIn("This is not all of the task", said); self.assertEqual(len(engine.asked), coder.PARTS + 1)
     def test_nothing_is_read_or_written_outside_the_folder_or_through_a_link_or_in_gits_own(self):
         os.symlink(pathlib.Path(self.tmp.name) / "secret.txt", self.folder / "link.txt"); os.symlink(self.tmp.name, self.folder / "up")
         for path in ("../secret.txt", "/etc/hostname", "link.txt", "up/secret.txt", ".git/config", "~/x", "", 7, None):

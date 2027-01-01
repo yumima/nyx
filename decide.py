@@ -115,9 +115,12 @@ def unfinished(st, application, item):
     kept = st.noted(item["id"], f"review/{item['content'].get('commit', '')}")
     if not look or not kept or not kept["answers"] or kept["garbled"] or any(part["what"] not in ("Finish line", "Still listed by its reviewer", "Tests of this commit") for part in look):
         return ""
+    tests = [part for part in look if part["what"] == "Tests of this commit"]
+    if tests and (item["content"].get("tested") != item["content"].get("commit") or service.tests_ended(item["content"].get("tests")) != "failed"):   # not run, or not known how they ended: nothing says that there is work to do, and it goes to whoever decides
+        return ""
     lacks = [f"The finish line is not met: {sentence}" + (f" ({why})" if why else "") for (said, why), sentence in zip(kept["answers"], kept["done"]) if said == run.FAILS]
     lacks += [f"{one['file']}: {one['wrong']}" for one in kept["findings"] or () if "more" not in one]
-    lacks += [f"Its tests do not pass: {line}" for part in look if part["what"] == "Tests of this commit" for line in part["lines"]]
+    lacks += [f"Its tests do not pass: {line}" for part in tests for line in part["lines"]]
     return "\n".join(lacks)
 
 
