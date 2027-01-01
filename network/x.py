@@ -6,11 +6,13 @@ As a source it reads what mentions the account in the last 14 days, the newest 5
 charges for each post read. Each is one item, and its first line names the post, for a reply. The account's own are left out.
 https://api.x.com/@<name>/figures reads the account's figures, one item a day: how many follow it, and for each of its
 latest posts how many answered, reposted, quoted and liked it.
-As an output an effect is {"text": ..., "reply_to": "<the post's id>"}; reply_to may be left out. A text is at most 280
+As an output an effect is {"text": ..., "reply_to": "<the post's id>"}; reply_to may be left out. The picture Nyx gives
+with it is put up first, with what it shows in words, which needs the right media.write. A text is at most 280
 characters as X counts them: an address is 23, and an emoji and most letters outside the European scripts are 2. Undoing a post deletes it.
 Each request but `figures` and `undo` asks first whose sign-in it is, and one for another account than the location's ends there.
 `check` asks that alone, and changes nothing.
 """
+import base64
 import html
 import re
 import time
@@ -109,6 +111,15 @@ def sent(url, body, headers):
         raise
 
 
+def put_up(root, one):
+    """Give X a picture and what it shows in words; the name X gives it, "" for none. A picture no post uses is seen by nobody, so what fails here sent nothing."""
+    if one is None:
+        return ""
+    made = common.told(f"{root}/2/media/upload", "POST", {"media": base64.b64encode(one["data"]).decode(), "media_category": "tweet_image"}, common.bearer())["data"]["id"]
+    common.told(f"{root}/2/media/metadata", "POST", {"id": str(made), "metadata": {"alt_text": {"text": one["shows"]}}}, common.bearer())
+    return str(made)
+
+
 def act(request):
     content = request["content"]
     text = common.words(content)
@@ -121,7 +132,8 @@ def act(request):
             if error.code == 402:   # the credits ran out: the effect is not at fault
                 raise common.Unfit(common.refused(error, common.bearer()), True) from None
             raise
-    body = {"text": text, **({"reply": {"in_reply_to_tweet_id": str(content["reply_to"])}} if content.get("reply_to") else {})}
+        media = put_up(root, common.picture(request))
+    body = {"text": text, **({"media": {"media_ids": [media]}} if media else {}), **({"reply": {"in_reply_to_tweet_id": str(content["reply_to"])}} if content.get("reply_to") else {})}
     made = sent(f"{root}/2/tweets", body, {**common.bearer(), "Idempotency-Key": request["id"]})["data"]   # where X takes the key for this app, and within a day, a second one makes no second post; Nyx looks for the first before it sends again
     return {"done": True, **where(account, made["id"])}
 
@@ -135,7 +147,9 @@ def as_written(post):
     text = html.unescape(words(post))   # first: an address may hold what looks like an escape
     for part in (post, post.get("note_post") or {}):
         for one in (part.get("entities") or {}).get("urls") or []:
-            if one.get("url") and one.get("expanded_url"):
+            if one.get("url") and re.fullmatch(r"https://(?:x|twitter)\.com/\w+/status/\d+/photo/\d+", str(one.get("expanded_url") or "")):   # X puts one behind the words of a post with a picture
+                text = text.replace(one["url"], "").rstrip()
+            elif one.get("url") and one.get("expanded_url"):
                 text = text.replace(one["url"], one["expanded_url"])
     return text
 
@@ -156,7 +170,7 @@ def find(request):
     found = common.sought(request, posts, fits, len(posts) if unread(answer) else SEEN)   # reposts are left out of a page after it is cut, so a short one may not be the last
     if "post" in found:
         return {"found": True, **where(account, found["post"]["id"])}
-    return {} if REWRITTEN.search(text) else found   # it may be there in X's own spelling: that can't be told
+    return {} if REWRITTEN.search(text) or request["content"].get("picture") else found   # it may be there in X's own spelling: that can't be told
 
 
 def undo(request):

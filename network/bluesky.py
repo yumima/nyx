@@ -126,6 +126,9 @@ def facets(text, account):
     return sorted(found, key=lambda one: one["index"]["byteStart"])
 
 
+PICTURE = 1_000_000   # bytes: the least the network has held to
+
+
 def act(request):
     text = common.words(request["content"])
     if len(text) > LONGEST:
@@ -143,6 +146,13 @@ def act(request):
                 raise common.Unfit("the post it answers is not there any more")
             to = {"uri": posts[0]["uri"], "cid": posts[0]["cid"]}
             record["reply"] = {"root": ((posts[0].get("record") or {}).get("reply") or {}).get("root") or to, "parent": to}
+    one = common.picture(request)
+    if one is not None:
+        if len(one["data"]) > PICTURE:
+            raise common.Unfit(f"a picture there is at most {PICTURE // 1000} kB, and this one has {len(one['data']) // 1000}")
+        with common.before(auth):
+            blob = common.told(f"{root}/xrpc/com.atproto.repo.uploadBlob", "POST", one["data"], {**auth, "Content-Type": one["type"]})["blob"]
+        record["embed"] = {"$type": "app.bsky.embed.images", "images": [{"image": blob, "alt": one["shows"], "aspectRatio": {"width": one["width"], "height": one["height"]}}]}
     made = common.send(f"{root}/xrpc/com.atproto.repo.createRecord", {"repo": did, "collection": POST, "record": record}, auth)
     return {"done": True, **where(made["uri"], handle or did)}
 

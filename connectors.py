@@ -288,8 +288,8 @@ def why(source, error):
     return "it answered with something that is no list of items"
 
 
-def act(where, output, id, content):
-    """Carry out one approved effect: {"ref": where it is, "undo": what undoing it needs}. Raises when that can't be told."""
+def act(where, output, id, content, picture=None):
+    """Carry out one approved effect, with its picture where it has one, as its bytes in base64: {"ref": where it is, "undo": what undoing it needs}. Raises when that can't be told."""
     if output["connector"] == "file":
         path = place(where.base, output)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -297,7 +297,7 @@ def act(where, output, id, content):
             handle.write(json.dumps({"id": id, "content": content}, sort_keys=True, ensure_ascii=False) + "\n")
         return {"ref": f"{path}#{id}", "undo": {"id": id}}
     try:
-        answer = call(where, output, {"do": "act", "id": id, "content": content})
+        answer = call(where, output, {"do": "act", "id": id, "content": content, **({"picture": picture} if picture else {})})
     except Unsigned as error:   # certain: nothing was started
         raise NotNow(str(error)) from None
     if answer.get("done") is False and isinstance(answer.get("why"), str):   # found unfit before anything was sent

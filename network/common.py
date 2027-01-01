@@ -4,6 +4,7 @@
 A connector here is one program, run sealed with this file beside it. It reads one JSON object from standard input and
 writes one to standard output. Its key, when its source or output names one, is in NYX_SECRET. See docs/DESIGN.md, section 4.
 """
+import base64
 import contextlib
 import datetime
 import hashlib
@@ -30,7 +31,7 @@ def ask(url, method="GET", body=None, headers=None):
 def answered(url, method="GET", body=None, headers=None, most=None):
     """The same request: the answer's bytes, MOST of them or as many as `most` says, and its headers."""
     sent = {"User-Agent": "nyx-connector", "Accept": "application/json", **({"Content-Type": "application/json"} if body is not None else {}), **(headers or {})}
-    request = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, method=method, headers=sent)
+    request = urllib.request.Request(url, data=body if isinstance(body, bytes) else json.dumps(body).encode() if body is not None else None, method=method, headers=sent)
     with urllib.request.urlopen(request, timeout=wait) as answer:
         return answer.read(most or MOST), answer.headers
 
@@ -116,6 +117,22 @@ def send(url, body, headers):
         if 400 <= error.code < 500 and error.code != 408 and error.url == url:
             raise Unfit(refused(error, headers), error.code in PASSING) from None
         raise
+
+
+def picture(request):
+    """The picture Nyx gives beside an effect's content, as {"data": its bytes, "type", "shows", "width", "height"}; None where the effect has none."""
+    one = request.get("picture")
+    if one is None and isinstance(request.get("content"), dict) and request["content"].get("picture") and request.get("do") == "act":
+        raise Unfit("its picture did not come with it")
+    return None if one is None else {**one, "data": base64.b64decode(one["data"])}
+
+
+def form(name, one, **fields):
+    """A picture and some fields as a browser sends a form: (the body, the headers that say so)."""
+    mark = f"nyx-{hashlib.sha256(one['data']).hexdigest()[:32]}"
+    parts = [f'--{mark}\r\nContent-Disposition: form-data; name="{key_}"\r\n\r\n{value}\r\n'.encode() for key_, value in fields.items()]
+    file = f'--{mark}\r\nContent-Disposition: form-data; name="{name}"; filename="picture.{"png" if one["type"] == "image/png" else "jpg"}"\r\nContent-Type: {one["type"]}\r\n\r\n'.encode()
+    return b"".join([*parts, file, one["data"], f"\r\n--{mark}--\r\n".encode()]), {"Content-Type": f"multipart/form-data; boundary={mark}"}
 
 
 def words(content):

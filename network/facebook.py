@@ -50,11 +50,11 @@ class TooLarge(Exception):
     """An answer with more in it than the network gives, or than is read."""
 
 
-def graph(root, path, method="GET", body=None):
+def graph(root, path, method="GET", body=None, headers=None):
     """One request to the Graph API; its answer. A refusal raises Refusal, an answer that is too large TooLarge, any other failure raises as it is."""
     url = f"{root}/{VERSION}/{path}"
     try:
-        data = common.answered(url, method, body, common.bearer(), LARGEST + 1)[0]
+        data = common.answered(url, method, body, {**common.bearer(), **(headers or {})}, LARGEST + 1)[0]
     except urllib.error.HTTPError as error:
         try:
             answer = json.loads(error.read(common.MOST)).get("error")
@@ -236,9 +236,13 @@ def act(request):
                 raise common.Unfit(f"what it answers is an answer itself: the comment it stands under is {named(about['parent'].get('id'))}")
             if about.get("can_comment") is not True:   # a post has no such field, and the network refuses the question
                 raise common.Unfit("the comment it answers can't be answered")
-    path = f"{named(to)}/comments" if to else f"{me}/feed"
+        one = common.picture(request)
+        if one is not None and (to or link):
+            raise common.Unfit("a post with a picture there has no link of its own and answers nothing: put the address in its text")
+    path = f"{named(to)}/comments" if to else f"{me}/photos" if one else f"{me}/feed"
+    data, kind = common.form("source", one, caption=text, alt_text_custom=one["shows"]) if one else ({"message": text, **({"link": link} if link else {})}, {})
     try:
-        made = graph(root, path, "POST", {"message": text, **({"link": link} if link else {})})
+        made = graph(root, path, "POST", data, kind)
     except Refusal as error:
         if getattr(error.__context__, "url", None) != f"{root}/{VERSION}/{path}":   # the HTTP error it was made from: an address it was led on to says nothing of what was sent
             raise
@@ -247,7 +251,7 @@ def act(request):
         if 400 <= error.status < 500 and error.status != 408 and error.number not in TROUBLE:
             raise common.Unfit(str(error), error.status in common.PASSING) from None
         raise   # it may be there: unknown
-    return {"done": True, **where(named(made["id"]), to)}
+    return {"done": True, **where(named(made["post_id"] if one else made["id"]), to)}
 
 
 def where(name, to):
@@ -266,7 +270,7 @@ def find(request):
     author = lambda one: str((one.get("from") or {}).get("id") or "")
     leads = lambda one: [part.get("unshimmed_url") for part in (one.get("attachments") or {}).get("data", [])]
     same = lambda one: common.close(str(one["post"].get("message") or ""), text)
-    fits = lambda one: same(one) and (author(one["post"]) == me if to else link in leads(one["post"]) if link else all(str(lead) in text for lead in leads(one["post"])))
+    fits = lambda one: same(one) and (author(one["post"]) == me if to else True if content.get("picture") else link in leads(one["post"]) if link else all(str(lead) in text for lead in leads(one["post"])))
     doubt = lambda one: same(one) and (not to or not author(one["post"])) and not fits(one)   # the same words, but whose they are or where they lead can't be told
     whole = "next" not in (answer.get("paging") or {})   # the network may answer with fewer than were asked for and have more
     found = common.sought(request, posts, fits, len(posts) + 1 if whole else len(posts))

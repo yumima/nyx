@@ -1725,7 +1725,7 @@ def sending(home, item, apps=None):
     (content, words, told), mail, plain = disclosed(output, item["content"]), output["connector"] == "mail", lambda value: " ".join(str(value or "").split())
     most, long = WORDS_ALONE.get(output["connector"]), shared().weighed(words) if output["connector"] == "x" else len(words)
     ways = " as X counts them" if output["connector"] == "x" else ""
-    apart = {"text", "reply_to"} | ({"disclosure"} if told else set()) | ({"to", "subject"} if mail else set())
+    apart = {"text", "reply_to", "picture"} | ({"disclosure"} if told else set()) | ({"to", "subject"} if mail else set())
     return {"to": plain(content.get("to")) or "nobody" if mail else re.sub(r"//[^/@]*@", "//", output["location"]).split("?")[0],   # an address can carry a name and a password
             "reply_to": plain(content.get("reply_to")), "subject": plain(content.get("subject")) or "(no subject)" if mail else "", "words": words, "length": long, "most": most,
             "problem": f"a post there is at most {most} characters{ways}, and this one has {long} with its disclosure line" if most and long > most
@@ -2633,6 +2633,8 @@ def worded(output, content):
         words = value if isinstance(value, str) else "\n".join(value) if isinstance(value, list) and all(isinstance(one, str) for one in value) else json.dumps(value, indent=2, ensure_ascii=False, sort_keys=True)
         return "".join(letter for letter in words if letter in "\n\t" or unicodedata.category(letter) != "Cc")
     content, text = dict(content), content.get("text")
+    if isinstance(content.get("picture"), dict):   # shown beside the words; what it shows is posted with it
+        content |= {"picture": str(content["picture"].get("name")), "what the picture shows": str(content["picture"].get("shows"))}
     if isinstance(text, str) and text.strip():   # the very words the yes was given to
         content, content_text, told = disclosed(output, content)
         content = {name: value for name, value in content.items() if name != "disclosure" or not told} | {"text": content_text}

@@ -32,7 +32,7 @@ import state
 # account's name, for the address a person types.
 SERVICES = {
     "x": {"title": "X", "api": "api.x.com", "token": ("api.x.com", "/2/oauth2/token"), "client": "client_id", "secret_in": "basic",
-          "authorize": "https://x.com/i/oauth2/authorize", "rights": ("tweet.read", "tweet.write", "users.read", "offline.access"), "between": " ", "proof": "base64url", "needs_secret": False,
+          "authorize": "https://x.com/i/oauth2/authorize", "rights": ("tweet.read", "tweet.write", "users.read", "media.write", "offline.access"), "between": " ", "proof": "base64url", "needs_secret": False,
           "app": "an app of your own at console.x.com with OAuth 2.0 set up, read and write, and this callback address, exactly: {redirect}",
           "typed": r"https://(?:www\.)?x\.com/@?([A-Za-z0-9_]{1,15})/?"},
     "tiktok": {"title": "TikTok", "api": "open.tiktokapis.com", "token": ("open.tiktokapis.com", "/v2/oauth/token/"), "client": "client_key", "secret_in": "body",

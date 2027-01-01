@@ -8,6 +8,7 @@ An engine here is any function (app, job, instructions, inputs) -> a list of pro
 only under a name the owner listed in host.toml, and only where the guard allows that engine for the job.
 Everything it returns is only a proposal: the guard decides, and Nyx's own record says who approved.
 """
+import base64
 import collections
 import concurrent.futures
 import contextlib
@@ -581,10 +582,16 @@ def carry(home, st, application, item):
     elif decision.allowed and output and time.time() < float(st.said_of(f"later/{id}") or 0):   # the network did not take it a moment ago
         status, reason = HELD, item["reason"]
     elif decision.allowed and output:
-        content, said = put_to(item["content"], output), True
+        import pictures   # here, not at the top: it reads this module
+        content, said, one = put_to(item["content"], output), True, pictures.of(item)
         def sent():   # the way it goes out is kept as it goes: should it not be told whether it went, a person is shown these words and this place, whatever the settings say by then
             st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
-            return connectors.act(where, output, tried_as(st, id), content)
+            if one is None:
+                return connectors.act(where, output, tried_as(st, id), content)
+            kept = pictures.shown(home, app, one["sha256"])
+            if kept is None:
+                raise connectors.NotSent("the picture that was approved is not on this computer any more")
+            return connectors.act(where, output, tried_as(st, id), content, {"data": base64.b64encode(kept[0]).decode(), **{name: one[name] for name in ("type", "shows", "width", "height")}})
         try:
             ref = st.once(id, app, job, kind, sent, lambda id: connectors.find(where, output, tried_as(st, id), content, st.started(id)))["ref"]
             reason = BY_ITSELF if decision.reason.startswith("alone: ") else "carried out"
@@ -1744,9 +1751,9 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
-    import staff   # here, not at the top: it reads this module
+    import pictures, staff   # here, not at the top: they read this module
     learned = lambda name: remembered(home, host, name) + told(st, application, job_name, host, name) if name else ""   # each engine its own: what one on this computer is told may be what must not leave
-    brief += staff.told(host, config, job_name) + own_notes(files) + ("" if "pull-request" in job["makes"] else learned(chosen)) + cases.known(config, files, new)
+    brief += staff.told(host, config, job_name) + own_notes(files) + pictures.offered(home, application, job) + ("" if "pull-request" in job["makes"] else learned(chosen)) + cases.known(config, files, new)
     if unread:   # what is missing is unknown, and the engine must not take it for nothing
         brief += "\n\nNot read this time, so what it holds is unknown: " + "; ".join(unread) + "."
     if "pull-request" in job["makes"]:
@@ -3653,12 +3660,19 @@ def broke(home, st, app, error):
 def propose(home, st, application, job_name, proposal, source="", maker=None):
     """Keep one proposal as an item and take it to the guard. A proposal of the wrong shape is dropped and recorded.
     `maker` is the engine and model it came from, as Nyx chose them; None where that is not known."""
+    import pictures   # here, not at the top: it reads this module
     config = application.config
     app, job = config["name"], config["jobs"][job_name]
     kind, content = (proposal.get("kind"), proposal.get("content")) if isinstance(proposal, dict) else (None, None)
     if kind not in (*nyx.INSIDE, *nyx.PROPOSALS, *config.get("outputs", {})) or not isinstance(content, dict):
         record(home, app=app, job=job_name, stage="decide", result="dropped", reason="a proposal needs a kind this application has, and a content")
         return "dropped"   # the kind itself is not recorded: it is whatever the engine wrote
+    if config.get("outputs", {}).get(kind, {}).get("connector") in pictures.TAKE:
+        try:
+            content = pictures.keep(home, application, content)
+        except pictures.Unusable as error:
+            record(home, app=app, job=job_name, stage="decide", result="dropped", reason=f"its picture can't be used: {error}")
+            return "dropped"
     # An item keeps the marks of what it was made from: its job's reading, and the item it came from.
     parent = st.item(proposal["from"]) if isinstance(proposal.get("from"), str) else None
     marks = nyx.risks(job, config) | (set(parent["marks"]) if parent else set("UP") if "from" in proposal else set())
