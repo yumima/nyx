@@ -76,8 +76,14 @@ class Hearing(test_opening.Opening):
         report, _, _ = self.story(); self.made("feedback", f"{self.called}-mentions/15@1", "status 15 by @ann\n\nstill dead for me", "item", {"title": "The export does nothing", "report": "y"}); self.live(); self.assertEqual(len(hearing.look(self.home, "shop")), 2)
         self.assertEqual(hearing.standing(self.st, "shop", "feedback"), []); self.assertNotEqual(self.made("feedback", f"{self.called}-mentions/14@1", "status 14 by @di\n\nit is back", "item", {"title": "The export does nothing", "report": "y"}), report)
     def test_what_is_grave_is_told_from_a_fault_and_from_a_name(self):
-        for words in ("I will take you to court", "I want to kill myself", "your staff sent me death threats"): self.assertTrue(hearing.heavy(f"status 1 by @x\n\n{words}"), words)
-        for words in ("status 1 by Sue Miller\n\nThe export is dead", "comment 1 on post 2 by @legal_eagle\n\nmy password is not taken", "status 1 by @x\n\nkill the spinner"): self.assertEqual(hearing.heavy(words), "", words)
+        for words in ("I will take you to court", "I want to kill myself", "your staff sent me death threats", "A gust threw me off and I broke my wrist", "I was hurt by it", "broken left collarbone, thanks"): self.assertTrue(hearing.heavy(f"status 1 by @x\n\n{words}"), words)
+        for words in ("status 1 by Sue Miller\n\nThe export is dead", "comment 1 on post 2 by @legal_eagle\n\nmy password is not taken", "status 1 by @x\n\nkill the spinner", "status 1 by @x\n\nyou broke my build and the broken back button broke on hand over", "status 1 by @x\n\nbroken link in the footer"): self.assertEqual(hearing.heavy(words), "", words)
+    def test_what_led_to_nothing_is_shown_once_every_job_has_read_it(self):
+        source = f"{self.called}-mentions"; self.story(); told = lambda: [text.partition("\n\n")[2] for text in hearing.unheard(self.st, self.app.config)]; before = told()
+        ids, texts = [f"{source}/31", f"{source}/32"], ["status 31 by @cy\n\nIs there a shop near me?", "status 32 by @di\n\nBuy bikes here"]
+        self.st.step("one", "input", lambda: texts); self.st.step("one", "given", lambda: ids); self.st.step("one", "made/an-answer", lambda: True); self.st.add_item("an-answer", "shop", f"{self.called}-replies", self.called, {"text": "Yes", "reply_to": "31"}, ("P", "U"))
+        self.st.saw("shop", f"{self.called}-replies", ids); self.assertEqual(told(), before)   # another job has yet to read them
+        self.st.saw("shop", "feedback", ids); self.assertEqual(told(), ["Buy bikes here", *before]); self.assertIn("Buy bikes here", ui.passed_over(self.home, self.app.config)); self.assertNotIn("near me", ui.passed_over(self.home, self.app.config))
     def test_what_waits_for_the_owner_stays_theirs_whatever_the_settings_say(self):
         self.sensed(); self.assertTrue(hearing.owners(self.home, self.st, {**self.app.config, "outputs": {}}, f"{self.called}-mentions", {"id": "13@1", "text": "x"}))
     def test_each_post_is_sorted_by_itself_beside_the_titles_there_are(self):

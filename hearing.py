@@ -8,6 +8,7 @@
 Nothing here asks an engine. What is delicate is told by the guard's own words, and the word to a person is Nyx's, for the owner to change."""
 import re
 import subprocess
+import time
 
 import deploy
 import guard
@@ -17,8 +18,11 @@ import state
 
 THANKS = "Thank you for telling us. This is mended now, and the new version is live."
 DAILY = {"password", "dead", "death", "died", "kill", "child", "accident", "war "}   # of the guard's delicate words, those a fault is often told with: no answer to them goes alone, and the jobs still sort them
-GRAVE = ("kill myself", "kill me", "kill you", "kill your", "kill him", "kill her", "want to die", "end my life", "my child", "my kid", "death threat", "someone died", "somebody died")   # the same words, where no program is meant
+GRAVE = ("kill myself", "kill me", "kill you", "kill your", "kill him", "kill her", "want to die", "end my life", "my child", "my kid", "death threat", "someone died", "somebody died",
+         "injur", "ambulance", "got hurt", "was hurt", "hurt myself", "concussion", "in hospital", "to hospital", "unconscious")   # the same words, where no program is meant
+BROKEN = re.compile(r" (?:broke|broken|breaking|sprained|dislocated) (?:(?:\w+ ){0,2}(?:wrist|arm|leg|ankle|elbow|shoulder|collarbone|rib|hip|jaw|tooth|bone|skull)|(?:my|his|her|their|our) (?:\w+ )?(?:back|neck|hand|finger|foot|toe|knee|nose|teeth))s? (?!button|link|menu)")   # somebody, and no program
 WRITER = re.compile(r"(?:status|post|comment) \S+(?: on post \S+)? by ([^,\n]+)")   # the line Nyx's own connector puts above what somebody wrote
+RECENT = 14 * 86400   # seconds: what was written longer ago and led to nothing is not shown any more
 TOLD = 20        # words drafted for one release, at most
 KNOWN = 60       # titles of reports a job is shown, the newest
 LOOKS = 400      # commits of the main branch that are looked at for the one that brought a change
@@ -36,7 +40,8 @@ def heavy(words):
     head, parted, rest = words.partition("\n\n")
     words = rest if parted and run.POSTED.match(head) else words
     spaced = " " + re.sub(r"[\W_]+", " ", guard.plain(words)) + " "
-    return next((one.strip() for one in (*GRAVE, *nyx.DELICATE) if one not in DAILY and " " + one in spaced), "")
+    hurt = BROKEN.search(spaced)
+    return hurt[0].strip() if hurt else next((one.strip() for one in (*GRAVE, *nyx.DELICATE) if one not in DAILY and " " + one in spaced), "")
 
 
 def kept(st, item):
@@ -90,6 +95,26 @@ def reports(st, config):
             if output and post:
                 found.append((item, output, post[1], shown[0], at))
     return found
+
+
+def unheard(st, config):
+    """What people wrote to its accounts that led to nothing: no answer, no report, and no word for the owner. [what a job was shown of it], the newest first, once every job that reads it has worked through it."""
+    app, found, led = config["name"], {}, set()
+    for run_, given, shown, at in st.given_since(app, time.time() - RECENT):
+        sources = [one.partition("/")[0] for one in given]
+        posts = [(source, match[1]) for source, text in zip(sources, shown) if account(config, source) and (match := run.POSTED.match(text))]
+        if len(given) != len(shown) or not posts:
+            continue
+        made = [item for item in map(st.item, st.made_by(run_)) if item]
+        if len(posts) == 1 and any(item["kind"] == "item" for item in made):   # of several it can't be told which one a report is of
+            led.add(posts[0])
+        led.update((source, item["content"].get("reply_to")) for item in made for source, _ in posts if item["kind"] == account(config, source))
+        for source, id, text in zip(sources, given, shown):
+            if account(config, source) and (match := run.POSTED.match(text)):
+                found[source, match[1]] = (max(at, found.get((source, match[1]), (0,))[0]), id, text)
+    readers = lambda source: [name for name, job in config["jobs"].items() if job["enabled"] and source in job["reads"]]
+    return [text for (source, post), (_, id, text) in sorted(found.items(), key=lambda one: one[1][0], reverse=True)
+            if (source, post) not in led and not any(st.unseen(app, job, [id]) for job in readers(source))]
 
 
 def brought(application, st, pull):

@@ -725,6 +725,24 @@ def letter(item, sent, told=False):
             + (f'<h3>Why</h3>{given}{fields(sent["rest"])}' if sent["rest"] else ""))
 
 
+def passed_over(home, config):
+    """What people wrote that led to nothing, folded: for its owner to see that nobody was missed."""
+    import hearing   # here, not at the top: it reads the modules this one does
+    st = home.state()
+    try:
+        left = hearing.unheard(st, config)
+    finally:
+        st.db.close()
+    if not left:
+        return ""
+    rows = ""
+    for text in left[:20]:
+        head, _, words = text.partition("\n\n")
+        who, at = hearing.WRITER.match(head), re.search(r"https://[^\s,]+", head)
+        rows += f'<h4>{e(who[1]) if who else "Somebody"}</h4><pre class="sent">{e(words)}</pre>' + (f'<p class="meta"><a href="{e(at[0])}"{OUT}>Open it</a></p>' if at else "")
+    return f'<details class="let"><summary>Led to nothing <small>{len(left)}</small></summary><p class="meta">Nyx made no answer and no report of these.</p>{rows}</details>'
+
+
 def theirs(home, item):
     """What somebody wrote that this is about or answers, in a box of its own; "" where there is none."""
     import hearing   # here, not at the top: it reads the modules this one does
@@ -1556,8 +1574,11 @@ def launch(home, token, app, said=""):
     else:
         choose = ('<label>Where they write <select name="where">' + "".join(f'<option value="{e(one)}">{e(config["sources"][one]["location"])}</option>' for one in where_) + "</select></label>") if where_ else \
             '<label>Where they write <small>the issues of a project at GitHub, or a feed</small><input type="text" name="where" maxlength="150" required spellcheck="false" autocapitalize="none" placeholder="https://github.com/you/shop/issues"></label>'
+        with_ = " and the figures of your accounts" if opening.counts(config) else ""
         users = part("off", "Your users", "off", f'<p class="meta">What users write is sorted into reports, and what they need is planned as work. Nothing of it is built or merged without your own yes.</p><form class="how" method="post" action="/listen"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">{choose}'
-                     + (f'<label class="tick"><input type="checkbox" name="leave" value="yes" required><span>{e(spoken_of(does["outside"]))} may read what they write <small>outside this computer, through your own sign-in</small></span></label>' if does["outside"] else "") + "<button>Turn it into work</button></form>")
+                     + (f'<label class="tick"><input type="checkbox" name="leave" value="yes" required><span>{e(spoken_of(does["outside"]))} may read what they write <small>It plans and builds what they need, so their words{with_} leave this computer, through your own sign-in.</small></span></label>' if does["outside"] else "") + "<button>Turn it into work</button></form>")
+    left = passed_over(home, config)
+    users = users.removesuffix("</section>") + left + "</section>" if users else part("skip", "Your users", "", left) if left else ""
     return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{occasion(home, token, app, config)}{ops_}{users}</div>'
 
 
@@ -1574,7 +1595,7 @@ def occasion(home, token, app, config):
         return ""
     st = home.state()
     try:
-        told = campaign.found(home, st, app)
+        told = [one for one in campaign.found(home, st, app) if not one["posts"] or any(item["status"] != run.REJECTED for item, _ in one["posts"])]   # one of which every post was turned down is none
         times = {item["id"]: st.not_before(item["id"], run.agreed(config, item)) for one in told for item, _ in one["posts"]}
     finally:
         st.db.close()
