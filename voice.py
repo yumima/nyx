@@ -127,7 +127,7 @@ def aloud(text):
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"https?://\S+", "a link", text)
     lines = [re.sub(r"^\s*(#+|[-*]|\d+[.)]|>)\s+", "", line).strip() for line in text.splitlines() if not line.lstrip().startswith("|")]
-    said = " ".join(line if line[-1:] in ".!?:;," else line + "." for line in (re.sub(r"[`*_]", "", one) for one in lines) if line)
+    said = " ".join(line if line[-1:] in ".!?:;," else line + "." for line in (re.sub(r"[`*_]", "", one) for one in lines) if any(sign.isalnum() for sign in line))
     if len(said) <= LONGEST_SAID:
         return said
     cut = said[:LONGEST_SAID]
