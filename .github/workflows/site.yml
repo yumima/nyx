@@ -5,15 +5,32 @@ on:
   push:
     branches: [main]
     paths: ["site/**", "docs/architecture.svg", ".github/workflows/site.yml"]
+  release:
+    types: [published]   # a pre-release too; only main may deploy, so this starts a run there
   workflow_dispatch:
   schedule:
-    - cron: "23 7 * * *"  # the counts and the version in the page; after a release: gh workflow run site.yml --ref main
+    - cron: "23 7 * * *"  # the counts in the page
 
 permissions:
   contents: read
 
 jobs:
+  again-on-main:
+    if: github.event_name == 'release'
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ github.event.release.body }}
+        run: |
+          gh workflow run site.yml --repo "${{ github.repository }}" --ref main
+          # The page shows the notes' first line under the version. Edit the release, then run this again.
+          case "${NOTES}" in "New: "*) ;; *) echo "::error::the release notes do not start with 'New: ' and what changed, in one line"; exit 1 ;; esac
+
   build:
+    if: github.event_name != 'release'
     permissions:
       contents: read
       pages: read
@@ -58,6 +75,16 @@ jobs:
             | max_by(.tag_name[1:] | split(".") | map(tonumber)) | "\(.tag_name) \(.published_at[0:10])"')
           version=${newest% *} released=${newest#* }
           grep -Eq '^v[0-9.]+ [0-9]{4}-[0-9]{2}-[0-9]{2}$' <<< "${newest}" || { echo "::error::no release with a version and a day"; exit 1; }
+          gh release view "${version}" --repo "${{ github.repository }}" --json body > release.json
+          # The line under the version: the first of the release notes, "New: ...". Without one, no line.
+          python3 - <<'PY'
+          import html, json, pathlib
+          first = (json.load(open("release.json"))["body"].strip().splitlines() or [""])[0].strip()
+          page = pathlib.Path("site/index.html")
+          text, line = page.read_text(encoding="utf-8"), '  <p class="dim">@NEWS@</p>\n'
+          assert line in text
+          page.write_text(text.replace(line, line.replace("@NEWS@", html.escape(first)) if first.startswith("New: ") else ""), encoding="utf-8")
+          PY
           css=$(sha256sum site/style.css | cut -c1-12)
           sed -i "s/@CSS@/$css/; s/@CLONES@/$clones/g; s/@UNIQUE@/$unique/g; s/@DOWNLOADS@/$n/g; s/@VERSION@/$version/g; s/@RELEASED@/$released/" site/index.html
           ! grep -n "@[A-Z]*@" site/index.html
