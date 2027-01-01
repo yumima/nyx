@@ -54,7 +54,7 @@ class Links(test_opening.Opening):
         (client, own, page, view), = seen; self.assertEqual((client, own, page), ("the-client", "the-own", "https://x.com/i/oauth2/authorize?a=1")); self.assertIn("Sign in at X", view); self.assertIn('class="dot busy"', view)
         self.assertNotIn("the-own", view); self.assertIn("it was not allowed", self.view()); self.assertEqual(self.kept, {})
     def test_the_owner_chooses_the_networks_and_an_account_stays_in_sight(self):
-        self.assertEqual([one["network"] for one in links.rows(self.home, "shop")], [name for name in connect.NETWORKS if name in nyx.NETWORKS_FIRST]); self.begin()
+        self.assertEqual([one["network"] for one in links.rows(self.home, "shop")], list(nyx.NETWORKS_FIRST)); self.assertIn(f"<code>{signin.redirect()}</code>", self.view()); self.begin()
         self.assertEqual(links.choose(self.home, "shop", ["bluesky", "x", "nothing"], self.owner)["result"], run.DONE); self.assertEqual({one["network"] for one in links.rows(self.home, "shop")}, {"bluesky", "x", "mastodon"})
         self.assertEqual(nyx.host_problems(tomllib.loads(self.host.read_text())), [])
     def test_the_pages_forms_need_its_token(self):

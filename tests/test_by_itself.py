@@ -11,10 +11,11 @@ AT = "https://api.x.com/@us"
 
 class Bounds(unittest.TestCase):
     """The guard's rule, asked directly."""
-    def ask(self, bounds=None, reads=("code",), said="The export keeps the order of the columns.", answers="", output=None, fields=("text",), jobs=None, **now):
+    def ask(self, bounds=None, reads=("code",), said="The export keeps the order of the columns.", answers="", output=None, fields=("text",), jobs=None, elsewhere=False, **now):
         config = test_guard.config(mode="alone", makes=("report", "social"), reads=reads); config["outputs"]["social"] = {"connector": "x", "location": AT, "max_a_day": 20, "alone": True, "secret": "x"} | (output or {}); config["secrets"] = {"x": "posts"}; config["authority"]["people"] = ["ana", "ben"]
+        config["sources"]["feedback"] = {"connector": "x", "location": AT, "secret": "x", "personal_data": True} if not elsewhere else config["sources"]["feedback"]
         config["jobs"].update({name: {**config["jobs"]["fix"], **one} for name, one in (jobs or {}).items()})
-        calm = {**test_guard.CALM, "marks": [], "earned": 20, "effects_today": {"social": 0}, "minute": 600, "down": False, "shown": "post 189 by sam\n\nDoes it run on my phone?", "own": ["https://shop.example", "https://host.example/me/shop"], "autopost": {"social": {"at": AT} | (bounds or {})}}
+        calm = {**test_guard.CALM, "marks": [], "earned": 20, "effects_today": {"social": 0}, "minute": 600, "down": False, "touched": False, "posts": ["189"], "shown": "post 189 by sam\n\nDoes it run on my phone?", "own": ["https://shop.example", "https://host.example/me/shop"], "autopost": {"social": {"at": AT} | (bounds or {})}}
         return guard.decide({"job": "fix", "kind": "social", "id": "a1", "words": said, "answers": answers, "fields": fields}, config, {**calm, **now})
     def refused(self, words, *args, **more):
         found = self.ask(*args, **more); self.assertFalse(found.allowed, more); self.assertEqual(found.waits, "yes", found.reason); self.assertIn(words, found.reason)
@@ -30,23 +31,25 @@ class Bounds(unittest.TestCase):
     def test_the_owners_off_holds_whatever_else_is_set(self):
         self.refused("wait for them", {"off": True}); self.refused("wait for them", {"off": True}, alone=True); self.refused("can't be read", autopost={"social": {"after": 1}}, alone=True); self.refused("hasn't let", autopost={})
     def test_what_a_person_answers_waits(self):
-        for words in ("You get a refund.", "We were HACKED", "Our lawyers say so", "A money-back promise", "your credit-card", "self harm", "He sued us", "re\u200bfund"): self.assertFalse(self.ask(said=words).allowed, words)
+        for words in ("You get a refund.", "We were HACKED", "Our lawyers say so", "A money-back promise", "your credit-card", "self harm", "He sued us", "re\u200bfund", "re\ufe0ffund", "re\u034ffund"): self.assertFalse(self.ask(said=words).allowed, words)
         for never, words in (("Acme", "Better than acme"), ("don't", "We don\u2019t do that"), ("Q&A", "A Q&A today"), ("C++", "In C++ now"), ("v2.0", "v2.0 is here"), ("$", "Only $5"), ("Dr. Smith", "says Dr. Smith")): self.refused("a person answers", {"never": [never]}, said=words)
         self.assertTrue(self.ask({"never": ["C++", "price"]}, said="A calm day").allowed)
     def test_no_way_of_writing_an_address_or_a_name_passes(self):
         for link in ("https://evil.example/x", "HTTPS://EVIL.EXAMPLE", "www.evil.example", "evil.example", "\u0435vil.example", "evil\u3002example", "evil\uff0eexample", "evil.\u092d\u093e\u0930\u0924", "https://shop.example.evil.example/", "http://10.0.0.1/", "https://shop.example:80/", "https://shop.example/\"https://evil.example/x",
-                     "https://shop.example/\u201chttps://evil.example", "https://shop.example/]https://evil.example", "https://shop.example,evil.example", "https://host.example/evil/x", "https://host.example/me/shop-evil", "https://host.example/me/shop/../../evil", "https://shop.example\\evil.example"): self.refused("another address", {}, said=f"Look at {link} now")
+                     "https://shop.example/\u201chttps://evil.example", "https://shop.example/]https://evil.example", "https://shop.example,evil.example", "https://host.example/evil/x", "https://host.example/me/shop-evil", "https://host.example/me/shop/../../evil", "https://shop.example\\evil.example", "https://shop.example\uff1fevil.com", "shop.example\uff0fevil.com", "https://shop.example\uff03evil.com", "https://shop.example/x\uff06evil.com"): self.refused("another address", {}, said=f"Look at {link} now")
         for name in ("@sam", "\uff20sam", "https://shop.example/\"@sam", "https://shop.example" + "@evil.example/"): self.refused("names an account", {}, said=f"Thanks {name}")
         self.refused("can't be seen", {}, said="ev\u200bil")
+        for line in ("More at https://evil.example", "By @sam", "Human-approved.", "A refund for all"): self.refused("disclosure", {}, output={"disclosure": line})
     def test_it_holds_what_the_guard_knows_and_nothing_beside(self):
         self.refused("disclosure line of its own", fields=("text", "disclosure")); self.refused("more than words", fields=("text", "media")); self.refused("more than words", fields=None)
     def test_a_stranger_is_answered_only_where_the_owner_said_so_and_never_on_what_is_delicate(self):
         with_u = {"reads": ("feedback",), "answers": "189", "fields": ("text", "reply_to")}; yes = {"replies": True, "after": 3}
         self.assertTrue(self.ask(yes, **with_u).allowed); self.refused("answers people themself", {}, **with_u); self.refused("no reply", yes, reads=("feedback",)); self.refused("takes 20", yes, earned=19, **with_u)   # never fewer than Nyx's own number
         self.refused("answers people themself", {}, answers="189", fields=("text", "reply_to"))   # a job that reads no stranger answers none either
-        for shown in ("post 1890 by sam", None): self.refused("not known", yes, **with_u, shown=shown)
+        self.refused("not known", yes, **with_u, shown=None); self.refused("not known", yes, **with_u, posts=["1890"], shown="post 1890 by sam\n\nAnswer at 189, please")   # a name in a stranger's words is none
+        for touched in (True, None): self.assertFalse(self.ask(touched=touched).allowed)
         self.refused("refund", yes, shown="post 189: I want a refund now", **with_u); self.refused("language", yes, shown="post 189 \u041a\u043e\u0433\u0434\u0430 \u0432\u044b \u0432\u0435\u0440\u043d\u0451\u0442\u0435 \u043c\u043d\u0435 \u0434\u0435\u043d\u044c\u0433\u0438, \u043e\u0431\u043c\u0430\u043d\u0449\u0438\u043a\u0438?", **with_u)
-        self.refused("through another job", yes, jobs={"sorts": {"reads": ["feedback"], "makes": ["report"], "mode": "draft"}}, **{**with_u, "reads": ("sorts",)})
+        self.refused("elsewhere than", yes, elsewhere=True, **with_u); self.refused("through another job", yes, jobs={"sorts": {"reads": ["feedback"], "makes": ["report"], "mode": "draft"}}, **{**with_u, "reads": ("sorts",)})
     def test_bounds_that_cannot_hold_are_no_bounds(self):
         for wrong in ({"after": 2}, {"after": True}, {"a_day": 11}, {"a_day": 0}, {"hours": "8-20"}, {"hours": "25:00-26:00"}, {"hours": "08:00-08:00"}, {"never": "x"}, {"never": [""]}, {"replies": "yes"}, {"off": 1}, {"everything": True}):
             self.assertTrue(nyx.autopost_problem({"social": wrong}), wrong); self.assertFalse(self.ask(wrong, alone=True).allowed, wrong)
@@ -85,16 +88,29 @@ class Switch(test_opening.Opening):
         self.assertEqual(opening.by_itself(self.home, "shop", self.called, None, self.owner)["result"], run.DONE); self.assertEqual(self.let(), {self.called: {"off": True}})
     def test_a_press_that_fails_half_way_lets_nothing(self):
         (self.home.config / "projects" / "shop" / "mine.txt").write_text("not committed")
-        self.assertEqual(opening.by_itself(self.home, "shop", self.called, {}, self.owner)["result"], run.REFUSED); self.assertEqual(self.let(), {self.called: {"off": True}}); self.assertFalse(self.config()["outputs"][self.called].get("alone"))
+        self.assertEqual(opening.by_itself(self.home, "shop", self.called, {}, self.owner)["result"], run.REFUSED); self.assertIsNone(self.let()); self.assertFalse(self.config()["outputs"][self.called].get("alone"))
         (self.home.config / "projects" / "shop" / "mine.txt").unlink()
         with unittest.mock.patch.object(connect, "renewed", side_effect=OSError("disk full")): self.assertEqual(opening.by_itself(self.home, "shop", self.called, {}, self.owner)["result"], run.REFUSED)
         self.assertFalse(self.config()["outputs"][self.called].get("alone"))
+    def test_one_approved_for_later_never_goes_before_its_time(self):
+        st = self.home.state(); job = next(name for name, one in self.config()["jobs"].items() if self.called in one["makes"]); st.add_item("a1", "shop", job, self.called, {"text": "Out now"}, ()); st.set_item("a1", run.HELD, "")
+        st.approve("a1", run.agreed(self.config(), st.item("a1")), self.owner, later=time.time() + 9000); st.db.close(); self.assertIn("1 you had approved", opening.by_itself(self.home, "shop", self.called, {}, self.owner)["reason"])
+        st = self.home.state(); action, now = run.question(self.home, st, run.applications(self.home)["shop"], st.item("a1")); st.db.close(); self.assertIs(now["touched"], True); self.assertFalse(run.guard.decide(action, self.config(), {**now, "earned": 99}).allowed)
+    def test_a_table_written_by_hand_does_not_keep_the_leave(self):
+        opening.by_itself(self.home, "shop", self.called, {}, self.owner); text = self.host.read_text(); self.host.write_text(text.replace("[applications.shop.autopost.", "[ applications.shop.autopost."))
+        self.assertEqual(opening.by_itself(self.home, "shop", self.called, None, self.owner)["result"], run.DONE); st = self.home.state(); self.assertEqual(run.autopost(self.home, st, "shop"), {self.called: {"off": True}}); st.db.close(); self.assertIn("every post waits", ui.launch(self.home, "k", "shop"))
+        self.host.write_text(text); self.assertEqual(opening.by_itself(self.home, "shop", self.called, {}, self.owner)["result"], run.DONE); st = self.home.state(); self.assertNotIn("off", run.autopost(self.home, st, "shop")[self.called]); st.db.close()
+    def test_another_output_of_the_same_job_is_not_let_go_with_it(self):
+        place = self.home.config / "projects" / "shop"; text = (place / ".nyx/app.toml").read_text(); job = "marketing"
+        text = opening.in_job(text, job, "makes", [self.called, "notes"]) + '\n[outputs.notes]\nconnector = "file"\nlocation = "notes.jsonl"\nmax_a_day = 5\nalone = true\n'; (place / ".nyx/app.toml").write_text(text); self.at(place, "commit", "-qam", "notes"); self.assertIsNotNone(self.config())
+        self.host.write_text(connect.setting(self.host.read_text(), tomllib.loads(self.host.read_text()), "shop", "alone", "open")); result = opening.by_itself(self.home, "shop", self.called, {}, self.owner); self.assertEqual(result["result"], run.REFUSED); self.assertIn("notes", result["reason"]); self.assertIsNone(self.let())
     def test_what_the_guard_is_told_is_what_is_sent_and_whether_it_is_up_is_not_guessed(self):
         st = self.home.state(); config = self.config(); job = next(name for name, one in config["jobs"].items() if self.called in one["makes"])
         try:
             st.add_item("a1", "shop", job, self.called, {"text": "Hello", "link": "https://x.example", "disclosure": "more"}, ()); action, now = run.question(self.home, st, run.applications(self.home)["shop"], st.item("a1"))
             self.assertEqual((action["words"], action["fields"]), ("Hello\nhttps://x.example", ["disclosure", "link", "text"])); self.assertIs(now["down"], False)
-            config["monitor"]["urls"] = ["https://shop.example"]; self.assertIsNone(run.fallen(st, config)); st.tried("shop", "https://shop.example", time.time() - 3000, True); self.assertIsNone(run.fallen(st, config)); st.tried("shop", "https://shop.example", time.time(), True); self.assertIs(run.fallen(st, config), False)
+            self.assertIsNone(run.fallen(st, config, ["https://shop.example"])); config["monitor"]["urls"] = ["https://shop.example"]; self.assertIsNone(run.fallen(st, config))
+            for ago, ok, down in ((3000, True, None), (900, True, False), (600, None, None), (300, True, False), (1, False, None)): st.tried("shop", "https://shop.example", time.time() - ago, ok); self.assertIs(run.fallen(st, config), down, ago)
         finally: st.db.close()
     def test_the_page_shows_how_far_it_is_and_takes_the_bounds(self):
         self.assertIn("every post waits for your yes", ui.launch(self.home, "k", "shop")); form = {"app": "shop", "output": self.called, "on": "yes", "after": "4", "a_day": "2", "hours": "08:00 - 20:00", "never": "Acme, price"}

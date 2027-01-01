@@ -12,6 +12,7 @@ import json
 import pathlib
 import re
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import tomllib
@@ -603,7 +604,7 @@ def may_post(application):
 
 def by_itself(home, name, output, bounds, who):
     """The owner's word on what one account posts without their yes: `bounds` as host.toml holds them, or None for nothing. Their word on this computer comes first and
-    decides: None is kept there as off = true, which the guard holds to whatever the application's settings say. Where Nyx keeps those, they are brought in line: the
+    decides. None is kept in Nyx's record before anything else, where no setting written by hand stands in its way, and then in host.toml as off = true; the guard holds to either, whatever the application's settings say. Where Nyx keeps those, they are brought in line: the
     output may be used so, and its jobs work in the mode that earns it. Returns service.answer's."""
     application, host = run.applications(home).get(name), home.host() or {}
     before = host.get("applications", {}).get(name, {}).get("autopost", {}).get(output)
@@ -625,6 +626,9 @@ def by_itself(home, name, output, bounds, who):
     jobs = [job for job in could or () if config["jobs"][job]["mode"] in ("approve", "alone")]   # one in shadow was let post nothing yet, and stays there
     if bounds is not None and not jobs:
         return service.answer(run.REFUSED, f"no job posts through {output} yet")
+    beside = {one for job in jobs for one in config["jobs"][job]["makes"] if one != output and config.get("outputs", {}).get(one, {}).get("alone") is True and one not in host["applications"].get(name, {}).get("autopost", {})}
+    if bounds is not None and beside and host["applications"].get(name, {}).get("alone") == "open":   # the mode is the job's, and would let those go too
+        return service.answer(run.REFUSED, f"its job also makes {', '.join(sorted(beside))}, which would then act without your yes too, and without bounds: set bounds there first, or give it a job of its own")
     mode, lines = ("alone", LINES) if bounds is not None else ("approve", LINES[::-1])
     jobs = [job for job in jobs if bounds is not None or not others & set(config["jobs"][job]["makes"])]   # a job that still posts by itself elsewhere keeps the mode for it
     def change(files, config):
@@ -642,15 +646,38 @@ def by_itself(home, name, output, bounds, who):
         return {"app.toml": text.encode("utf-8")}
     table = config.get("outputs", {}).get(output, {})
     said = (table.get("alone") is True) == (bounds is not None) and table.get("disclosure") != lines[0] and all(config["jobs"][job]["mode"] == mode for job in jobs)
-    if why := write({"off": True} if bounds is None else {"at": table["location"], **bounds}):
+    def said_so(waits):
+        try:
+            with service.state.lock(home.data, patient=True):
+                st = home.state()
+                try:
+                    (st.say if waits else st.unsay)(*((f"waits/{name}/{output}", "1") if waits else (f"waits/{name}/{output}",)))
+                finally:
+                    st.db.close()
+        except (service.state.Busy, OSError, sqlite3.Error) as error:
+            return type(error).__name__
+        return ""
+    if bounds is None:
+        kept, left = said_so(True), write({"off": True})
+        if kept and left:
+            return service.answer(run.REFUSED, f"it still posts by itself: {left}; to stop it at once: nyx stop {name}")
+    elif why := write({"at": table["location"], **bounds}):
         return service.answer(run.REFUSED, why)
     why = "" if said or could is None else resettled(home, name, who, "posting by itself" if bounds is not None else "posting after a yes", change)
     if why and bounds is not None:   # the word is taken back: nothing stays let that the owner was told is not
-        if undone := write(before if before is not None else {"off": True}):
+        if undone := write(before):
             why += f"; and host.toml could not be set back: {undone}"
         return service.answer(run.REFUSED, why)
+    if bounds is not None and (why := said_so(False)):   # the last step: until it is done every post waits
+        return service.answer(run.REFUSED, f"every post still waits: {why}")
     run.record(home, app=name, stage="by itself", result="on" if bounds is not None else "off", reason=f"{output}: {json.dumps(bounds, ensure_ascii=False)}" if bounds is not None else output, by=who)
-    return service.answer(run.DONE, "within your bounds, once it has earned it" if bounds is not None else "every post waits for your yes")
+    st = home.state()
+    try:
+        again = 0 if said else sum(item["kind"] == output and item["id"] in st.approved() for item in st.items(run.HELD, app=name))
+    finally:
+        st.db.close()
+    more = f". {again} you had approved and {'is' if again == 1 else 'are'} not out yet {'waits' if again == 1 else 'wait'} for a new yes, since the line under {'it' if again == 1 else 'them'} changed" if again else ""
+    return service.answer(run.DONE, ("within your bounds, once it has earned it" if bounds is not None else "every post waits for your yes") + more)
 
 
 FIRST_POST = "Write a first post about this application, from what its main branch can do now."

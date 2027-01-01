@@ -125,6 +125,8 @@ class Situation:
     minute: int | None = None     # the minute of the day by this computer's clock
     down: bool | None = None      # whether an address of the application is down now; None is unknown
     shown: str | None = None      # what the job was shown when it made this, strangers' words among it; None is unknown
+    posts: tuple = ()             # the names of the posts it was shown, as their connector wrote them
+    touched: bool | None = None   # whether a person said yes to this one or changed it before; None is unknown
     own: tuple = ()               # the application's own addresses, by the word of the owner of this computer
 
     @classmethod
@@ -151,6 +153,8 @@ class Situation:
             whole(raw.get("minute")),
             raw.get("down") if isinstance(raw.get("down"), bool) else None,
             raw.get("shown") if isinstance(raw.get("shown"), str) else None,
+            tuple(one for one in raw.get("posts") or () if isinstance(one, str) and one) if isinstance(raw.get("posts"), (list, tuple)) else (),
+            raw.get("touched") if isinstance(raw.get("touched"), bool) else None,
             tuple(one for one in raw.get("own") or () if isinstance(one, str) and one) if isinstance(raw.get("own"), (list, tuple)) else (),
         )
 
@@ -274,9 +278,12 @@ def decide(action, config, situation):
     return Decision(True, "allowed")
 
 
+UNSEEN = "\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0" + "".join(map(chr, range(0xfe00, 0xfe10)))   # signs that show nothing, though their kind does not say so
+
+
 def plain(words):
     """Words as they are compared: signs that look alike made one, what can't be seen left out."""
-    return "".join(one for one in unicodedata.normalize("NFKC", words) if unicodedata.category(one) != "Cf").casefold().replace("\u2019", "'").replace("\u2018", "'")
+    return "".join(one for one in unicodedata.normalize("NFKC", words) if unicodedata.category(one) != "Cf" and one not in UNSEEN).casefold().replace("\u2019", "'").replace("\u2018", "'")
 
 
 def delicate(words, more=()):
@@ -290,15 +297,16 @@ def delicate(words, more=()):
 
 def leads(words, own):
     """Why these words lead somewhere they may not, or ""; only a whole address under one of the application's own passes, written by itself and plainly. What is no plain word is taken for an address."""
-    if any(unicodedata.category(one) in ("Cf", "Cc", "Co", "Cn") and one not in "\n\r\t" for one in words):
+    if any(unicodedata.category(one) in ("Cf", "Cc", "Co", "Cn") and one not in "\n\r\t" or one in UNSEEN and (one != "\ufe0f" or before.isalnum()) for before, one in zip(" " + words, words)):   # the one exception draws the sign before it in colour
         return "it holds signs that can't be seen"
-    words = unicodedata.normalize("NFKC", words)
-    if "@" in words:
+    if "@" in unicodedata.normalize("NFKC", words):
         return "it names an account"
-    for one in words.split():
-        one = one.strip("()[]{}<>\"'\u201c\u201d\u2018\u2019\u00ab\u00bb.,;:!?\u2026*_")
+    for written in words.split():
+        one = unicodedata.normalize("NFKC", written).strip("()[]{}<>\"'\u201c\u201d\u2018\u2019\u00ab\u00bb.,;:!?\u2026*_")
         if not re.search(r"://|www\.|\S\.[^\W\d_][^\s\x00-\x40\x5b-\x60\x7b-\x7f]|[A-Za-z0-9]\u3002[^\W_]|\S\u3002[A-Za-z]{2}", one, re.I):
             continue
+        if not written.isascii() and one not in written:   # what is sent is as it was written, and a network may end an address at a sign that only looks like one of its own
+            return "it holds a link to another address than the application's own"
         found = re.fullmatch(r"(?:https?://)?([a-z0-9.-]+(?::\d+)?)((?:[/?#][\w\-./~%?=&#+]*)?)", one, re.I | re.A)
         host, rest = (found[1].lower(), found[2]) if found else ("", "")
         home = [address for address in map(urllib.parse.urlsplit, own) if address.netloc.lower() == host
@@ -321,10 +329,15 @@ def unbounded(job, output, config, now, done, action, bounds):
         return "it holds more than words, a link and what it answers"
     if answers and not (bounds.get("replies") is True and action.answers):
         return "it answers somebody, and the owner answers people themself" if action.answers else "it began as a stranger's text, and it is no reply"
+    if now.touched is not False:
+        return "a person said yes to it or changed it before, and what it was given to is another now" if now.touched else "whether a person answered it before is unknown"
     if answers:
+        sources = [config.get("sources", {})[name] for name in job["reads"] if name in config.get("sources", {})]
+        if any(one["connector"] != output["connector"] for one in sources if "U" in nyx.SOURCE_CONNECTORS.get(one["connector"], "U")):
+            return "the job reads strangers elsewhere than at this account's network"
         if any(name in config["jobs"] and name not in config.get("sources", {}) and "U" in nyx.risks(config["jobs"][name], config) for name in job["reads"]):
             return "what it answers came through another job, and its words are not known here"
-        if now.shown is None or not re.search(rf"(?<![\w-]){re.escape(action.answers)}(?![\w-])", now.shown):
+        if now.shown is None or action.answers not in now.posts:   # a name in a stranger's own words is not one
             return "what it answers is not known"
     if now.earned is None:
         return "the job's record is unknown"
@@ -346,7 +359,10 @@ def unbounded(job, output, config, now, done, action, bounds):
         return f"it is about something a person answers: {word}"
     if answers and sum(mark.isalpha() and not mark.isascii() for mark in said) * 5 > sum(mark.isalpha() for mark in said):
         return "it is in a language whose delicate words Nyx does not know"
-    return leads(action.words, now.own)
+    line = output.get("disclosure", "")
+    if word := delicate(line):
+        return f"its disclosure line is about something a person answers: {word}"
+    return leads(action.words, now.own) or (leads(line, now.own) and "its disclosure line holds a link or a name")
 
 
 def not_alone(job, output, config, now, done, action):
@@ -366,8 +382,8 @@ def not_alone(job, output, config, now, done, action):
         return "the owner of this computer hasn't let this application's jobs act alone"
     if output.get("approvals", 1) != 1:
         return "this output needs two people"
-    if re.search(r"\b(approved|reviewed|checked|confirmed) by\b", output.get("disclosure", ""), re.I):
-        return "its disclosure line says that a person approved it"
+    if re.search(r"approved|reviewed|checked|confirmed|verified|human|person", output.get("disclosure", ""), re.I):
+        return "its disclosure line says that a person had a part in it"
     if action.kind in now.autopost:   # the owner set bounds of their own for this account
         return unbounded(job, output, config, now, done, action, now.autopost[action.kind])
     if output["connector"] not in nyx.ALONE_CONNECTORS:

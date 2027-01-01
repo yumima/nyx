@@ -23,6 +23,7 @@ import opening
 import renewal
 import run
 import service
+import signin
 
 FIELDS = {   # what is asked for on the page, each: its name, its words, whether it is a secret
     "x": (("address", "The account, such as https://x.com/name", False), ("client", "Client ID of your app", True), ("own", "Client secret; may stay empty where the app has none", True)),
@@ -31,7 +32,17 @@ FIELDS = {   # what is asked for on the page, each: its name, its words, whether
     "mastodon": (("address", "The account, such as https://mastodon.social/@name", False), ("key", "Access token", True)),
     "bluesky": (("address", "The account, such as @name.bsky.social", False), ("key", "App password", True)),
 }
+TITLES = {"facebook": "Facebook"}
+NEEDS = {   # what is said on the page where a terminal's words do not fit
+    "facebook": "You need a Page access token of your own app at https://developers.facebook.com/apps, for this Page, with pages_read_engagement, pages_read_user_content, pages_manage_posts and pages_manage_engagement. One made from a long-lived user token does not run out within hours",
+    "mastodon": "You need an access token: on your server, under Preferences, Development, New application, with read:accounts, read:statuses, read:notifications and write:statuses",
+    "bluesky": "You need an app password, from https://bsky.app/settings/app-passwords. Never type the account's own password here",
+    "x": "You need an app of your own at https://console.x.com, with OAuth 2.0 set up for reading and writing, and with this callback address, exactly: {redirect}",
+    "tiktok": "You need an app of your own at https://developers.tiktok.com, with Login Kit for desktop, the rights user.info.basic, user.info.profile, user.info.stats and video.list, and with this redirect address, exactly: {redirect}",
+}
+TERMS = {"tiktok": "Nyx reads the account's figures here and posts nothing. TikTok must approve your app and these rights first"}
 LONGEST = 4000      # characters of one thing typed
+ORDER = (*nyx.NETWORKS_FIRST, "mastodon", "bluesky")
 UNDER_WAY = {}      # (application, network) -> {"state": "busy" | "failed" | "left", "said", "page"}: of this start of Nyx alone
 GUARD = threading.Lock()
 
@@ -61,9 +72,9 @@ def rows(home, app):
                 secret = table.get("secret", "")
                 lacks = "" if not secret else (renewal.lacks(home, app, table) if table["connector"] in renewal.SERVICES else "" if secret in held else "its key is not on this computer")
                 at.setdefault(network, []).append({"output": name, "kind": kind, "place": place, "key": secret, "ok": not lacks, "said": lacks or ("connected" if secret else "you post there yourself")})
-    return [{"network": name, "title": row["title"].removesuffix(", by hand"), "needs": row["needs"], "terms": row["terms"], "by_hand": row["connector"] == nyx.BY_HAND, "fields": FIELDS.get(name, ()),
+    return [{"network": name, "title": TITLES.get(name, row["title"].removesuffix(", by hand")), "needs": NEEDS.get(name, row["needs"][:1].upper() + row["needs"][1:]).replace("{redirect}", signin.redirect()), "terms": TERMS.get(name, row["terms"]), "by_hand": row["connector"] == nyx.BY_HAND, "fields": FIELDS.get(name, ()),
              "offered": name in chosen, "accounts": at.get(name, []), "going": dict(UNDER_WAY.get((app, name), {}))}
-            for name, row in connect.NETWORKS.items() if name != "mail" and (name in chosen or name in at)]
+            for name, row in sorted(connect.NETWORKS.items(), key=lambda one: ORDER.index(one[0]) if one[0] in ORDER else len(ORDER)) if name != "mail" and (name in chosen or name in at or (app, name) in UNDER_WAY)]
 
 
 def owned(home, who):
@@ -116,7 +127,7 @@ def begin(home, app, network, given, who, go=lambda work: threading.Thread(targe
     with GUARD:
         if UNDER_WAY.get((app, network), {}).get("state") == "busy":
             return service.answer(run.REFUSED, "it is being connected already")
-        mine = UNDER_WAY[(app, network)] = {"state": "busy", "said": "Trying it", "page": ""}
+        mine = UNDER_WAY[(app, network)] = {"state": "busy", "said": "Trying it", "page": "", "address": given["address"]}
     def work():
         try:
             left = connected(home, app, network, address, given, who, mine)
@@ -216,7 +227,11 @@ def off(home, app, output, who):
     if table["connector"] == nyx.BY_HAND:
         why = opening.unhanded(home, app, output, who)
         return service.answer(run.REFUSED, why) if why else service.answer(run.DONE, "nothing is written for it any more")
-    bounds = (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {})
+    st = home.state()
+    try:
+        bounds = run.autopost(home, st, app)
+    finally:
+        st.db.close()
     for name, other in application.config.get("outputs", {}).items():
         if other.get("secret") == table.get("secret") and name in bounds and not bounds[name].get("off"):
             result = opening.by_itself(home, app, name, None, who)

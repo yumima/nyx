@@ -864,6 +864,15 @@ class State:
         return tuple(self.db.execute("select coalesce(sum(ok = 1), 0), coalesce(sum(ok = 0), 0), coalesce(sum(ok is null), 0) from tries where app = ? and address = ? and at >= ?",
                                      (app, address, since)).fetchone())
 
+    def last_try(self, app, address, since):
+        """Whether the newest asking of an address was answered: None where there is none since then, or where it can't be told."""
+        row = self.db.execute("select ok from tries where app = ? and address = ? and at >= ? order by at desc, rowid desc limit 1", (app, address, since)).fetchone()
+        return None if row is None or row[0] is None else bool(row[0])
+
+    def waits_for_all(self, app):
+        """The outputs of an application of which its owner said that every post waits for them."""
+        return [row[0].removeprefix(f"waits/{app}/") for row in self.db.execute("select about from said where substr(about, 1, ?) = ?", (len(f"waits/{app}/"), f"waits/{app}/"))]
+
     def forget_tries(self, before):
         """Delete the askings of monitored addresses older than a time."""
         self.db.execute("delete from tries where at < ?", (before,))

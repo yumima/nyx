@@ -136,7 +136,8 @@ class Connections(Fixture):
         body = self.page()
         for text in ("<h3>Engines</h3>", "<h3>Accounts</h3>", "<h3>What each application reads</h3>", "pages.example", "social.example/@me", "as Nyx last recorded it", "&lt;b&gt;x&lt;/b&gt;",
                      "<code>nyx connect app example</code>", "<code>nyx connect engine grok</code>", "<code>nyx connect account</code>", "https://&lt;server&gt;/settings/applications"): self.assertIn(text, body)
-        for text in ("hidden-word", "pages.example/", "feeds.example/", "the-value", "<b>x</b>", "<form", "<button", "<input", "<script"): self.assertNotIn(text, body)
+        for text in ("hidden-word", "pages.example/", "feeds.example/", "the-value", "<b>x</b>", "<script"): self.assertNotIn(text, body)
+        for text in ("<form", "<button", "<input"): self.assertNotIn(text, ui.connections(connect.connections(self.home)))   # the voice's switch stands above them, and no connection is made here
         self.assertIn('<a class="tab on" href="/?view=connections">Setup</a>', ui.page(self.home, "token", view="connections")); self.assertIn("code { user-select: all; }", ui.STYLE)
     def test_what_is_there_comes_first_and_what_else_could_be_is_folded(self):
         body = self.page(); engines_, accounts = body.split("<h3>Accounts</h3>")[0], body.split("<h3>Accounts</h3>")[1].split("<h3>")[0]
