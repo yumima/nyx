@@ -40,6 +40,9 @@ class Outage(test_deploy.Deploy):
         self.assertNotIn("shop.example.com answers.", drawn)   # that was so when it went live
         self.rises(); self.assertNotIn('role="alert"', ui.launch(self.home, "k", "example"))
 
+    def test_what_the_project_does_not_explain_is_the_owners_to_look_at(self):
+        self.falls(); self.look_(); (one,) = self.asked(); self.record(lambda st: st.saw("example", one["job"], [f"owner/{one['id']}"])); drawn = ui.launch(self.home, "k", "example")
+        self.assertIn("Look at its host", drawn); self.assertNotIn("is being looked for", drawn)
     def test_an_applications_home_begins_with_what_is_down(self):
         self.assertEqual(ui.alarm(self.home, "k", "example"), ""); self.falls(); drawn = ui.page(self.home, "k", only="example", view="done")
         self.assertLess(drawn.index("shop.example.com is down"), drawn.index("<h2>Done</h2>")); self.assertIn('<span class="dot working wrong">', drawn); self.rises(); self.assertEqual(ui.alarm(self.home, "k", "example"), "")

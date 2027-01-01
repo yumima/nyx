@@ -1473,7 +1473,7 @@ def result_of(home, token, one):
 def went_down(token, app, out, can):
     """What is live does not answer: since when, what is being done about it, and the way back to the version before."""
     host = e(urllib.parse.urlsplit(out["address"]).hostname or out["address"])
-    looks = f'<a href="/?ask={e(out["ask"])}">The cause is being looked for</a>, and what mends it is built like any change.' if out["ask"] else "If it stays down, its chief has the cause looked for."
+    looks = f'<a href="/?ask={e(out["ask"])}">The cause is being looked for</a>, and what mends it is built like any change.' if out["ask"] and not out["outside"] else f'<a href="/?ask={e(out["ask"])}">Nothing in the project explains it.</a> Look at its host and its address: the cause is most likely there.' if out["outside"] else "If it stays down, its chief has the cause looked for."
     old = out["before"]
     return (f'<div class="warns" role="alert"><p><b>{host} is down</b> since {e(moment(out["since"], short=True))}: {e(out["cause"])}</p><p class="meta">{looks}</p>'
             + (button("deploy", token, f"Go back to {old['commit'][:7]}", "go", f"Put commit {old['commit'][:7]} of {app} live again", app=app, commit=old["commit"]) if old and can else "") + "</div>")
@@ -2762,7 +2762,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         middle, named, on = team_view(home, token, app, said), ("Team", app), "team"
     elif view == "done":
         done = [one for one in work if one.group == "done"]
-        middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120, coded)}</a><br><small>{e(one.who)} · {e(one.how)}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
+        middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120, coded)}</a><br><small>{e(brief(one))}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
     else:
         fresh = view == "new" or view in ("", "work") and to and not said   # with nothing under way, a new task
         middle, named, on = "", ("New task" if fresh else "Chat", app), "new" if fresh else "chief"
