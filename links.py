@@ -8,7 +8,7 @@
     links.choose(home, app, networks, who)         # which networks the page offers
 
 What connects is connect.py, as in a terminal: a key is kept only once it signed in as the account that was named. What is typed here
-goes to the key store and nowhere else: it is in no record, in no address and on no page.
+as a key goes to the key store and nowhere else: it is in no record, in no address and on no page, but for an app's client ID, which is part of the address of a sign-in.
 """
 import contextlib
 import json
@@ -64,17 +64,23 @@ def rows(home, app):
     application = run.applications(home).get(app)
     config, chosen = application.config if application is not None and application.config is not None else {}, offered(home, app)
     held, at = keys.held(home, app), {}
+    signs = home.state()
     for kind in ("outputs", "sources"):   # one that is only read has no output
         for name, table in config.get(kind, {}).items():
             network = network_of(table)
             place = connect.place_of(service.state.account_of(table)) if "secret" in table else table["location"]
-            if network in connect.NETWORKS and network != "mail" and not any(one["place"] == place for one in at.get(network, [])):
+            if network in connect.NETWORKS and network != "mail" and not any((one["place"], one["key"]) == (place, table.get("secret", "")) for one in at.get(network, [])):
                 secret = table.get("secret", "")
                 lacks = "" if not secret else (renewal.lacks(home, app, table) if table["connector"] in renewal.SERVICES else "" if secret in held else "its key is not on this computer")
-                at.setdefault(network, []).append({"output": name, "kind": kind, "place": place, "key": secret, "ok": not lacks, "said": lacks or ("connected" if secret else "you post there yourself")})
+                if not lacks and secret and (last := signs.sign_in(app, {**table, "location": service.state.account_of(table)})) and not last[0]:   # the last time it was asked, the network did not take it
+                    lacks = last[1]
+                at.setdefault(network, []).append({"output": name, "kind": kind, "place": place, "key": secret, "held": secret in held, "ok": not lacks,
+                                                   "said": lacks or ("connected" if secret else "you post there yourself" if kind == "outputs" else "read without a key")})
+    signs.db.close()
+    going = {name: dict(one) for (at_, name), one in list(UNDER_WAY.items()) if at_ == app and not (one["state"] == "failed" and at.get(name) and all(each["ok"] for each in at[name]))}   # one that was connected since, as in a terminal, did not fail
     return [{"network": name, "title": TITLES.get(name, row["title"].removesuffix(", by hand")), "needs": NEEDS.get(name, row["needs"][:1].upper() + row["needs"][1:]).replace("{redirect}", signin.redirect()), "terms": TERMS.get(name, row["terms"]), "by_hand": row["connector"] == nyx.BY_HAND, "fields": FIELDS.get(name, ()),
-             "offered": name in chosen, "accounts": at.get(name, []), "going": dict(UNDER_WAY.get((app, name), {}))}
-            for name, row in sorted(connect.NETWORKS.items(), key=lambda one: ORDER.index(one[0]) if one[0] in ORDER else len(ORDER)) if name != "mail" and (name in chosen or name in at or (app, name) in UNDER_WAY)]
+             "offered": name in chosen, "accounts": at.get(name, []), "going": going.get(name, {})}
+            for name, row in sorted(connect.NETWORKS.items(), key=lambda one: ORDER.index(one[0]) if one[0] in ORDER else len(ORDER)) if name != "mail" and (name in chosen or name in at or name in going)]
 
 
 def owned(home, who):
@@ -110,9 +116,12 @@ def begin(home, app, network, given, who, go=lambda work: threading.Thread(targe
         return service.answer(run.REFUSED, "there is no such network, or the project's settings can't be used now")
     if stop := run.stopped(home, app):
         return service.answer(run.REFUSED, f"paused: {stop}")
+    busy = "another account is being connected now: finish that one first"   # each changes the same settings, and a sign-in comes back to one port
+    if any(one["state"] == "busy" for one in list(UNDER_WAY.values())):
+        return service.answer(run.REFUSED, busy)
     if row["connector"] == nyx.BY_HAND:
         why = opening.handed(home, app, network, who)
-        return service.answer(run.REFUSED, why) if why else service.answer(run.DONE, "posts are written for it, and you post them yourself")
+        return service.answer(run.REFUSED, why) if why else service.answer(run.DONE, practises(home, app) or "posts are written for it, and you post them yourself")
     given = clean(given)
     wanted = [name for name, _, _ in FIELDS[network] if name != "own"]
     if given is None or not all(given.get(name) for name in wanted):
@@ -120,13 +129,13 @@ def begin(home, app, network, given, who, go=lambda work: threading.Thread(targe
     address = f"https://graph.facebook.com/{given['address']}" if network == "facebook" and re.fullmatch("[0-9]+", given["address"]) else given["address"]
     try:
         at = connect.account_at(address)
-    except connect.Refused as error:
-        return service.answer(run.REFUSED, str(error))
+    except connect.Refused:   # its words repeat what was typed, which may be a key in the wrong field
+        return service.answer(run.REFUSED, "the first field is no account's address")
     if at[0] not in (None, network):
         return service.answer(run.REFUSED, f"that is an account at another network than {row['title']}")
     with GUARD:
-        if UNDER_WAY.get((app, network), {}).get("state") == "busy":
-            return service.answer(run.REFUSED, "it is being connected already")
+        if any(one["state"] == "busy" for one in UNDER_WAY.values()):
+            return service.answer(run.REFUSED, busy)
         mine = UNDER_WAY[(app, network)] = {"state": "busy", "said": "Trying it", "page": "", "address": given["address"]}
     def work():
         try:
@@ -155,15 +164,29 @@ def connected(home, app, network, address, given, who, mine):
             mine.update(page=line, said="Allow it at the service. Nyx waits five minutes")
     def secret(question):
         return given.get("key", "") if network not in renewal.SERVICES else given.get("own", "") if question.startswith("client secret") else given.get("client", "")
+    for left in [one for one in keys.held(home, app) if re.fullmatch(r".+-new-[0-9a-f]{16}", one)]:   # one that was being tried when Nyx ended: nobody uses it, and nothing else is under way
+        keys.drop(home, app, left)
+    asked = connect.account_at(address)
+    if asked[0] is None and (really := connect.network_of(asked[1])) != network:
+        raise connect.Refused(f"that server is no {connect.NETWORKS[network]['title']} server")
+    if waits := opening.account_ready(run.applications(home)[app])[1]:
+        raise connect.Refused(f"{waits} was connected and waits to be switched on, under Launch: do that first")
     config = run.applications(home)[app].config
+    named = lambda table: tuple(part.lower() for part in connect.named_by(service.state.account_of(table)) or ())
     there = next((table for table in (*config.get("outputs", {}).values(), *config.get("sources", {}).values())
-                  if table["connector"] == network and "secret" in table and connect.same_account(connect.place_of(service.state.account_of(table)), canonical(address))), None)
+                  if table["connector"] == network and "secret" in table and named(table) == tuple(part.lower() for part in asked[1:])), None)
     if there is not None and network not in renewal.SERVICES:
         rekeyed(home, app, there, given["key"])
         return ""
     if network not in service.ACCOUNTS and there is None:   # its settings come first, as `nyx connect account` asks for them
-        if why := opening.read_first(home, app, network, connect.account_at(address)[2], who):
+        if why := opening.read_first(home, app, network, asked[2], who):
             raise connect.Refused(why)
+        try:
+            connect.account(home, app, address, say=say, secret=secret, ask=lambda question: "n")
+        except BaseException:   # a name that was mistyped does not stay in the settings
+            opening.read_first(home, app, network, asked[2], who, back=True)
+            raise
+        return ""
     connect.account(home, app, address, say=say, secret=secret, ask=lambda question: "n")
     if there is not None or network not in service.ACCOUNTS:
         return ""
@@ -171,13 +194,13 @@ def connected(home, app, network, address, given, who, mine):
     if nyx.settings_folder(application.path, home.config / "apps").resolve() != opening.place(home, app).resolve():
         return f"its key is kept. Its settings are on a branch of the project's own repository: merge {service.account_waiting(*application.settled, application.config.get('outputs', {}))} there"
     result = opening.posting(home, app, who, first=False)
-    return "" if result["result"] == run.DONE else f"its key is kept, and its jobs are not switched on: {result['reason']}"
+    return practises(home, app) if result["result"] == run.DONE else f"its key is kept, and its jobs are not switched on: {result['reason']}"
 
 
-def canonical(address):
-    """An account's address as the settings write it."""
-    network, server, name = connect.account_at(address)
-    return f"https://{server}/{'' if network == 'facebook' else '@'}{name}"
+def practises(home, app):
+    """What is told of a marketing job that its owner keeps from posting, and that connecting leaves so; "" for any other."""
+    mode = run.applications(home)[app].config["jobs"].get("marketing", {}).get("mode")
+    return f"it is connected, and the marketing job stays in the mode you gave it, {mode}: it sends nothing" if mode in ("shadow", "draft") else ""
 
 
 def rekeyed(home, app, table, value):
@@ -198,48 +221,56 @@ def rekeyed(home, app, table, value):
     connect.noted(home, app, [("key_changed", table["secret"]), ("signed_in", table, signed)])
 
 
-def table_of(home, app, output):
+def table_of(home, app, output, kind):
     application = run.applications(home).get(app)
     config = application.config if application is not None and application.config is not None else {}
-    return application, config.get("outputs", {}).get(output) or config.get("sources", {}).get(output)
+    return application, config.get(kind, {}).get(output) if kind in ("outputs", "sources") else None   # an output and a source may have one name
 
 
-def tried(home, app, output, who):
+def tried(home, app, output, who, kind="outputs"):
     """Ask the network who the key signs in as, and nothing else."""
-    application, table = table_of(home, app, output)
+    application, table = table_of(home, app, output, kind)
     if not owned(home, who) or table is None or "secret" not in table:
         return service.answer(run.REFUSED, "there is no such account")
     if stop := run.stopped(home, app):
         return service.answer(run.REFUSED, f"paused: {stop}")
+    at = {**table, "location": service.state.account_of(table)}
     try:
-        signed, note = connect.signed_in(application.where(home), {**table, "location": service.state.account_of(table)})
+        signed, note = connect.signed_in(application.where(home), at)
+        named = connect.named_by(at["location"])
+        if named and signed.lstrip("@").lower() != named[1].lower():
+            raise connect.Refused(f"its key signs in as {signed}, which is another account")
     except connect.Refused as error:
+        connect.noted(home, app, [("signed_in", at, "", str(error))])
         return service.answer(run.REFUSED, str(error))
     connect.noted(home, app, [("signed_in", table, signed)])
     return service.answer(run.DONE, f"It works: it signs in as {signed}" + (f" ({note})" if note else ""))
 
 
-def off(home, app, output, who):
+def off(home, app, output, who, kind="outputs"):
     """Disconnect an account: nothing goes out by itself any more, and its key is deleted on this computer. Its settings stay, so that connecting it again goes on where it was. One a person posts to is taken out of the settings."""
-    application, table = table_of(home, app, output)
+    application, table = table_of(home, app, output, kind)
     if not owned(home, who) or table is None:
         return service.answer(run.REFUSED, "there is no such account")
     if table["connector"] == nyx.BY_HAND:
         why = opening.unhanded(home, app, output, who)
         return service.answer(run.REFUSED, why) if why else service.answer(run.DONE, "nothing is written for it any more")
+    if "secret" not in table:
+        return service.answer(run.REFUSED, "it is read without a key, so there is none to delete")
     st = home.state()
     try:
         bounds = run.autopost(home, st, app)
     finally:
         st.db.close()
     for name, other in application.config.get("outputs", {}).items():
-        if other.get("secret") == table.get("secret") and name in bounds and not bounds[name].get("off"):
+        lets = name in bounds and not bounds[name].get("off") or name not in bounds and other.get("alone") is True and name in opening.may_post(application)   # by bounds of its own, or by the older leave for all of its jobs
+        if other.get("secret") == table["secret"] and lets:
             result = opening.by_itself(home, app, name, None, who)
             if result["result"] != run.DONE:
                 return result
     try:
         with renewal.one(home, app, table["secret"]) if table["connector"] in renewal.SERVICES else contextlib.nullcontext():
-            keys.drop(home, app, table["secret"])
+            keys.drop(home, app, table["secret"], sure=True)
     except (renewal.Later, keys.Unavailable, OSError, ValueError) as error:
         return service.answer(run.REFUSED, f"its key could not be deleted: {error or type(error).__name__}")
     connect.noted(home, app, [("key_changed", table["secret"])])
