@@ -9,6 +9,7 @@ in a copy of exactly the commit the owner was shown, with their own sign-ins, af
 person's press leads here: no job, no schedule, no engine, and not the chief. What came of it is what the command and the address
 answered: one that did not end is not known, and is never called live. Going back is the same command on an earlier commit that was live.
 """
+import ipaddress
 import json
 import re
 import time
@@ -84,6 +85,12 @@ def told(home, config, job):
     if not set(job["makes"]) & set(config.get("outputs", {})):
         return ""
     address = way(home.host(), config["name"])[1]
+    host = urllib.parse.urlsplit(address).hostname or ""
+    try:
+        seen = ipaddress.ip_address(host).is_global
+    except ValueError:   # a name: one that others can find has a dot in it, and is none of a home's or an office's own
+        seen = "." in host and not host.endswith((".local", ".localhost", ".lan", ".internal", ".home", ".test", ".home.arpa"))
+    address = address if seen else ""
     return f"\n\nThe application's name is {config['name']}." + (f" People use it at {address}, and a post may link there." if address else "")
 
 

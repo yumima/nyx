@@ -75,6 +75,14 @@ class Behind(Fixture):
         settings = self.app / ".nyx/app.toml"; text = settings.read_text(); settings.write_text(text.replace("[limits]\n", "[limits]\ncoding_tasks_a_day = 1\n") if "[limits]\n" in text else text + "\n[limits]\ncoding_tasks_a_day = 1\n"); self.commit("one a day")
         def away(app, job, brief, inputs, folder): self.worked.append("coder"); raise engines.Away("connection refused")
         self.happened({"plain": test_flow.analyst, "coder": away, "master": self.hand("master")}); self.assertEqual(self.worked, ["coder"])
+    def test_what_comes_to_nothing_while_the_second_is_away_is_not_done_again_by_the_first(self):
+        def away(app, job, brief, inputs, folder): self.worked.append("master"); raise engines.Away("connection refused")
+        for _ in range(5): self.happened({"plain": test_flow.analyst, "coder": self.hand("coder", "nothing"), "master": away})
+        self.assertEqual(self.worked.count("coder"), 1); self.happened({"plain": test_flow.analyst, "coder": self.hand("coder", "nothing"), "master": self.hand("master")}); self.assertEqual(self.worked.count("coder"), 1); self.assertEqual(len(self.pulls()), 1)
+    def test_the_second_is_told_why_the_firsts_came_to_nothing(self):
+        briefs = []
+        def second(app, job, brief, inputs, folder): briefs.append(brief); (pathlib.Path(folder) / "fixed.txt").write_text("x\n"); return "done"
+        self.happened({"plain": test_flow.analyst, "coder": self.hand("coder", "nothing"), "master": second}); self.assertIn("it changed no file", briefs[0])
     def test_what_came_to_nothing_is_held_to_the_days_number_too(self):
         settings = self.app / ".nyx/app.toml"; text = settings.read_text(); settings.write_text(text.replace("[limits]\n", "[limits]\ncoding_tasks_a_day = 1\n") if "[limits]\n" in text else text + "\n[limits]\ncoding_tasks_a_day = 1\n"); self.commit("one a day")
         self.go("nothing"); self.assertEqual(self.worked, ["coder"]); self.assertEqual(self.pulls(), [])

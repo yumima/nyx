@@ -1403,7 +1403,11 @@ def proposal_waits(home, st, item, application, no, known):
     if kind in nyx.PROPOSALS:
         thing, note = ("change", closely(home, st, application, item)) if kind == "pull-request" else ("issue", "")
         if thing == "change" and "code_host" not in config and not merging.by_terminal(home, application, item):   # one press says yes to it and merges it
-            return wants(True, "Merge this change?", [(MERGE, f"it goes into {run.main_name(home, application)} as one commit under your name" + (", and is pushed to the project's remote" if application.ref.startswith("origin/") else "") + paused), no], note=note)
+            if after.waits == "later":
+                return wants(True, "Go on with this change? It can't be merged now.", [(APPROVE, f"your yes is kept, and you merge it once it can be: {after.reason}"), no], note=note)
+            if not after.allowed:
+                return wants(True, f"This can't be merged, whatever you answer: {after.reason}.", [no], note=note)
+            return wants(True, "Merge this change?", [(MERGE, f"it goes into {run.main_name(home, application)} as one commit under your name" + (", and is pushed to the project's remote" if application.ref.startswith("origin/") else "")), no], note=note)
         if "code_host" not in config:
             return wants(True, f"Go on with this {thing}? No code host is named for it.", [(APPROVE, "it stays a branch of the checkout, and you are shown the command that merges it" if thing == "change" else "it can be opened once a code host is named"), no], note=note)
         where, lacks = at_host(home, config), told_once(known, (item["app"], ""), lambda: codehost.lacking(home, application, home.host()))[1] or ("a plain git remote has no issues" if thing == "issue" and config["code_host"]["connector"] == "git" else "")
@@ -2223,7 +2227,9 @@ def yes_with_it(home, id, fingerprint, who):
             return None   # `merge` itself says what is the matter
         apps = run.applications(home)
         config = settings(apps, found["app"])
-        if config is None or "code_host" in config or run.stopped(home, found["app"]) is not None or all(option["label"] != MERGE for option in need(home, found, apps)["options"]):
+        if run.stopped(home, found["app"]) is not None:
+            return answer(run.REFUSED, "Nyx is stopped: let it run again first")
+        if config is None or "code_host" in config or all(option["label"] != MERGE for option in need(home, found, apps)["options"]):
             return None
     finally:
         st.db.close()

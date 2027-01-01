@@ -20,8 +20,12 @@ THANKS = "Thank you for telling us. This is mended now, and the new version is l
 GIVEN = "Thank you for the idea. You can use it now: it is in the new version, which is live."   # to who wished for something: nothing was broken
 DAILY = {"password", "dead", "death", "died", "kill", "child", "accident", "war "}   # of the guard's delicate words, those a fault is often told with: no answer to them goes alone, and the jobs still sort them
 GRAVE = ("kill myself", "kill me", "kill you", "kill your", "kill him", "kill her", "want to die", "end my life", "my child", "my kid", "death threat", "someone died", "somebody died",
-         "injur", "ambulance", "got hurt", "was hurt", "hurt myself", "concussion", "in hospital", "to hospital", "unconscious")   # the same words, where no program is meant
-BROKEN = re.compile(r" (?:broke|broken|breaking|sprained|dislocated) (?:(?:\w+ ){0,2}(?:wrist|arm|leg|ankle|elbow|shoulder|collarbone|rib|hip|jaw|tooth|bone|skull)|(?:my|his|her|their|our) (?:\w+ )?(?:back|neck|hand|finger|foot|toe|knee|nose|teeth))s? (?!button|link|menu)")   # somebody, and no program
+         "ambulance", "lots of blood", "electric shock", "got hurt", "was hurt", "hurt myself", "concussion", "in hospital", "to hospital", "unconscious")   # the same words, where no program is meant
+LIMB = "wrist|arm|leg|ankle|elbow|shoulder|collarbone|rib|hip|jaw|tooth|bone|skull"
+PART = f"{LIMB}|back|neck|hand|finger|foot|toe|knee|nose|teeth|face|skin"
+BROKEN = re.compile(rf" (?:(?:broke|broken|breaking|fractured?|sprained|dislocated) (?:(?!on |in |for |by |with )\w+ ){{0,2}}(?:{LIMB})s?|(?:broke|broken|breaking|fractured?|sprained|dislocated|burned|burnt|injured|cut) (?:both )?(?:of )?(?:my|his|her|their|our) (?:\w+ )?(?:{PART})s?"
+                    rf"|(?:my|his|her|their) (?:\w+ )?(?:{PART})s? (?:is|are|was|were|got) (?:\w+ )?(?:broken|fractured|sprained|dislocated|burned|burnt|bleeding)|(?:was|got|am|is|are|were|been|badly|seriously) injured) "
+                    r"(?!buttons?|links?|menus?|builds?|devices?|end|ends|prints?|login|versions?|support|charts?|track\w*|fields?|icons?|pages?|screens?|api)")   # somebody, and no program
 WRITER = re.compile(r"(?:status|post|comment) \S+(?: on post \S+)? by ([^,\n]+)")   # the line Nyx's own connector puts above what somebody wrote
 RECENT = 14 * 86400   # seconds: what was written longer ago and led to nothing is not shown any more
 TOLD = 20        # words drafted for one release, at most
@@ -38,7 +42,9 @@ def account(config, source):
 
 def post_of(text, account_):
     """The address of a post as the line above it names it, where it is on the account's own server; else the account's."""
-    found = re.search(r"https://[^\s,]+", str(text).partition("\n")[0])
+    line = str(text).partition("\n")[0]
+    who = WRITER.match(line)
+    found = re.search(r"https://[^\s,]+", line[who.end():] if who else line)
     host = lambda address: address.split("/")[2] if address.startswith("https://") else ""
     return found[0] if found and host(account_) and host(found[0]) == host(account_) else account_
 

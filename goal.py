@@ -11,7 +11,6 @@ goal. What Nyx measured and what the chief said stand apart. Something missing i
 import contextlib
 import json
 import re
-import textwrap
 import time
 
 import connectors
@@ -109,7 +108,7 @@ def parsed(words):
     parts = found.get("parts") if isinstance(found, dict) else None
     if not isinstance(parts, list) or not 0 < len(parts) <= MOST or not all(isinstance(one, dict) and one.get("answer") in (HOLDS, FAILS, UNKNOWN) and isinstance(one.get("part"), str) and one["part"].strip() for one in parts):
         return None
-    line = lambda text, most: textwrap.shorten(service.plain_line(text), most, placeholder="…") if isinstance(text, str) else ""
+    line = lambda text, most: nyx.shortly(" ".join(service.plain_line(text).split()), most) if isinstance(text, str) else ""
     return {"parts": [[line(one["part"], 200), one["answer"], line(one.get("why"), 400)] for one in parts], "see": line(found.get("see"), 400), "next": found["next"].strip()[:2000] if isinstance(found.get("next"), str) else ""}
 
 

@@ -24,6 +24,7 @@ class Networks(Fixture):
     def test_a_job_that_posts_is_told_the_name_and_the_address_and_no_other_job_is(self):
         home = types.SimpleNamespace(host=lambda: {"applications": {"shop": {"address": "https://shop.example"}}}); config = {"name": "shop", "outputs": {"posts": {}}}
         self.assertIn("https://shop.example", deploy.told(home, config, {"makes": ["posts"]})); self.assertEqual(deploy.told(home, config, {"makes": ["item"]}), "")
+        for near in ("http://localhost:8000", "http://127.0.0.1", "http://192.168.1.4:80", "http://shop", "http://shop.local", "http://[::1]:8000"): self.assertNotIn("http", deploy.told(types.SimpleNamespace(host=lambda: {"applications": {"shop": {"address": near}}}), config, {"makes": ["posts"]}), near)
         self.assertNotIn("http", deploy.told(types.SimpleNamespace(host=lambda: None), config, {"makes": ["posts"]}))
     def test_x(self):
         self.answers |= {("GET", "/2/users/me"): {"data": {"id": "100", "username": "acme"}}, ("POST", "/2/media/upload"): {"data": {"id": "77"}}, ("POST", "/2/media/metadata"): {"data": {"id": "77"}}, ("POST", "/2/tweets"): {"data": {"id": "500"}}}

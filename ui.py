@@ -245,15 +245,7 @@ def loose(text):
     return "".join(f'<span class="long">{e(part)}</span>' if at % 2 else e(part) for at, part in enumerate(re.split(r"((?:[^\s-]|-(?=\d)){17,})", text)))
 
 
-def shortly(text, most):
-    """A text of at most `most` characters: a longer one ends behind a whole word, or before a pair of backticks it would part, and then in an ellipsis. Only a run that is most of it is cut inside."""
-    if len(text) <= most:
-        return text
-    short, at = text[:most - 1], text.rfind(" ", 0, most)
-    short = text[:at] if at >= most // 2 else short
-    if short.count("`") % 2 and "`" in text[len(short):]:   # one that stands alone, as typed for an apostrophe, parts no pair
-        short = short.rpartition("`")[0].rstrip() or short
-    return short.rstrip() + "…"
+shortly = service.nyx.shortly
 
 
 def cut(text, most, words=e):
@@ -738,7 +730,8 @@ def passed_over(home, config):
     rows = ""
     for text in left[:20]:
         head, _, words = text.partition("\n\n")
-        who, at = hearing.WRITER.match(head), re.search(r"https://[^\s,]+", head)
+        who = hearing.WRITER.match(head)
+        at = re.search(r"https://[^\s,]+", head[who.end():] if who else head)   # behind the writer's name, which can hold an address too
         rows += f'<h4>{e(who[1]) if who else "Somebody"}</h4><pre class="sent">{e(words)}</pre>' + (f'<p class="meta"><a href="{e(at[0])}"{OUT}>Open it</a></p>' if at else "")
     return f'<details class="let"><summary>Led to nothing <small>{len(left)}</small></summary><p class="meta">Nyx made no answer and no report of these.</p>{rows}</details>'
 
@@ -1641,7 +1634,7 @@ def occasion(home, token, app, config):
             f'<form class="how" method="post" action="/occasion"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><label>What it is about<textarea name="about" maxlength="{campaign.ABOUT}" required rows="3"></textarea></label>'
             f'<label>When <input type="datetime-local" name="at" required value="{first:%Y-%m-%dT%H:%M}"></label><button>Write the posts</button></form></details>')
     waits = sum(item["status"] == run.WAITING for one in told for item, _ in one["posts"])
-    return f'<section class="part"><h3><span class="dot {"needs" if waits else "fine" if told else "off"}"></span>Launch day<small>{f"{waits} waiting for you" if waits else "posted" if told and all(item["status"] == run.DONE for one in told for item, _ in one["posts"]) else "planned" if told else "not planned"}</small></h3>{shown}{form}</section>'
+    return f'<section class="part"><h3><span class="dot {"needs" if waits else "fine" if told else "off"}"></span>Launch day<small>{f"{waits} waiting for you" if waits else "posted" if told and all(one["posts"] and all(item["status"] == run.DONE for item, _ in one["posts"]) for one in told) else "planned" if told else "not planned"}</small></h3>{shown}{form}</section>'
 
 
 def of_it(home, token, app):

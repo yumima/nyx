@@ -36,6 +36,8 @@ class Goal(test_decide.Decide):
     def kept(self, id="g1"): return self.record(lambda st: goal.kept(st, id))
     def piece(self): return next(one for one in ui.pieces(self.home, "example", service.needs(self.home)) if one.ask)
 
+    def test_a_long_text_without_spaces_keeps_its_words(self):
+        found = goal.parsed(json.dumps({"parts": [{"part": "地" * 300, "answer": goal.FAILS, "why": "图" * 900}], "see": "看" * 900, "next": ""})); self.assertEqual((len(found["parts"][0][0]), len(found["parts"][0][2]), len(found["see"])), (200, 400, 400))
     def test_a_long_answer_ends_behind_a_whole_word(self):
         part, _, why = goal.parsed(json.dumps({"parts": [{"part": "colours " * 60, "answer": "holds", "why": "seen " * 200}]}))["parts"][0]
         self.assertTrue(part.endswith("colours…") and why.endswith("seen…"), (part, why)); self.assertLessEqual(len(part), 200); self.assertLessEqual(len(why), 400)
