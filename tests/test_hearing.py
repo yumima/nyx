@@ -61,6 +61,9 @@ class Hearing(test_opening.Opening):
         for what in ({"commit": self.before}, {"back": True}, {"came": "failed"}, {"came": "does not answer"}): self.live(**what); self.assertEqual(hearing.look(self.home, "shop"), [], what); self.st.say("heard/shop", "")
         other = self.made("planner", f"feedback/{report}#1", "{}", "item", {"title": "And the rest of it", "why": "x"}); self.live(); self.assertEqual(hearing.look(self.home, "shop"), [])
         self.st.set_item(other, run.REPLACED, ""); self.st.say("heard/shop", ""); self.assertEqual(len(hearing.look(self.home, "shop")), 2)   # another stands in its place
+    def test_who_wished_for_something_is_not_told_that_it_was_mended(self):
+        report, _, _ = self.story(); self.st.db.execute("update items set content = json_set(content, '$.kind', 'wish') where id = ?", (report,)); self.live(); self.assertEqual(len(hearing.look(self.home, "shop")), 2)
+        self.assertEqual(len([one for one in self.st.items(app="shop") if one["content"].get("text") == hearing.GIVEN]), 2); self.assertEqual(self.words(), [])
     def test_a_squashed_change_is_found_and_later_ones_take_nothing_from_it(self):
         self.story(squash=True); self.merged("after"); self.live(); self.assertEqual(len(hearing.look(self.home, "shop")), 2)
     def test_a_yes_sends_nothing_while_what_mended_it_is_not_live(self):

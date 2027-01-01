@@ -4174,7 +4174,7 @@ secret = "{name}-key"
 [outputs.{name}]
 connector = "{network}"
 location = "{address}"
-max_a_day = 3
+max_a_day = 12
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 

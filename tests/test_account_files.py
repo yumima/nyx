@@ -29,7 +29,7 @@ class Files(unittest.TestCase):
                 self.assertEqual(config["sources"][f"{name}-mentions"], {"connector": network, "location": address, "secret": f"{name}-key", "personal_data": True})
                 self.assertEqual(config["sources"][f"{name}-figures"]["location"], address + "/figures")
                 output = config["outputs"][name]
-                self.assertEqual((output["location"], output["max_a_day"], output["secret"]), (address, 3, f"{name}-key")); self.assertTrue(output["disclosure"])
+                self.assertEqual((output["location"], output["max_a_day"], output["secret"]), (address, 12, f"{name}-key")); self.assertTrue(output["disclosure"])
                 for job, reads, schedule in ((f"{name}-posts", ["code"], "weekly"), (f"{name}-replies", [f"{name}-mentions"], "hourly")):
                     values = config["jobs"][job]
                     self.assertEqual((values["reads"], values["makes"], values["mode"], values["schedule"]), (reads, [name], "shadow", schedule))

@@ -17,6 +17,7 @@ import run
 import state
 
 THANKS = "Thank you for telling us. This is mended now, and the new version is live."
+GIVEN = "Thank you for the idea. You can use it now: it is in the new version, which is live."   # to who wished for something: nothing was broken
 DAILY = {"password", "dead", "death", "died", "kill", "child", "accident", "war "}   # of the guard's delicate words, those a fault is often told with: no answer to them goes alone, and the jobs still sort them
 GRAVE = ("kill myself", "kill me", "kill you", "kill your", "kill him", "kill her", "want to die", "end my life", "my child", "my kid", "death threat", "someone died", "somebody died",
          "injur", "ambulance", "got hurt", "was hurt", "hurt myself", "concussion", "in hospital", "to hospital", "unconscious")   # the same words, where no program is meant
@@ -213,7 +214,7 @@ def look(home, app):
                 job = next((name for name, one in config["jobs"].items() if one["enabled"] and output in one["makes"] and one["mode"] not in ("shadow", "draft")), "")
                 if not job:
                     continue
-                content = {"text": THANKS, "reply_to": post}
+                content = {"text": GIVEN if item["content"].get("kind") == "wish" else THANKS, "reply_to": post}
                 id = state.action_id(app, job, output, content)
                 step = state.action_id(app, job, "run", [f"mended/{post}"])
                 with record.whole():
