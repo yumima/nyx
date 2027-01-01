@@ -110,7 +110,7 @@ def walk(view):
     done["left"]=len([q for q in queue if shape(q) not in seen]); say("pages left unwalked",done["left"])
     kinds=set()
     if mode=="buttons":
-        later.sort(key=lambda l: (l[2]['words']=='Stop everything', l[2]['words']=='Reject'))
+        later.sort(key=lambda l: (l[2]['words'].startswith('Pause '), l[2]['words']=='Reject'))
         for path,n,one in later:
             if time.monotonic()>LIMIT: done["left"]+=1; say("buttons cut short"); break
             key=(re.sub(r"[0-9a-f]{6,}|\d+","",one["action"]),one["words"])

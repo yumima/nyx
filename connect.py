@@ -379,6 +379,36 @@ def setting(text, host, app, key, value):
     return text
 
 
+def tabled(text, host, app, name, key, values):
+    """The text of host.toml with the table [applications.<app>.<name>.<key>] holding these values, or none of them where they are None; every other line, and every comment, as it is.
+    Refused where it is written in another way."""
+    wanted = copy.deepcopy(host)
+    tables = wanted.setdefault("applications", {}).setdefault(app, {}).setdefault(name, {})
+    tables.pop(key, None)
+    if values is not None:
+        tables[key] = values
+    header, lines = f"[applications.{toml_key(app)}.{name}.{toml_key(key)}]", text.split("\n")
+    top = next((number for number, one in enumerate(lines) if one.strip().startswith(header) and one.strip()[len(header):].lstrip()[:1] in ("", "#")), None)
+    made = [f"{field} = {json.dumps(value, ensure_ascii=False)}" for field, value in (values or {}).items()]
+    if top is not None:
+        end = next((number for number in range(top + 1, len(lines)) if lines[number].lstrip().startswith("[")), len(lines))
+        kept = [one for one in lines[top + 1:end] if not re.match(r"\s*[A-Za-z_]+\s*=", one)]
+        lines[top:end] = [*([lines[top], *made] if values is not None else []), *kept]
+        text = "\n".join(lines)
+    elif values is not None:
+        text = text.rstrip("\n") + "\n\n" + "\n".join([header, *made]) + "\n"
+    def bare(read):
+        """Without tables that hold nothing, which say nothing."""
+        return {field: bare(value) if isinstance(value, dict) else value for field, value in read.items() if not isinstance(value, dict) or bare(value)}
+    try:
+        right = bare(tomllib.loads(text)) == bare(wanted)
+    except tomllib.TOMLDecodeError:
+        right = False
+    if not right:
+        raise Refused(f"{name} of {app} is written in host.toml in a way Nyx does not change: change it there by hand")
+    return text
+
+
 def naming(text, host, app, job, name, table="engines"):
     """The text of host.toml with this engine named for this job, or with none named for it; None when nothing changes. `table` is "spare" for the one that stands behind it.
     Every other line stays as it is. Refused where the table is written in a way that one line can't change."""

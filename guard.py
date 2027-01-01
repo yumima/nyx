@@ -32,6 +32,8 @@ import dataclasses
 import fnmatch
 import math
 import re
+import unicodedata
+import urllib.parse
 import subprocess
 import pathlib
 import posixpath
@@ -88,6 +90,9 @@ class Action:
     branch: str
     paths: tuple | None  # each path cleaned, or None where it tries to leave the repository; None when no list was given
     to: str = ""         # whom an effect goes to, for the one rule that asks
+    words: str = ""      # what an effect says, all that its connector sends of it
+    answers: str = ""    # the name of the post it answers
+    fields: tuple | None = None   # what its content holds; None when that is not told
 
     @classmethod
     def read(cls, raw):
@@ -95,7 +100,8 @@ class Action:
         paths = raw.get("paths")
         repo = raw.get("repo", "")
         return cls(text(raw.get("job")), text(raw.get("kind")), text(raw.get("id")), repo if isinstance(repo, str) else None, text(raw.get("branch")),
-                   tuple(clean(path) for path in paths) if isinstance(paths, list) else None, text(raw.get("to")))
+                   tuple(clean(path) for path in paths) if isinstance(paths, list) else None, text(raw.get("to")), text(raw.get("words")), str(raw.get("answers") or ""),
+                   tuple(raw["fields"]) if isinstance(raw.get("fields"), (list, tuple)) and all(isinstance(one, str) for one in raw["fields"]) else None)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -115,6 +121,11 @@ class Situation:
     chief: bool = False           # the owner of this computer lets the application's chief say yes to its plans and changes: a chief is named in host.toml, and approval = "owner" is not
     alarm_to: str | None = None   # the owner's own address, where the owner of this computer lets alarms go to it: alarm_to in host.toml; "" where they name none, None is unknown
     alarms_today: int | None = None   # the letters Nyx's monitor sent for this application today, through whatever output; None is unknown
+    autopost: dict | None = dataclasses.field(default_factory=dict)   # output -> the bounds within which the owner of this computer lets it post without a yes, as host.toml holds them; None when they can't be read
+    minute: int | None = None     # the minute of the day by this computer's clock
+    down: bool | None = None      # whether an address of the application is down now; None is unknown
+    shown: str | None = None      # what the job was shown when it made this, strangers' words among it; None is unknown
+    own: tuple = ()               # the application's own addresses, by the word of the owner of this computer
 
     @classmethod
     def read(cls, raw):
@@ -136,6 +147,11 @@ class Situation:
             raw.get("chief") is True,
             raw.get("alarm_to") if isinstance(raw.get("alarm_to"), str) else None,
             whole(raw.get("alarms_today")),
+            dict(raw.get("autopost", {})) if isinstance(raw.get("autopost", {}), dict) and not nyx.autopost_problem(raw.get("autopost", {})) else None,
+            whole(raw.get("minute")),
+            raw.get("down") if isinstance(raw.get("down"), bool) else None,
+            raw.get("shown") if isinstance(raw.get("shown"), str) else None,
+            tuple(one for one in raw.get("own") or () if isinstance(one, str) and one) if isinstance(raw.get("own"), (list, tuple)) else (),
         )
 
 
@@ -239,7 +255,7 @@ def decide(action, config, situation):
             waits = f"{kind!r} takes effect outside Nyx: it waits for a yes from {'a person' if need == 1 else 'two people'} in the authority"
             if mode != "alone":
                 return refuse(waits, waits="yes")
-            why = not_alone(job, outputs[kind], config, now, done)
+            why = not_alone(job, outputs[kind], config, now, done, action)
             if why:
                 return refuse(f"{waits}; not alone, because {why}", waits="yes")
             by_itself = f"alone: {now.earned} in a row were approved as the job made them"
@@ -258,16 +274,102 @@ def decide(action, config, situation):
     return Decision(True, "allowed")
 
 
-def not_alone(job, output, config, now, done):
+def plain(words):
+    """Words as they are compared: signs that look alike made one, what can't be seen left out."""
+    return "".join(one for one in unicodedata.normalize("NFKC", words) if unicodedata.category(one) != "Cf").casefold().replace("\u2019", "'").replace("\u2018", "'")
+
+
+def delicate(words, more=()):
+    """The first thing in these words that a person answers and no machine: the beginning of a word in nyx.DELICATE, or what the owner named; "" where there is none."""
+    spaced = lambda text: re.sub(r"[\W_]+", " ", text)
+    said = plain(words)
+    apart = " " + spaced(said) + " "
+    return next((one.strip() for one in nyx.DELICATE if " " + one in apart), "") or next(
+        (one.strip() for one in more if (" " + spaced(plain(one)).strip() in apart if re.fullmatch(r"[\w\s]+", plain(one)) else plain(one).strip() in said)), "")
+
+
+def leads(words, own):
+    """Why these words lead somewhere they may not, or ""; only a whole address under one of the application's own passes, written by itself and plainly. What is no plain word is taken for an address."""
+    if any(unicodedata.category(one) in ("Cf", "Cc", "Co", "Cn") and one not in "\n\r\t" for one in words):
+        return "it holds signs that can't be seen"
+    words = unicodedata.normalize("NFKC", words)
+    if "@" in words:
+        return "it names an account"
+    for one in words.split():
+        one = one.strip("()[]{}<>\"'\u201c\u201d\u2018\u2019\u00ab\u00bb.,;:!?\u2026*_")
+        if not re.search(r"://|www\.|\S\.[^\W\d_][^\s\x00-\x40\x5b-\x60\x7b-\x7f]|[A-Za-z0-9]\u3002[^\W_]|\S\u3002[A-Za-z]{2}", one, re.I):
+            continue
+        found = re.fullmatch(r"(?:https?://)?([a-z0-9.-]+(?::\d+)?)((?:[/?#][\w\-./~%?=&#+]*)?)", one, re.I | re.A)
+        host, rest = (found[1].lower(), found[2]) if found else ("", "")
+        home = [address for address in map(urllib.parse.urlsplit, own) if address.netloc.lower() == host
+                and (rest == address.path.rstrip("/") or rest.startswith(tuple(address.path.rstrip("/") + sign for sign in "/?#")))]
+        if not home or re.search(r"\.\.|//|%2e|%2f|%5c", rest, re.I):
+            return "it holds a link to another address than the application's own"
+    return ""
+
+
+def unbounded(job, output, config, now, done, action, bounds):
+    """Why this effect is outside the bounds the owner set for its account in host.toml; "" when it is within them all. What can't be told is outside."""
+    marks = nyx.risks(job, config) | now.marks
+    answers = "U" in marks or action.answers != ""   # whoever is answered is a stranger
+    least = max(bounds.get("after", nyx.ALONE_AFTER), nyx.ALONE_AFTER if answers else 0)   # an answer to a stranger is earned in full, whatever the bounds say
+    if output["connector"] not in nyx.AUTO_CONNECTORS:
+        return "what its connector carries out can't be taken back"
+    if bounds.get("at") != output["location"]:
+        return "the owner's bounds are for another account than this one"
+    if action.fields is None or set(action.fields) - {"title", "text", "link", "reply_to"}:
+        return "it holds more than words, a link and what it answers"
+    if answers and not (bounds.get("replies") is True and action.answers):
+        return "it answers somebody, and the owner answers people themself" if action.answers else "it began as a stranger's text, and it is no reply"
+    if answers:
+        if any(name in config["jobs"] and name not in config.get("sources", {}) and "U" in nyx.risks(config["jobs"][name], config) for name in job["reads"]):
+            return "what it answers came through another job, and its words are not known here"
+        if now.shown is None or not re.search(rf"(?<![\w-]){re.escape(action.answers)}(?![\w-])", now.shown):
+            return "what it answers is not known"
+    if now.earned is None:
+        return "the job's record is unknown"
+    if now.earned < least:
+        return f"{now.earned} of the job's latest effects through this output in a row were approved as it made them, and it takes {least}"
+    most = bounds.get("a_day", nyx.ALONE_A_DAY)
+    if done is None or done >= most:
+        return f"this output was used {'an unknown number of' if done is None else done} times today, and by itself it is used {most} times a day at most"
+    if "hours" in bounds:
+        begins, ends = nyx.minutes(bounds["hours"])
+        if now.minute is None or not (begins <= now.minute < ends if begins < ends else now.minute >= begins or now.minute < ends):
+            return f"by itself it posts from {bounds['hours'].replace('-', ' to ')}"
+    if now.down is not False:
+        return "an address of the application is down" if now.down else "whether the application is up is unknown"
+    if not action.words.strip():
+        return "what it says can't be read"
+    said = action.words + ("\n" + now.shown if answers else "")
+    if word := delicate(said, bounds.get("never", ())):
+        return f"it is about something a person answers: {word}"
+    if answers and sum(mark.isalpha() and not mark.isascii() for mark in said) * 5 > sum(mark.isalpha() for mark in said):
+        return "it is in a language whose delicate words Nyx does not know"
+    return leads(action.words, now.own)
+
+
+def not_alone(job, output, config, now, done, action):
     """Why this effect may not be carried out without a person's yes; "" when it may. Every answer but the last leaves
     it waiting for a yes, as in mode approve: acting alone is earned, asked for by the application, let by the owner
-    of this computer, and bounded, and what began as a stranger's text never has it."""
+    of this computer, and bounded, and what began as a stranger's text never has it, but for a reply within bounds
+    the owner set for its account."""
     if output.get("alone") is not True:
         return "the application doesn't say alone = true for this output"
-    if not now.alone:
+    if now.autopost is None:
+        return "the owner's bounds for its accounts can't be read"
+    if now.autopost.get(action.kind, {}).get("off"):
+        return "the owner has every post of this account wait for them"
+    if "disclosure" in (action.fields or ()):   # a connector sends such a line, and only the output's own may stand there
+        return "it brings a disclosure line of its own"
+    if not now.alone and action.kind not in now.autopost:   # bounds of their own for an account let it post too
         return "the owner of this computer hasn't let this application's jobs act alone"
     if output.get("approvals", 1) != 1:
         return "this output needs two people"
+    if re.search(r"\b(approved|reviewed|checked|confirmed) by\b", output.get("disclosure", ""), re.I):
+        return "its disclosure line says that a person approved it"
+    if action.kind in now.autopost:   # the owner set bounds of their own for this account
+        return unbounded(job, output, config, now, done, action, now.autopost[action.kind])
     if output["connector"] not in nyx.ALONE_CONNECTORS:
         return "what its connector carries out can't be taken back"
     if "U" in nyx.risks(job, config) | now.marks:

@@ -171,7 +171,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .in-short { margin: .6rem 0 .9rem; padding: .7rem .9rem; border-left: 3px solid var(--ink); background: var(--card); border-radius: var(--r-m); } .in-short b { display: block; font-size: .8rem; } .in-short small { opacity: .65; }
 .staff label { display: block; margin: .9rem 0 0; } .staff label small { display: block; opacity: .7; } .staff select { display: block; width: 100%; margin: .35rem 0; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); color: var(--ink); font: inherit; } .staff .only { margin: .35rem 0; }
 .mid > .ask button.talks { border-color: var(--line); background: none; color: inherit; font-weight: normal; } .mid > .ask button.talks:not([hidden]) ~ button { margin-left: .5rem; } .in-short .hear { float: right; padding: .1rem .7rem; }
-.setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how input:not([type=checkbox]) { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
+.setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how label.tick { flex-direction: row; display: flex; align-items: baseline; gap: .5rem; } .let small { color: var(--soft); } .how input:not([type=checkbox]) { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
 .tasks { list-style: none; margin: 0 0 1rem; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow: hidden; } .tasks > li + li { border-top: 1px solid var(--line); } .tasks > li > a, .tasks > li > details > summary { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .6rem; padding: .65rem 1rem; color: inherit; text-decoration: none; } .tasks > li > a:hover, .tasks > li > details > summary:hover { background: var(--band); } .tasks > li > details > summary { list-style: none; } .tasks > li > details > summary::-webkit-details-marker { display: none; } .tasks details { margin: 0; } .tasks .dot { align-self: center; margin: 0; } .tasks .no { color: var(--soft); font-variant-numeric: tabular-nums; } .tasks b { font-weight: 500; } .tasks small { color: var(--soft); } .tasks > li > details > summary small, .tasks small.held { grid-column: 2; } .tasks > li > details > summary::after { content: ""; grid-column: 3; grid-row: 1; align-self: center; padding: .17rem; border: solid var(--wire); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); } .tasks .task { padding: 0 1rem 1rem 2.7rem; } .tasks > li.on > a { background: var(--band); } .tasks > li.over { color: var(--soft); }
 .task h4 { margin: .9rem 0 .15rem; font-size: var(--t-s); font-weight: 500; color: var(--soft); } .task p { margin: 0; white-space: pre-wrap; } .task ul { margin: 0; padding-left: 1.1rem; } .task code { padding: 0 .25rem; border-radius: .25rem; background: var(--band); font-size: var(--t-s); }
 .choose { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; margin: 0 0 1.25rem; } .choose details { margin: 0; } .choose details[open] { flex: 1 0 100%; } .choose summary, .way summary { padding: .45rem 1rem; min-height: 2.25rem; border-radius: var(--r-s); border: 1px solid var(--line); list-style: none; width: fit-content; } .choose button, .choose summary, .way button, .way summary { line-height: 1.5; font-size: var(--t-m); } .choose summary::-webkit-details-marker, .way summary::-webkit-details-marker { display: none; } .choose .ask textarea, .way .ask textarea { min-height: 5rem; } .choose details[open] > summary, .way details[open] > summary { margin-bottom: .6rem; background: var(--pill); }
@@ -1499,6 +1499,9 @@ def launch(home, token, app, said=""):
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
         listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
         market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>')
+    could, let_ = opening.may_post(application), (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {})
+    gone = "".join(f'<p class="meta">{e(output)} can&#x27;t post by itself now.</p>' + button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") for output, one in let_.items() if output not in could and not one.get("off"))
+    market = market.removesuffix("</section>") + "".join(let_post(home, token, app, application, output) for output in opening.may_post(application)) + gone + "</section>"
     # operations
     watched = service.addresses(home, app=app)
     rows = "".join(f'<li><span class="dot {"wrong" if one["down"] else "fine" if one["answered"] else "skip"}"></span><div><b>{e(one["address"])}</b><small>{e(service.uptime(one))}, last 7 days</small></div></li>' for one in watched)
@@ -1517,6 +1520,37 @@ def launch(home, token, app, said=""):
         users = part("off", "Your users", "off", f'<p class="meta">What users write is sorted into reports, and what they need is planned as work. Nothing of it is built or merged without your own yes.</p><form class="how" method="post" action="/listen"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">{choose}'
                      + (f'<label class="tick"><input type="checkbox" name="leave" value="yes" required><span>{e(spoken_of(does["outside"]))} may read what they write <small>outside this computer, through your own sign-in</small></span></label>' if does["outside"] else "") + "<button>Turn it into work</button></form>")
     return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{ops_}{users}</div>'
+
+
+def let_post(home, token, app, application, output):
+    """What one account may post without a yes: the owner's own bounds, set with one press and taken back with another, and how far the jobs are from earning it."""
+    import opening   # here, not at the top: it reads the modules this one does
+    nyx, bounds = service.nyx, (home.host() or {}).get("applications", {}).get(app, {}).get("autopost", {}).get(output)
+    grant, off = (home.host() or {}).get("applications", {}).get(app, {}), bool(bounds and bounds.get("off"))
+    bounds = None if off else bounds
+    table, set_ = application.config["outputs"][output], bounds or {}
+    least, most = nyx.AUTO_AFTER
+    st = home.state()
+    try:
+        makers = st.makers()
+        rows = []
+        for job in [job for job in opening.may_post(application)[output] if application.config["jobs"][job]["mode"] in ("approve", "alone")]:
+            latest = next((makers.get(one["id"]) for one in sorted(st.items(app=app), key=lambda one: -one["changed"]) if one["job"] == job and one["kind"] == output and makers.get(one["id"])), None)
+            rows.append((job, run.earned(st, application.config, job, latest, output) or 0 if latest else 0, "U" in nyx.risks(application.config["jobs"][job], application.config)))
+    finally:
+        st.db.close()
+    after = set_.get("after", nyx.ALONE_AFTER)
+    counted = "".join(f"<li>{e(job)}: {min(count, takes)} of {takes} approved in a row</li>" for job, count, answers in rows for takes in [max(after, nyx.ALONE_AFTER if answers else 0)])
+    fields = (f'<label>Posts by itself after this many in a row that you approved unchanged<input type="number" name="after" min="{least}" max="{most}" value="{after}" required></label>'
+              f'<label>At most this many a day<input type="number" name="a_day" min="{nyx.AUTO_A_DAY[0]}" max="{nyx.AUTO_A_DAY[1]}" value="{set_.get("a_day", nyx.ALONE_A_DAY)}" required></label>'
+              f'<label>Only between <small>may stay empty</small><input type="text" name="hours" maxlength="11" placeholder="08:00-20:00" value="{e(set_.get("hours", ""))}"></label>'
+              f'<label>Always ask me about <small>words, with commas between; money, law, health, children and threats always are</small><input type="text" name="never" maxlength="500" value="{e(", ".join(set_.get("never", [])))}"></label>'
+              f'<label class="tick"><input type="checkbox" name="replies" value="yes"{" checked" if set_.get("replies") else ""}><span>Answer people too <small>after {nyx.ALONE_AFTER} approved in a row at least, and never about the words above</small></span></label>')
+    older = not off and grant.get("alone") == "open" and table.get("alone") is True
+    state_ = "on, within your bounds" if bounds is not None else "on, by the application's own settings" if older else "off: every post waits for your yes"
+    return (f'<details class="let"><summary>{e(output)} posts by itself <small>{e(state_)}</small></summary><p class="meta">{e(table["location"])}. A post by itself links to your own addresses alone, names nobody, and waits for you while your application is down. One that you take back ends it until it is earned again.</p>{f"<ul class=meta>{counted}</ul>" if bounds is not None else ""}'
+            f'<form class="how" method="post" action="/by-itself"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><input type="hidden" name="output" value="{e(output)}">{fields}<button name="on" value="yes">{"Save" if bounds is not None else "Let it post within these"}</button></form>'
+            + (button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") if bounds is not None or older else "") + "</details>")
 
 
 def team_view(home, token, app, said=""):
@@ -1767,9 +1801,9 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
         return f"<h3>{GROUPS[name]}</h3>{rows}" if mine else ""
     drawn = "".join(map(group, GROUPS)) if work is not None else '<p class="stopped">Its work can&#x27;t be read now.</p>'
     mine = next((one for one in found if one["name"] == app), None)
-    wrong = [] if work is None else [UNLISTED] if mine is None else [f'Halted: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
+    wrong = [] if work is None else [UNLISTED] if mine is None else [f"Paused: nothing is built, sent or asked. To go on, in a terminal: nyx resume {app}" if mine["stop"] and mine["name"] in now["alone"] and not now["stop"] else f'Paused: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
     return (f'<div class="side"><header>{brand(now, inbox, chosen)}</header><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app, True)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
-            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now)}</div></div>')
+            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now, app)}</div></div>')
 
 
 def cannot(home, app):
@@ -2440,14 +2474,17 @@ def brand(now, inbox, app=""):
     if not now:
         standing = '<span class="stopped">How Nyx stands can&#x27;t be read now</span>'
     else:
-        standing = f'<span class="stopped">Stopped: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else f'<span class="stopped">Halted alone: {e(", ".join(now["alone"]))}. From the terminal: nyx resume &lt;application&gt;</span>' if now["alone"] else ""
+        standing = f'<span class="stopped">All projects are paused: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else f'<span class="stopped">Paused: {e(", ".join(now["alone"]))}</span>' if now["alone"] else ""
         standing += f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>' if now["ledger"] else ""
     return f'<a class="tab name" href="{e("/" + ("?" + urllib.parse.urlencode({"only": app}) if app else ""))}">Nyx</a>{number}{SIGN}{standing}'   # the style puts the mark before the name, over what is pressed there
 
 
-def halting(token, now):
-    """The button that stops everything, on every page while there is something to stop. Without a `token` there is none."""
-    return "" if not token or now and now["stop"] else button("stop", token, "Stop everything", "halt")
+def halting(token, now, app=""):
+    """The button that pauses one application, on its home; on every other page the one that pauses them all. Each says what it holds, and a terminal
+    alone takes it back. Without a `token` there is none, nor where it is paused."""
+    if not token or now and (now["stop"] or app and app in now["alone"]):
+        return ""
+    return button("stop", token, f"Pause {app}", "halt", app=app) if app else button("stop", token, "Pause all projects", "halt")
 
 
 DETAILS = '<a class="tab" href="/?view=details">Details</a>'   # it opens the tab that was open last
@@ -2985,7 +3022,7 @@ const begins_ = async () => {
     if (!sounds) sounds = new AudioContext();
     way = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true}}); if (!starts) return off("");
     await Promise.race([sounds.resume(), new Promise(done => setTimeout(done, 1500))]); if (!starts) return off("");
-    if (sounds.state !== "running") return off("Press Talk to go on talking.");   // the browser waits for a press
+    if (sounds.state !== "running") return off("Press Talk to go on talking.");   // the browser wants a press first
   } catch { return off("This window may not use the microphone. Allow it for this page, and press Talk again."); }
   starts = false;
   const ear = sounds.createScriptProcessor(4096, 1, 1), mine = call = {way, ear, words: [], line: null, hearing: 0, speaking: false, muted: store("muted") === "1", seen: null, turn: "", text: "", read: 0, heard: 0, told: "", into: false, last: Date.now(), quiet: 0, why: ""};
@@ -3478,7 +3515,7 @@ def handler(home, token, port, beside, window=None):
             if name in ("new", "needs"):
                 return "/?" + urllib.parse.urlencode({"only": app, "view": name})
             if name == "stop":
-                result = service.stop(home, service.owner(home))
+                result = service.stop(home, service.owner(home), app)
                 if result["result"] != "stopped":
                     raise chief.Refused(result["reason"])
                 return "/?" + urllib.parse.urlencode({"only": app, "view": "work", "said": f"{result['result']}: {result['reason']}"})
@@ -3602,7 +3639,11 @@ def handler(home, token, port, beside, window=None):
             elif self.path == "/judge":
                 result = service.judge(home, id, form.get("verdict", ""), " ".join(form.get("why", "").split())[:300], who)
             elif self.path == "/stop":
-                result = service.stop(home, who)
+                app = form.get("app", "")
+                result = service.stop(home, who, app or None)
+                if app:
+                    self.only = app
+                    return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "work", "said": f"{app} is paused. The other projects go on." if result["result"] == "stopped" else f"{result['result']}: {result['reason']}"}))
             elif self.path == "/run":   # the same as `nyx run <app> <job>`, started here and left to finish on its own
                 app, job = form.get("app", ""), form.get("job", "")
                 self.only = self.only or app if any((one["app"], one["job"]) == (app, job) for one in service.jobs(home)) else self.only   # back to the tab of the application whose job was run
@@ -3761,6 +3802,14 @@ def handler(home, token, port, beside, window=None):
                     with contextlib.suppress(RuntimeError):   # as above
                         self.take_up(app, "marketing")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/by-itself":   # its owner says what an account may post without their yes
+                import opening   # here, not at the top: it reads the modules this one does
+                app, count, bounds = form.get("app", ""), lambda name: int(form[name]) if re.fullmatch("[0-9]{1,3}", form.get(name, "")) else -1, None
+                if form.get("on") == "yes":
+                    never = [word.strip() for word in form.get("never", "").split(",") if word.strip()]
+                    bounds = {"after": count("after"), "a_day": count("a_day"), **({"hours": form["hours"].replace(" ", "")} if form.get("hours", "").strip() else {}), **({"never": never} if never else {}), "replies": form.get("replies") == "yes"}
+                result = opening.by_itself(home, app, form.get("output", ""), bounds, who)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": ("It posts by itself " if bounds else "From now on ") + f"{result['reason']}." if result["result"] == run.DONE else f"Not changed: {result['reason']}"}))
             elif self.path == "/listen":   # its owner lets what users write become work
                 import opening   # here, not at the top: it reads the modules this one does
                 app = form.get("app", "")

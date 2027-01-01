@@ -108,7 +108,7 @@ class InBrowser(Kept):
                     if view == "/":
                         self.assertLessEqual(tab.js("document.querySelector('.side header .stopped').getBoundingClientRect().right"), 360); self.assertLessEqual(tab.js("document.querySelector('.side .foot a').getBoundingClientRect().right"), 360)
                         self.assertTrue(tab.js("(() => { const one = document.querySelector('.side .foot a'), at = one.getBoundingClientRect(); return document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2) === one; })()"))   # nothing lies over it
-        for state, says, more in (("alone", "Halted alone: example, another. From the terminal: nyx resume", {"alone": ["example", "another"]}), ("ledger", "Ledger broken: line 12 does not follow from the one before it", {"ledger": ["line 12 does not follow from the one before it"]})):
+        for state, says, more in (("alone", "Paused: example, another", {"alone": ["example", "another"]}), ("ledger", "Ledger broken: line 12 does not follow from the one before it", {"ledger": ["line 12 does not follow from the one before it"]})):
             with unittest.mock.patch.object(service, "status", lambda *given, more=more, **named: real(*given, **named) | more): measured(state, says)
         for _ in range(2): service.stop(self.home, "the-owner")   # a second stop changes nothing
         measured("stopped", "Resume from the terminal: nyx resume")

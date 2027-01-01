@@ -24,14 +24,14 @@ class Typed(test_page_chief.Fixture):
     def test_what_leads_somewhere_leads_there(self):
         self.assertEqual(self.goes("/new"), "/?only=example&view=new"); self.assertEqual(self.goes("/needs"), "/?only=example&view=needs")
     def test_stop_halts_everything_and_nothing_typed_lets_it_run_again(self):
-        where = self.goes("/stop"); self.assertIn("said=stopped", where); self.assertRegex(self.ask("GET", where)[1], r'<p class="said" role="status">stopped: ')   # done, and drawn as done
+        where = self.goes("/stop"); self.assertFalse(self.home.stop_file.exists()); self.assertTrue(self.home.stop_of("example").exists()); self.assertIn("said=stopped", where); self.assertRegex(self.ask("GET", where)[1], r'<p class="said" role="status">stopped: ')   # done, and drawn as done
         self.assertIsNotNone(run.stopped(self.home, "example"))
         for words in ("/resume", "/restore notes", "/approve 1", "/reject 1", "/key set example x"):
             status, body, _, _ = self.send(words); self.assertEqual((status, self.field(body)), (200, words)); self.assertIn("there is no command", body)
         self.assertIsNotNone(run.stopped(self.home, "example")); self.assertEqual(self.heard(), (0, 0))
     def test_a_stop_holds_where_the_record_can_not_be_read(self):
         with unittest.mock.patch.object(chief, "open_item", side_effect=sqlite3.OperationalError("database is locked")): self.assertIn("said=stopped", self.send("/stop", about="0123")[2])
-        self.assertTrue(self.home.stop_file.exists())
+        self.assertTrue(self.home.stop_of("example").exists())
     def test_a_job_is_run_and_asked_as_the_terminal_does_it_and_once(self):
         with unittest.mock.patch.object(ui.run, "cycle") as cycle:
             job = service.jobs(self.home)[0]["job"]; where = self.goes(f"/run {job}"); self.assertIn("said=started", where); self.assertRegex(self.ask("GET", where)[1], r'<p class="said" role="status">started: ')
@@ -55,7 +55,7 @@ class Typed(test_page_chief.Fixture):
         self.assertFalse(self.home.stop_file.exists()); self.assertEqual(self.heard(), (0, 0))
     def test_a_path_is_words_for_the_chief_and_another_site_can_type_nothing(self):
         for words in ("/etc/hosts is read where?", "what does /stop do?", "/2 of them", "//"): self.assertIsNone(typed.read(words), words)
-        self.assertEqual(self.ask("POST", "/chief-ask", {"token": "guess", "only": "example", "text": "/stop"})[0], 403); self.assertFalse(self.home.stop_file.exists())
+        self.assertEqual(self.ask("POST", "/chief-ask", {"token": "guess", "only": "example", "text": "/stop"})[0], 403); self.assertFalse(self.home.stop_file.exists() or self.home.stop_of("example").exists())
         self.assertEqual(self.send("/stop", only="nobody")[0], 404); self.assertFalse(self.home.stop_file.exists())
     def test_the_list_beside_the_field_is_of_these_commands_and_hidden_until_one_is_typed(self):
         body = self.ask("GET", "/chief?only=example")[1]; self.assertIn('<div class="typed" id="typed" role="listbox" aria-label="Commands" hidden>', body)

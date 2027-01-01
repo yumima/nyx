@@ -113,7 +113,7 @@ import time
 import tomllib
 import urllib.parse
 
-from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, BUILDS_AT_ONCE, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
+from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, AUTO_A_DAY, AUTO_AFTER, AUTO_CONNECTORS, BUILDS_AT_ONCE, DELICATE, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
 
 def apps_file():
     """Where this computer lists its applications, one checkout per line: with the owner's settings, wherever those are kept."""
@@ -600,6 +600,35 @@ def cap_of(setting):
     return math.inf if cap == UNLIMITED else cap
 
 
+def minutes(hours):
+    """Two times of a day as the owner writes them, "08:00-20:00", in minutes of it; None where they are none."""
+    found = re.fullmatch(r"([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)", hours) if isinstance(hours, str) else None
+    begins, ends = (int(found[1]) * 60 + int(found[2]), int(found[3]) * 60 + int(found[4])) if found else (0, 0)
+    return (begins, ends) if begins != ends else None   # from eight to eight is no time or all of it: it is not said which
+
+
+def autopost_problem(table):
+    """What is wrong with the bounds within which the owner lets an account post without their yes, as what follows its name; "" where nothing is."""
+    if not isinstance(table, dict) or any(not isinstance(one, dict) for one in table.values()):
+        return " must be a table of output = its bounds"
+    for name, one in table.items():
+        if set(one) - {"at", "off", "after", "a_day", "hours", "never", "replies"}:
+            return f".{name} may hold only at, off, after, a_day, hours, never and replies"
+        for field, (least, most) in (("after", AUTO_AFTER), ("a_day", AUTO_A_DAY)):
+            if field in one and (type(one[field]) is not int or not least <= one[field] <= most):
+                return f".{name}.{field} must be a whole number, {least} to {most}"
+        if "hours" in one and minutes(one["hours"]) is None:
+            return f'.{name}.hours must be two times of a day, such as "08:00-20:00"'
+        if "never" in one and not (isinstance(one["never"], list) and all(isinstance(word, str) and word.strip() for word in one["never"])):
+            return f".{name}.never must be a list of words"
+        for field in ("replies", "off"):
+            if field in one and type(one[field]) is not bool:
+                return f".{name}.{field} must be true or false"
+        if "at" in one and not (isinstance(one["at"], str) and one["at"]):
+            return f".{name}.at must be the address of the account"
+    return ""
+
+
 def host_problems(host):
     """What is wrong with the owner's settings on this computer. An engine that isn't listed here can't be used."""
     if not isinstance(host, dict) or set(host) - {"owner", "heartbeat", "hidden", "builds_at_once", "voice", "engines", "applications"} or not isinstance(host.get("engines", {}), dict):
@@ -630,10 +659,10 @@ def host_problems(host):
     # deploy = "<command>", address = "<address>": how the owner puts it live, and where it then is. Only their own press runs it.
     # watch = "<address>": the monitor asks it beside the addresses the application names itself; written once it was put live there.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch", "autopost"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch", "autopost"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, autopost, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
@@ -647,6 +676,8 @@ def host_problems(host):
             return [f"applications.{name}.deploy must be the one command that puts it live"]
         if any(field in grant and not (isinstance(grant[field], str) and askable_address(grant[field])) for field in ("address", "watch")):
             return [f"applications.{name}: address and watch must each be an http or https address, with no sign-in in it"]
+        if "autopost" in grant and (wrong := autopost_problem(grant["autopost"])):
+            return [f"applications.{name}.autopost{wrong}"]
         if "alarm_to" in grant and not (isinstance(grant["alarm_to"], str) and re.fullmatch(r"[^\s@<>,;\"]+@[^\s@<>,;\"]+", grant["alarm_to"])):
             return [f"applications.{name}.alarm_to must be the one mail address an alarm goes to, and nothing beside it"]   # what stands there is not repeated: it is the owner's own
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):

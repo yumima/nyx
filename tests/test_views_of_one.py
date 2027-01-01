@@ -55,7 +55,7 @@ class Views(Two):
         answer = conn.getresponse(); answer.read(); conn.close()
         self.assertEqual(answer.status, 303); self.assertTrue(answer.getheader("Location").endswith("&only=another"), answer.getheader("Location"))
         service.stop(self.home, "the-owner", "another"); (self.home.config / "apps").write_text(f"{self.app}\n")
-        for path in ("/?only=another", "/?view=applications&only=another"): self.assertIn("Halted: ", self.ask(path)[1])   # something of it still waits: needs you, and halted is said
+        for path in ("/?only=another", "/?view=applications&only=another"): self.assertIn("Paused: ", self.ask(path)[1])   # something of it still waits: needs you, and halted is said
         (self.home.config / "apps").write_text(f"{self.app}\n{self.other}\n")
         for item in service.inbox(self.home, "another"): service.reject(self.home, item["id"], "the-owner")
         (self.home.config / "apps").write_text(f"{self.app}\n")
