@@ -105,7 +105,7 @@ def live_at(home, app, address):
         return False
     finally:
         st.db.close()
-    return now is not None and now["came"] == LIVE
+    return now is not None and now["came"] == LIVE and now.get("address", address) == address   # `watch` outlives the deployment that wrote it; an entry that does not say what was asked leaves it to `watch`
 
 
 def history(home, st, app):
@@ -167,7 +167,7 @@ def carried(home, app, commit, who, ask=None):
             again = any(one["commit"] == commit and one["came"] == LIVE for one in before)
             if not again and run.git(application.path, "rev-parse", application.ref) != commit:
                 return service.answer(run.REFUSED, "the main branch went on since you were shown it: look again")
-            entry = {"commit": commit, "at": time.time(), "came": RUNS, "why": "", "by": who, "words": "", "back": again}
+            entry = {"commit": commit, "at": time.time(), "came": RUNS, "why": "", "by": who, "words": "", "back": again, "address": address}   # the address it is asked at, "" where nobody looks
             def keep(**more):
                 entry.update(more)
                 with state.keeping(st) as record:
