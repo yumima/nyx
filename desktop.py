@@ -417,7 +417,7 @@ def ended_by_signal(end, *more):
             signal.signal(one, was)
 
 
-def run(home, port=8717, loop=True, show=show):
+def run(home, loop=True, show=show):
     """The page, the loop and the window, until the window is closed. The loop is `nyx run`, a program of its own: ended
     from here, it stops what it started, as it does when ended from a terminal. Closed while something is at work, the
     window comes back once, to ask. Where a window is open on this home already, that one is shown and nothing else is
@@ -430,10 +430,7 @@ def run(home, port=8717, loop=True, show=show):
         if address is None:
             for line in ops.settled(home):
                 print(line, file=sys.stderr)
-            try:
-                made = ui.server(home, port, window=shown)
-            except OSError:   # the port is taken, by anything else: this one serves its own
-                made = ui.server(home, 0, window=shown)
+            made = ui.server(home, window=shown)
             threading.Thread(target=made.serve_forever, daemon=True).start()
             here = f"{made.opens}&view="
             with contextlib.suppress(OSError):

@@ -695,10 +695,13 @@ def host_problems(host):
     # A coding engine with sealed = true is started in a room too: the folder of its task to change, `reads` to read,
     # `writes` for the folders of its own that it keeps its sessions in, the ports of this computer in `ports` to reach,
     # or with network = "open" whatever this computer reaches.
+    from engines import nyx_own as own_folders   # here, not at the top, for the same reason
     for name, table in [*((f"applications.{name}", grant) for name, grant in grants.items()), *((f"engines.{name}", engine) for name, engine in host.get("engines", {}).items() if isinstance(engine, dict))]:
         for option in ("reads", "writes"):
             if option in table and (not isinstance(table[option], list) or not all(isinstance(path, str) and path.startswith(("/", "~/")) for path in table[option])):
                 return [f"{name}.{option} must be a list of paths, each from / or from ~/"]
+            if any(pathlib.Path(path).expanduser().resolve() in (own, *own.parents) for path in table.get(option, ()) for own in own_folders()):   # the key of the open page is kept there, and the record
+                return [f"{name}.{option} holds Nyx's own record or settings: name the folders inside that are needed"]
         if "ports" in table and (not isinstance(table["ports"], list) or not all(type(port) is int and 0 < port < 65536 for port in table["ports"])):
             return [f"{name}.ports must be a list of port numbers"]
         if table.get("network", "open") != "open" or (name.startswith("engines.") and any(option in table for option in ("reads", "writes", "ports", "network")) and table.get("sealed") is not True):
@@ -1674,8 +1677,10 @@ def command(home, name, rest, run, service):
             over.set()
     if name == "ui" and (not rest or len(rest) == 1 and rest[0].isdigit()):
         import desktop, ui
-        made = ui.server(home, int(rest[0]) if rest else 8717)
+        made = ui.server(home, int(rest[0]) if rest else 0)
         print(f"{made.opens}  (this computer only, and only the browser you open this address with; Ctrl-C ends it)", flush=True)
+        if rest:
+            print("A port that is the same each time is less safe: a program that holds it while Nyx is off can leave a script in your browser that reads the next address.", flush=True)
         try:
             with desktop.ended_by_signal(lambda: sys.exit(0)):
                 made.serve_forever()

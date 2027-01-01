@@ -152,7 +152,7 @@ class Steps(Fixture):
                     if ends == "nyx desktop":
                         real, made = ui.server, []
                         with unittest.mock.patch.object(ui, "server", lambda *asked, **more: made.append(real(*asked, **more)) or made[-1]):
-                            desktop.run(self.home, 0, loop=False, show=lambda *asked, **more: press(made[-1]))
+                            desktop.run(self.home, loop=False, show=lambda *asked, **more: press(made[-1]))
                     else:
                         real = ui.server(self.home, 0); serve = real.serve_forever
                         def interrupted():

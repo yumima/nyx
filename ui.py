@@ -3430,7 +3430,7 @@ def chief_talk(home, token, app, said="", ended=lambda app: None, typed=None, fi
     word = "resting" if service.resting(stands["why"]) else stands["state"]
     spot = {"ready": "fine", "answering": "busy", "resting": "skip", "stopped": "off", "not set up": "skip"}.get(word, "")
     act = button("chief-stop", token, "Stop", "halt small", only=app) if under else "" if part == "head" else f'<details><summary>Clear</summary>{button("chief-clear", token, "Clear all that was said", "small", only=app)}</details>' if turns else ""   # opened first: it stands where Stop stood a moment ago
-    anew = "5;url=" + chief_at(app, part=part) if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
+    anew = "5;url=" + chief_at(app, part=part).lstrip("/") if said or unsure else "2"   # a refusal stands at its button's address, which can't be asked for again, and long enough to be read
     said_so_far = "" if part == "head" else f'<div class="turns">{"".join(map(not_yet, reversed(later)))}{"".join(map(one, reversed(turns)))}</div>'
     # the newest comes first and the sheet lays it at the bottom, where the list opens and stays while it grows, with no script
     return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Chief</title>'
@@ -3635,7 +3635,7 @@ def handler(home, token, port, beside, window=None, door="", base=""):
             if not self.local():
                 return self.send(403, "refused")
             if not self.came_in():   # as where Nyx was started anew under an open page: what was typed there is given back to copy
-                return self.send(403, shut(form.get("text", "") or form.get("idea", "")), framed=self.path in IN_FRAME)
+                return self.send(403, shut(form.get("text", "") or form.get("idea", "")), framed="/" + self.path.rpartition("/")[2] in IN_FRAME)   # also where it stands below an earlier start's folder
             if not secrets.compare_digest(form.get("token", ""), token):   # in the frame it is said too, as where Nyx was started anew under an open page
                 if self.path == "/chief-ask":   # the words are given back to copy, never in a form with this start's key: another site could have sent them
                     return self.send(403, given_back(home, "this page is of an earlier start of Nyx", form))
@@ -4160,8 +4160,9 @@ def handler(home, token, port, beside, window=None, door="", base=""):
     return Handler
 
 
-def server(home, port=8717, window=None):
-    """The page's server, bound to this computer only. `port` 0 picks a free one; `window` is what the page may ask of the window of `nyx desktop` it is shown in."""
+def server(home, port=0, window=None):
+    """The page's server, bound to this computer only, at a free port unless one is named: whoever held a port before could have left
+    a script in the browser (a service worker) that sees every address asked there, the next start's key too, before Nyx does. `window` is what the page may ask of the window of `nyx desktop` it is shown in."""
     made = http.server.ThreadingHTTPServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
     made.beside = Beside(home)   # whoever ends the server ends this too
     if window:

@@ -234,6 +234,9 @@ class Room(unittest.TestCase):
         for wrong in ({"reads": ["~/.agent"]}, {"ports": [1]}, {"network": "open"}, {"sealed": True, "network": "closed"}, {"sealed": True, "reads": ["relative"]}, {"sealed": True, "ports": ["80"]}, {"sealed": "yes"}):
             self.assertTrue(nyx.host_problems(host(**wrong)), wrong)
         self.assertTrue(nyx.host_problems({"owner": "o", "engines": {"m": {"kind": "model", "runs": "local", "sealed": True}}}))
+        for place in (run.Home.default().data, run.Home.default().data.parent, run.Home.default().config, "/"):   # the note with the open page's key, and the record
+            for option in ("reads", "writes"): self.assertIn("record or settings", " ".join(nyx.host_problems(host(sealed=True, **{option: [str(place)]}))), (option, place))
+        self.assertEqual(nyx.host_problems(host(sealed=True, reads=[str(run.Home.default().data / "apps" / "x")])), [])
         grant = lambda **more: {"owner": "o", "applications": {"a": more}}
         self.assertEqual(nyx.host_problems(grant(tests="sealed", reads=["~/tools"])), []); self.assertTrue(nyx.host_problems(grant(tests="closed"))); self.assertTrue(nyx.host_problems(grant(proposals="sealed")))
         self.assertEqual(run.serve({"prepare": [], "serve": "x", "ready_url": "http://127.0.0.1:1"}, self.folder, room=[])[0], None)
