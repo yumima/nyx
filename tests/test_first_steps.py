@@ -19,6 +19,7 @@ class Steps(Fixture):
     def setUp(self):
         Fixture.setUp(self)
         away = unittest.mock.patch.dict(os.environ, HOME=str(self.root)); away.start(); self.addCleanup(away.stop)   # the real home folder is never looked through
+        none = unittest.mock.patch("connect.models_here", return_value=[]); none.start(); self.addCleanup(none.stop)   # nor is a model that happens to run on this computer
         (self.home.config / "apps").write_text(""); self.host = self.home.config / "host.toml"
         self.server = ui.server(self.home, 0); self.port = self.server.server_address[1]
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
@@ -80,6 +81,9 @@ class Steps(Fixture):
         for name in ("claude-code", "grok-build"): self.assertIn(f'aria-label="Connect {name}">Connect</button>', body)
         with installed(False): body = self.seen()
         self.assertNotIn('action="/begin-engine"', body); self.assertIn("install Claude Code", body)
+    def test_a_model_that_runs_on_this_computer_has_a_button_too(self):
+        with installed(False), unittest.mock.patch("connect.models_here", return_value=["hearth"]): body = self.seen()
+        self.assertIn('aria-label="Connect hearth">Connect</button>', body)
 
     def test_an_agent_is_connected_only_when_it_did_its_try(self):
         meanwhile, after = self.trial("it is not signed in")
@@ -162,7 +166,7 @@ class Steps(Fixture):
     def test_a_model_with_a_key_is_refused_and_under_a_stop_nothing_is_started(self):
         with installed(), unittest.mock.patch.object(connect, "engine", side_effect=AssertionError("it was started")) as started:
             self.press("/begin-engine", engine="claude", key="the-key")
-            body = self.seen(); self.assertIn("Only a coding agent installed on this computer", body); self.assertNotIn("the-key", body); self.assertEqual(keys.held(self.home, "engines"), [])
+            body = self.seen(); self.assertIn("Only a coding agent or a model that is on this computer", body); self.assertNotIn("the-key", body); self.assertEqual(keys.held(self.home, "engines"), [])
             token = self.token(); self.home.stop_file.write_text("")
             self.assertEqual(self.ask("POST", "/begin-engine", {"token": token, "engine": "claude-code"})[0], 303)
             body = self.seen(); self.assertIn('<div class="said failed"><p>stopped: ', body); self.assertNotIn("Working:", body)

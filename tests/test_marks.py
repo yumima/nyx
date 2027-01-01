@@ -77,7 +77,7 @@ class Marks(Two):
         shown = lambda: re.search(r'<h3><span class="dot (\w+)"></span>Marketing<small>([^<]*)</small>', ui.launch(self.home, "token", "another")).groups()
         self.assertEqual(shown(), ("off", "off"))   # there is no such job yet
         for part, end in (("jobs", "md"), ("cases", "toml")): shutil.copy(self.other / f".nyx/{part}/post.{end}", self.other / f".nyx/{part}/marketing.{end}")
-        self.settings(lambda text: text + "[jobs.marketing]" + text.split("[jobs.post]")[1]); self.assertEqual(shown(), ("fine", "on"))
+        self.settings(lambda text: text + "[jobs.marketing]" + text.split("[jobs.post]")[1]); self.assertEqual(shown(), ("fine", "1 waiting for you"))   # what another job of it would post counts too
         self.settings(lambda text: text.replace("enabled = true", "enabled = false")); self.assertEqual(shown(), ("off", "switched off"))
     def test_an_engine_says_its_address_or_its_command_and_nothing_of_what_it_has_not(self):
         def told(*tables):

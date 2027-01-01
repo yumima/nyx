@@ -2131,6 +2131,11 @@ def by_chief(home, id, fingerprint, row):
                 return answer(run.REFUSED, "it is not the chief's to decide now")
             if row["label"] == FIX:
                 return fixed_by(home, st, application, found, nyx.CHIEF, row["engine"])
+            if row["label"] == AGAIN:
+                came = taken_again(home, st, application.config, found, nyx.CHIEF, row["engine"])
+                if came["result"] == run.DONE:
+                    st.say(f"again by chief/{found['id']}", str(decide.tried_again(st, found) + 1))
+                return came
             if row["label"] == MERGE and merging.at_host(home, application, found) and (held := at_the_host(home, st, application, found, fingerprint, row)):
                 return held
             st.say(f"by chief/{found['id']}", row["why"])
@@ -2170,7 +2175,8 @@ def back_by_chief(home, id, fingerprint, row):
             if run.stopped(home, found["app"]) is not None:
                 return answer(run.HELD, "Nyx is stopped")
             asks = need(home, found, apps)
-            if not asks.get("chief") or row["engine"] != asks["chief"] or not decide.no(row) or not decide.goes_back(st, application, found):
+            lacks = asks.get("lacks")   # work left to do, which Nyx sends back with what its review found and no engine is asked about
+            if lacks and (row["engine"] != asks["by"] or row["why"] != lacks) or not lacks and row["engine"] != asks.get("chief", "") or not decide.no(row) or not decide.goes_back(st, application, found):
                 return answer(run.REFUSED, "it is not the chief's to decide now")
             app, job, why = found["app"], found["job"], row["why"]
             if found["kind"] == "item":
@@ -2399,6 +2405,37 @@ def again_aside(home, st, found, who):
     return answer(run.DONE, next_run(home, config, found, row["job"]))
 
 
+def taken_again(home, st, config, found, who, engine=""):
+    """Have a plan of which no change came taken up once more, on the word of `who`, which the caller has looked at. The caller holds the record's lock."""
+    word, job, taken = taker(home, st, config, found)
+    if word != "nothing":
+        return answer(run.REFUSED, taken or "no job took it up yet")
+    if over(st, found):
+        return answer(run.REFUSED, "what it stands for is found no more, so there is nothing to build")
+    if taken_up_by(home, st, config, found) is None:
+        return answer(run.REFUSED, f"{job} no longer reads what {found['job']} makes, so nothing would take it up: ask for it anew")
+    held, first, why = run.held_back(st, found["app"], found)
+    if held == "skipped":   # it would be left out again, for the same reason
+        return answer(run.REFUSED, f"it was never tried, since it comes after item {first['id'][:8]}: {why}")
+    if found["content"].get("forgotten") is True:
+        return answer(run.REFUSED, "its words are no longer kept, so there is nothing to build from: ask for it anew")
+    tried = came_to_nothing(st, found["id"]) is not None
+    if held == "waits" and not tried:   # it would wait on, and leave the list all the same
+        return answer(run.REFUSED, why)
+    with st.whole():
+        run.answered(home, st, config, found, "again", who)
+        if isinstance(found["content"].get("after"), str):   # noted now: what it comes after may be forgotten before the next run
+            st.say(f"let-through/{found['id']}", "yes")
+        st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
+        row = st.set_aside_as(found["id"], job)
+        if row:   # one more try: ended the same way, it is set aside at once
+            st.once_more(row["app"], row["job"], row["input"], run.IN_A_ROW - 1)
+        st.set_item(found["id"], run.DONE, found["reason"], found["ref"])   # as of now: the 90 days its words are kept begin again
+        keep_cause(st, found["id"])
+        run.record(home, app=found["app"], job=found["job"], stage="again", item=found["id"], kind=found["kind"], by=who, **({"engine": engine} if engine else {}), reason=f"{job} is to take it up once more")
+    return answer(run.DONE, next_run(home, config, found, job))
+
+
 @recorded
 def again(home, id, who):
     """A person has a plan built again that a job took up and of which no pull request came, or whose pull request can't be merged as it is, a task tried again
@@ -2440,33 +2477,7 @@ def again(home, id, who):
             config = settings(run.applications(home), found["app"])
             if config is None or not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
-            word, job, taken = taker(home, st, config, found)
-            if word != "nothing":
-                return answer(run.REFUSED, taken or "no job took it up yet")
-            if over(st, found):
-                return answer(run.REFUSED, "what it stands for is found no more, so there is nothing to build")
-            if taken_up_by(home, st, config, found) is None:
-                return answer(run.REFUSED, f"{job} no longer reads what {found['job']} makes, so nothing would take it up: ask for it anew")
-            held, first, why = run.held_back(st, found["app"], found)
-            if held == "skipped":   # it would be left out again, for the same reason
-                return answer(run.REFUSED, f"it was never tried, since it comes after item {first['id'][:8]}: {why}")
-            if found["content"].get("forgotten") is True:
-                return answer(run.REFUSED, "its words are no longer kept, so there is nothing to build from: ask for it anew")
-            tried = came_to_nothing(st, found["id"]) is not None
-            if held == "waits" and not tried:   # it would wait on, and leave the list all the same
-                return answer(run.REFUSED, why)
-            with st.whole():
-                run.answered(home, st, config, found, "again", who)
-                if isinstance(found["content"].get("after"), str):   # noted now: what it comes after may be forgotten before the next run
-                    st.say(f"let-through/{found['id']}", "yes")
-                st.unsaw(found["app"], job, f"{found['job']}/{found['id']}")
-                row = st.set_aside_as(found["id"], job)
-                if row:   # one more try: ended the same way, it is set aside at once
-                    st.once_more(row["app"], row["job"], row["input"], run.IN_A_ROW - 1)
-                st.set_item(found["id"], run.DONE, found["reason"], found["ref"])   # as of now: the 90 days its words are kept begin again
-                keep_cause(st, found["id"])
-                run.record(home, app=found["app"], job=found["job"], stage="again", item=found["id"], kind=found["kind"], by=who, reason=f"{job} is to take it up once more")
-            return answer(run.DONE, next_run(home, config, found, job))
+            return taken_again(home, st, config, found, who)
         finally:
             st.db.close()
 

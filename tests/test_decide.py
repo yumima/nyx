@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The chief decides first about plans and changes, and the owner only what it can't: each yes it may give, and each it may not."""
-import json, pathlib, sys, unittest, unittest.mock
+import json, pathlib, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import decide, guard, nyx, run, service, suggest, ui
 import test_merging
@@ -26,7 +26,7 @@ class Wise:
     def ask(self, system, turns, **more):
         self.asked.append((system, turns)); shown = json.loads(turns[0]["content"])["inputs"][0]["text"]
         if self.says == "unsure": return json.dumps({"answer": "0", "why": "", "wrong_if": "", "missing": "which colour you want"})
-        want = ("Approve:", "Merge:", "Have it fixed:") if self.says == "yes" else ("Reject:",)
+        want = ("Approve:", "Merge:", "Have it fixed:", "Build it again:") if self.says == "yes" else ("Reject:",)
         number = next(line.split(":")[0] for line in shown.splitlines() if any(f": {one}" in line for one in want))
         return json.dumps({"answer": number, "why": "It does what was asked." if self.says == "yes" else "Say it and name the file.", "wrong_if": "it did not", "missing": ""})
 
@@ -82,6 +82,15 @@ class Decide(test_merging.Merging):
             self.assertEqual(run.held_back(st, "example", st.item("next"))[0], "waits")   # what comes after it is not given up
         self.record(told); self.assertEqual([one.group for one in ui.pieces(self.home, "example", service.needs(self.home)) if any(each["id"] == "p1" for each in one.items)], ["working"])
         self.record(lambda st: st.say("sent back/p1", "2")); item = self.good("2", **{"for": "p1"}); self.look(); self.assertEqual(self.status("2"), run.HELD); self.assertTrue(self.need_as(item)["yours"])
+    def test_a_plan_of_which_no_change_came_is_built_again_twice_on_the_chiefs_word_and_then_is_the_owners(self):
+        self.made("p1"); nothing = lambda: self.record(lambda st: (st.set_item("p1", run.DONE, "allowed"), st.saw("example", "fix", ["plan/p1"]), st.say("nothing/p1", json.dumps(["fix", "it changed no file", time.time()]))))
+        for turn in range(decide.BACK):
+            nothing(); self.assertFalse(self.need_as(service.item(self.home, "p1"))["yours"]); self.look(); self.assertEqual(self.record(lambda st: st.unseen("example", "fix", ["plan/p1"])), ["plan/p1"], turn)
+        nothing(); found = self.need_as(service.item(self.home, "p1")); self.assertTrue(found["yours"]); self.assertIn(service.AGAIN, self.labels(found)); self.look(); self.assertEqual(self.record(lambda st: st.unseen("example", "fix", ["plan/p1"])), [])
+        self.assertEqual([one["by"] for one in service.log(self.home, limit=None) if one["stage"] == "again"], [nyx.CHIEF] * decide.BACK)
+    def test_what_strangers_words_led_to_is_built_again_by_a_person_alone(self):
+        self.plan("p1", marks=("U", "P")); self.record(lambda st: (st.set_item("p1", run.DONE, "allowed"), st.saw("example", "fix", ["plan/p1"]), st.say("nothing/p1", json.dumps(["fix", "it changed no file", time.time()]))))
+        found = self.need_as(service.item(self.home, "p1")); self.assertTrue(found["yours"]); self.assertIn(service.AGAIN, self.labels(found)); self.look(); self.assertEqual(self.record(lambda st: st.unseen("example", "fix", ["plan/p1"])), [])
     def test_a_no_to_what_was_shown_in_part_or_changed_since_sends_nothing_back(self):
         self.wise.says = "no"; item = self.made(); need = self.need_as(item); row = {"engine": "wise", "came": suggest.SUGGESTED, "label": service.REJECT, "why": "x", "cut": ""}
         for bad, mark in ((row | {"cut": "change"}, item["fingerprint"]), (row | {"why": ""}, item["fingerprint"]), (row | {"engine": "other"}, item["fingerprint"]), (row, "0" * 64)): self.assertEqual(service.back_by_chief(self.home, "p1", mark, bad)["result"], run.REFUSED)
@@ -106,6 +115,14 @@ class Decide(test_merging.Merging):
     def test_a_change_whose_finish_line_is_not_met_is_the_owners(self):
         item = self.good(); review = {"done": ["it works"], "answers": [["does not hold", "no"]], "findings": [{"file": "a", "line": 1, "wrong": "it breaks"}], "why": "", "by": "critic", "garbled": False, "beyond": [], "missing": []}
         with unittest.mock.patch.object(service, "rests_on", lambda st, config, one: [{"what": "Finish line", "short": "0 of 1 points met", "look": True, "lines": []}]): self.left(item, "0 of 1 points met")
+    def test_a_change_with_work_left_goes_back_by_itself_and_is_never_merged_so(self):
+        review = {"done": ["it works", "it says so"], "answers": [["does not hold", "no word on the page"], ["holds", ""]], "findings": [{"file": "a", "line": 1, "wrong": "it breaks"}], "why": "", "by": "critic", "garbled": False, "beyond": [], "missing": []}
+        def lacking(id): item = self.good(id, **{"for": "p1"}); self.record(lambda st: st.note(id, f"review/{item['content']['commit']}", review)); return item
+        self.made("p1"); self.record(lambda st: (st.set_item("p1", run.DONE, "allowed"), st.saw("example", "fix", ["plan/p1"]))); item, main = lacking("1"), self.at()
+        found = self.need_as(item); self.assertFalse(found["yours"]); self.assertIn("no word on the page", found["lacks"]); self.assertNotIn("it says so", found["lacks"]); asked = len(self.wise.asked); self.look()
+        self.assertEqual((self.status("1"), self.at(), len(self.wise.asked)), (run.REJECTED, main, asked)); self.record(lambda st: self.assertIn("it breaks", run.tried_before(st, "example", "fix", {"id": "plan/p1", "item": "p1"}, self.home.host(), "wise")[0]))
+        review.update(answers=[["holds", ""], ["holds", ""]], findings=[]); self.record(lambda st: st.say("sent back/p1", "0")); item = lacking("3"); self.assertNotIn("lacks", self.need_as(item)); self.record(lambda st: st.edit_item("3", item["content"] | {"tests": "Totals: 0 passed, 1 failed, 0 didn't finish. Nothing was skipped."})); self.assertIn("1 failed", self.need_as(service.item(self.home, "3"))["lacks"])   # failing tests are work too
+        review.update(answers=[["does not hold", ""], ["holds", ""]]); self.record(lambda st: st.say("sent back/p1", str(decide.BACK))); item = lacking("2"); self.look(); self.assertEqual(self.status("2"), run.HELD); self.assertTrue(self.need_as(item)["yours"])   # not for ever: then its owner is asked
     def test_a_main_branch_that_changed_the_same_file_since_the_tests_is_the_owners(self):
         lines = [f"{one}\n" for one in range(40)]; (self.app / "long.txt").write_text("".join(lines)); self.commit("a long file"); self.good(); (self.app / "other.txt").write_text("x"); self.commit("another file"); self.look(); self.assertEqual(self.status("1"), run.DONE)   # another file is no reason
         item = self.good("2", files=(("long.txt", "".join([*lines[:-1], "last\n"])),)); (self.app / "long.txt").write_text("".join(["first\n", *lines[1:]])); self.commit("the same file"); before = self.at(); self.look(); self.assertEqual((self.status("2"), self.at()), (run.HELD, before)); found = self.need_as(service.item(self.home, "2")); self.assertTrue(found["yours"]); self.assertIn("not tested together", found["note"])

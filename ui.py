@@ -168,7 +168,9 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .crumbs { display: flex; flex-wrap: wrap; gap: .4rem; margin: 1.25rem 0 -.4rem; color: var(--soft); font-size: var(--t-s); } .crumbs a { color: inherit; }
 .composer { border: 1px solid var(--line); border-radius: 1rem; background: var(--card); box-shadow: 0 1px 2px rgb(0 0 0 / .04), 0 6px 20px rgb(0 0 0 / .05); } .composer:focus-within { border-color: var(--wire); } .composer textarea { display: block; width: 100%; min-height: 7.5rem; field-sizing: content; max-height: 45vh; padding: 1rem 1.1rem .5rem; border: 0; background: none; outline: none; resize: none; } .composer div { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .5rem .6rem .6rem .8rem; } .composer .chip { max-width: 60%; text-decoration: none; font-size: var(--t-s); background: none; } .composer button { padding: .35rem 1rem; border-radius: 1rem; }
 .goal { gap: .5rem; max-width: 40rem; } .goal .tick, .goal .options { margin: 0; padding: 0 1.1rem; font-size: var(--t-s); } .ask .tick { flex-direction: row; align-items: center; gap: .55rem; } .tick input { flex: none; } .tick small { color: var(--soft); } .options > summary { color: var(--soft); } .options > label { margin: .7rem 0; } .options label > small { color: var(--soft); } .goal textarea.lines { min-height: 3.2rem; font: 13px/1.5 ui-monospace, monospace; } .goal:not(:has([name=market]:checked)) .posts { display: none; } .unseen { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; min-height: 0; }
-.setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how input { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
+.in-short { margin: .6rem 0 .9rem; padding: .7rem .9rem; border-left: 3px solid var(--ink); background: var(--card); border-radius: var(--r-m); } .in-short b { display: block; font-size: .8rem; } .in-short small { opacity: .65; }
+.staff label { display: block; margin: .9rem 0 0; } .staff label small { display: block; opacity: .7; } .staff select { display: block; width: 100%; margin: .35rem 0; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); color: var(--ink); font: inherit; } .staff .only { margin: .35rem 0; }
+.setup .later { margin: 0; padding: 0; } .launch { margin-top: 1.25rem; } .part h3, .result h3 { color: var(--ink); } .how input:not([type=checkbox]) { width: 100%; box-sizing: border-box; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--paper); color: inherit; font: inherit; } .begin > ul.rows-of { padding: 0; margin-inline: auto; } .part { margin: 0 0 1rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .part h3 { display: flex; align-items: center; gap: .6rem; margin: 0 0 .5rem; font-size: 1rem; } .part h3 small { margin-left: auto; color: var(--soft); font-weight: 400; } .part p, .part li { overflow-wrap: anywhere; } .part ul:not(.rows-of, .tasks) { margin: .25rem 0 .75rem; padding-left: 1.1rem; } .part ul:has(> li > div) { list-style: none; padding: 0; } .part li:has(> div) { display: flex; gap: .6rem; align-items: baseline; } .part li div small { display: block; color: var(--soft); } .how { display: flex; flex-direction: column; gap: .75rem; margin: .5rem 0; } .how label { display: flex; flex-direction: column; gap: .3rem; font-weight: 500; } .how label small { color: var(--soft); font-weight: 400; } .how button { align-self: flex-start; } h3.or { margin: 2.25rem auto .75rem; font-size: 1rem; } a.go { display: inline-block; padding: .5rem 1rem; border-radius: var(--r-s); background: var(--ink); color: var(--paper); text-decoration: none; } .result { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); } .result h3 { margin: 0 0 .5rem; font-size: 1.1rem; } .result ul { list-style: none; margin: 0 0 .75rem; padding: 0; } .result li { display: flex; gap: .6rem; align-items: baseline; padding: .5rem 0; border-top: 1px solid var(--line); } .result li > div { flex: 1; min-width: 0; overflow-wrap: anywhere; } .result li div small { display: block; color: var(--soft); } .result p { margin: .35rem 0; overflow-wrap: anywhere; } .result form { margin-top: .75rem; } .way-of { display: flex; list-style: none; margin: 1.1rem 0 1.75rem; padding: 0; font-size: var(--t-s); color: var(--soft); } .way-of li { flex: 1; position: relative; padding-top: 1.1rem; } .way-of li:last-child { flex: none; } .way-of li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; box-sizing: border-box; width: .625rem; height: .625rem; border-radius: 50%; background: var(--paper); border: 1.5px solid var(--wire); } .way-of li:not(:last-child)::after { content: ""; position: absolute; left: .875rem; right: .25rem; top: .28rem; height: 1.5px; background: var(--line); } .way-of li.past::before { background: var(--ok); border-color: var(--ok); } .way-of li.past::after { background: var(--ok); } .way-of li.now::before { background: var(--tint); border-color: var(--tint); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tint) 14%, transparent); } .way-of li.busy::before { animation: beat 1.2s ease-in-out infinite; } .way-of strong { font-weight: 500; } .at-it { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--band); } .at-it p { margin: 0; } .at-it p + p { margin: .2rem 0 0; } .at-it .step { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .875rem; } .at-it p.files { margin-top: .5rem; font-size: .875rem; } .at-it details { margin-top: .5rem; } .at-it pre { margin: .4rem 0 0; max-height: 20rem; } .way-of li.now strong { color: var(--ink); font-weight: 600; } .way-of small { display: block; font-size: var(--t-s); }
 .tasks { list-style: none; margin: 0 0 1rem; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow: hidden; } .tasks > li + li { border-top: 1px solid var(--line); } .tasks > li > a, .tasks > li > details > summary { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .6rem; padding: .65rem 1rem; color: inherit; text-decoration: none; } .tasks > li > a:hover, .tasks > li > details > summary:hover { background: var(--band); } .tasks > li > details > summary { list-style: none; } .tasks > li > details > summary::-webkit-details-marker { display: none; } .tasks details { margin: 0; } .tasks .dot { align-self: center; margin: 0; } .tasks .no { color: var(--soft); font-variant-numeric: tabular-nums; } .tasks b { font-weight: 500; } .tasks small { color: var(--soft); } .tasks > li > details > summary small, .tasks small.held { grid-column: 2; } .tasks > li > details > summary::after { content: ""; grid-column: 3; grid-row: 1; align-self: center; padding: .17rem; border: solid var(--wire); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); } .tasks .task { padding: 0 1rem 1rem 2.7rem; } .tasks > li.on > a { background: var(--band); } .tasks > li.over { color: var(--soft); }
 .task h4 { margin: .9rem 0 .15rem; font-size: var(--t-s); font-weight: 500; color: var(--soft); } .task p { margin: 0; white-space: pre-wrap; } .task ul { margin: 0; padding-left: 1.1rem; } .task code { padding: 0 .25rem; border-radius: .25rem; background: var(--band); font-size: var(--t-s); }
 .choose { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; margin: 0 0 1.25rem; } .choose details { margin: 0; } .choose details[open] { flex: 1 0 100%; } .choose summary, .way summary { padding: .45rem 1rem; min-height: 2.25rem; border-radius: var(--r-s); border: 1px solid var(--line); list-style: none; width: fit-content; } .choose button, .choose summary, .way button, .way summary { line-height: 1.5; font-size: var(--t-m); } .choose summary::-webkit-details-marker, .way summary::-webkit-details-marker { display: none; } .choose .ask textarea, .way .ask textarea { min-height: 5rem; } .choose details[open] > summary, .way details[open] > summary { margin-bottom: .6rem; background: var(--pill); }
@@ -405,6 +407,11 @@ def careful(one):
     return "".join(f'<p class="{"meta" if line == suggest.SPEAKS else "closely"}">Nyx notes: {coded(line)}</p>' for line in one["careful"]) if one else ""
 
 
+def in_short(one):
+    """The whole matter in a few words, above all else that is said of an item: an engine's words, and marked as its."""
+    return f'<p class="in-short"><b>In short</b> {coded(one["short"])} <small>{e(one["engine"])}</small></p>' if one and one.get("short") else ""
+
+
 def suggested(one):
     """What suggest.of says of an item: the suggestion in one line and, folded, its reason and the rest of it; or why there is none. "" for None. Nyx's own sentences are of `careful`."""
     if one is None or one.get("missing") == suggest.NEXT:   # it comes by itself: nothing to tell yet
@@ -552,7 +559,7 @@ def card(home, token, item, apps):
         rest = two_lines(item, name) + (f"<details><summary>All of it</summary>{task(item['content']) if item['kind'] == 'item' else fields(item['content'])}</details>" if yes or len(name) > 120 else "")
     head = f'<h2>{cut(name, 120, coded)}</h2><p>{e(need["ask"])}</p>' if name else f'<h2>{e(need["ask"])}</h2>'
     change = f' · <a href="{e(service.linked(item["ref"]) or "/?item=" + item["id"])}"{OUT if service.linked(item["ref"]) else ""}>The change</a>' if item["kind"] == "pull-request" else ""
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one)}{answers(token, item, need, one)}{rest}'
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{in_short(one)}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one)}{answers(token, item, need, one)}{rest}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a>{change}</p></section>')
 
 
@@ -627,7 +634,7 @@ def whole(home, token, item, under=None, told_already=()):
             begins_ = f'<h2>{cut(title_of(item), 120, coded)}</h2><p>{e(need["ask"])}{there}</p>'
         else:
             begins_ = f'<h2>{e(asked)}{there}</h2>{f"<p>{e(more[:1].upper() + more[1:])}</p>" if more else ""}'
-        head = f'{begins_}{careful(one)}{noted(need)}{based(item)}{suggested(one)}{"" if hand else answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
+        head = f'{begins_}{in_short(one)}{careful(one)}{noted(need)}{based(item)}{suggested(one)}{"" if hand else answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
         size = "h2" if under is None else "h3"
@@ -1428,7 +1435,10 @@ def launch(home, token, app, said=""):
     st = home.state()
     try:
         out = outage.now(home, st, app)
-        at, posts = deploy.stands(home, st, application), [one for one in st.items(app=app) if one["job"] == "marketing"]
+        config = application.config
+        writes = {name for name, one in config["jobs"].items() if name == "marketing" or set(one["makes"]) & set(config.get("outputs", {}))}   # who speaks to the public for it
+        at, every = deploy.stands(home, st, application), st.items(app=app)
+        posts, reports = [one for one in every if one["job"] in writes], [one for one in every if one["job"] == "feedback"]
     finally:
         st.db.close()
     told = f'<div class="said" role="status">{e(said)}</div>' if said else ""
@@ -1463,9 +1473,13 @@ def launch(home, token, app, said=""):
     import opening   # here, not at the top: it reads the modules this one does
     if job is None and service.nyx.settings_folder(application.path, home.config / "apps").resolve() != opening.place(home, app).resolve():   # Nyx writes in no settings but those it keeps
         market = part("off", "Marketing", "off", '<p class="meta">Its settings are in a repository of their own. A job that writes posts is added there, in .nyx/app.toml.</p>')
+    elif (ready_ := opening.account_ready(application))[0]:
+        market = part("skip", "Marketing", "connected", f'<p><a href="{e(ready_[1])}"{OUT}>{e(ready_[1])}</a></p><p class="meta">An agent writes posts from what the application can do, and answers what people write there. Each waits for your yes, and then Nyx sends it.</p>'
+                      + button("market-on", token, "Write the first post", "go", f"Switch on {ready_[0]} for {app}", app=app))
     elif job is None:
         market = part("off", "Marketing", "off", f'<p class="meta">An agent writes posts from what the application can do. Each one waits for your yes.</p><form class="how" method="post" action="/market"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">'
-                      '<label>Your account <small>may stay empty: then posts are drafts</small><input type="text" name="posts" maxlength="150" spellcheck="false" autocapitalize="none" placeholder="https://x.com/name"></label><button>Write the first post</button></form>')
+                      '<label>Your account <small>may stay empty: then posts are drafts</small><input type="text" name="posts" maxlength="150" spellcheck="false" autocapitalize="none" placeholder="https://x.com/name"></label><button>Write the first post</button></form>'
+                      f'<p class="meta">Here you post them yourself. To have Nyx send them after your yes, connect the account in a terminal: <code>nyx connect account {e(app)} &lt;address&gt;</code></p>')
     else:
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
         listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
@@ -1475,7 +1489,51 @@ def launch(home, token, app, said=""):
     rows = "".join(f'<li><span class="dot {"wrong" if one["down"] else "fine" if one["answered"] else "skip"}"></span><div><b>{e(one["address"])}</b><small>{e(service.uptime(one))}, last 7 days</small></div></li>' for one in watched)
     ops_ = part("wrong" if any(one["down"] for one in watched) else "fine" if watched else "skip", "Operations", "down" if any(one["down"] for one in watched) else "watched" if watched else "nothing to watch yet",
                 f"<ul>{rows}</ul>{staying(home, token, app)}" if watched else '<p class="meta">Once it is live at an address, Nyx asks that address every five minutes and tells you when it is down.</p>')
-    return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{ops_}</div>'
+    # what its users write
+    said_, where_, does = [one for one in reports if one["status"] != run.REJECTED], opening.listens(config), opening.hands(home)
+    if "feedback" in config["jobs"]:
+        listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(title_of(one), 120, coded)}</b><small>{e(one["status"])}</small></a></li>' for one in said_[-3:][::-1])
+        users = part("fine" if config["jobs"]["feedback"]["enabled"] else "off", "Your users", f'{len(said_)} report{"" if len(said_) == 1 else "s"}' if config["jobs"]["feedback"]["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing was reported yet. Nyx looks once an hour.</p>')
+    elif service.nyx.settings_folder(application.path, home.config / "apps").resolve() != opening.place(home, app).resolve() or "planner" not in config["jobs"]:
+        users = ""
+    else:
+        choose = ('<label>Where they write <select name="where">' + "".join(f'<option value="{e(one)}">{e(config["sources"][one]["location"])}</option>' for one in where_) + "</select></label>") if where_ else \
+            '<label>Where they write <small>the issues of a project at GitHub, or a feed</small><input type="text" name="where" maxlength="150" required spellcheck="false" autocapitalize="none" placeholder="https://github.com/you/shop/issues"></label>'
+        users = part("off", "Your users", "off", f'<p class="meta">What users write is sorted into reports, and what they need is planned as work. Nothing of it is built or merged without your own yes.</p><form class="how" method="post" action="/listen"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">{choose}'
+                     + (f'<label class="tick"><input type="checkbox" name="leave" value="yes" required><span>{e(spoken_of(does["outside"]))} may read what they write <small>outside this computer, through your own sign-in</small></span></label>' if does["outside"] else "") + "<button>Turn it into work</button></form>")
+    return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{ops_}{users}</div>'
+
+
+def team_view(home, token, app, said=""):
+    """Who does what for an application now: each job with the engine that does it and the one Nyx would take, and how many tasks are built side by side. One press writes all of it."""
+    import decide   # here, not at the top: it reads the modules this one does
+    import staff
+    told = f'<div class="said" role="status">{e(said)}</div>' if said else ""
+    application, host = run.applications(home).get(app), home.host() or {}
+    if application is None or application.config is None:
+        return '<h2>Team</h2><p class="stopped">Its settings can&#x27;t be used now.</p>'
+    found, known, grant = staff.suggested(home, app), staff.records(home, app), host.get("applications", {}).get(app, {})
+    rows, builders = "", False
+    for job, one in found.items():
+        now, offered = grant.get("engines", {}).get(job, ""), [(name, "") for name in one["could"]]
+        builds = staff.builds(application.config, job)
+        builders = builders or builds
+        by = by_engine(home, app, application.config, job) or "nobody can now"
+        does_ = f"{one['why']}." if one["engine"] else "No engine that is connected may do this."
+        kept = "; ".join(f"{spoken_of([name])} so far: {staff.said(known[name])}" for name in one["could"] if name in known) if builds else ""
+        only = len(offered) < 2
+        choice_ = f'<span class="only">{e(by)}</span>' if only and not now else picked("job." + job, [("", "Nyx chooses" if now else f"Nyx chooses: {by}"), *offered], now, one["engine"])
+        first = "The only one that can." if only and one["engine"] else f"Suggested: {spoken_of([one['engine']])}, {does_}" if one["engine"] else does_
+        rows += f'<label><b>{e(job)}</b><small>{e(application.config["jobs"][job]["purpose"])}</small>{choice_}<small>{e(first)}{e(" " + kept + "." if kept else "")}</small></label>'
+        if builds and len(offered) > 1:
+            rows += f'<label><b>{e(job)}, second</b><small>takes over the tasks the plan calls hard, and what the first can&#x27;t finish</small>{picked("spare." + job, [("", "Nobody"), *offered], grant.get("spare", {}).get(job, ""), one["spare"])}</label>'
+    chief, chiefs = grant.get("chief", ""), [(name, "") for name, table in staff.ready(home).items() if staff.judges(table)]
+    if chief and len(chiefs) > 1:
+        rows += f'<label><b>chief</b><small>approves plans, reviews and merges changes</small>{picked("chief", chiefs, decide.chief_of(host, app) or chief, "")}</label>'
+    if builders and any(table["runs"] == "outside" for table in staff.ready(home).values()):
+        most = service.nyx.TASKS_AT_ONCE
+        rows += f'<label><b>Tasks at the same time</b><small>as many as the plan has that need nothing of each other, and this computer has room for; about {staff.together()} here. Each is an agent of its own. A model on this computer takes one at a time.</small>{picked("at_once", [(str(number), f"up to {number}" if number > 1 else "one") for number in range(1, most + 1)], str(grant.get("at_once", 1)), str(staff.together()))}</label>'
+    return f'<h2>Team</h2>{told}<p class="meta">Which engine does which work. A change holds from the next piece of work on.</p><form class="staff how" method="post" action="/team"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">{rows}<button>Save</button></form>'
 
 
 def brief(one):
@@ -1514,6 +1572,7 @@ def under_way(home, one):
         st.db.close()
     config = service.settings(run.applications(home), app)
     makes = config["jobs"].get(one.who, {}).get("makes", ()) if config else ()
+    engine = by_engine(home, app, config, reads or one.who)
     import decide   # here, not at the top: it reads the modules this one does
     chief = decide.chief_of(home.host(), app)
     does, then = ((f"is reading the change that {one.who} made", "Nothing to do now. What it finds wrong is told with the change.") if reads
@@ -1527,8 +1586,21 @@ def under_way(home, one):
     said = service.output(home, app, name) if name else None
     begun = at_it.get("review since", since)
     for_ = "" if begun is None else " · just begun" if time.time() - begun < 60 else f" · {took(max(90, time.time() - begun))}"
-    return (f'<div class="at-it" role="status"><p><span class="dot busy"></span><b>{e(reads or one.who)}</b> {does}{for_}</p>'
+    return (f'<div class="at-it" role="status"><p><span class="dot busy"></span><b>{e(reads or one.who)}</b>{f" ({e(engine)})" if engine else ""} {does}{for_}</p>'
             f'{f"<p>Now {e(held)}: it goes on by itself.</p>" if (held := service.no_room(home, app)) else ""}<p class="meta">{then}{f" Last time it took {took(before[-1])}." if before and not reads else ""}</p>{so_far(service.touched(home, app, name) if name else None, said)}</div>')
+
+
+def by_engine(home, app, config, job):
+    """Which engine does this job, as a person calls it, and whether it is on this computer; "" where that can't be told."""
+    host = home.host() or {}
+    if not config or job not in config["jobs"]:
+        return ""
+    st = home.state()
+    try:
+        name = service.engine_of(engines.available(host, home), job, config, host, st, app)["engine"]
+    finally:
+        st.db.close()
+    return (spoken_of([name]) + (", on this computer" if host["engines"][name]["runs"] == "local" else "")) if name else ""
 
 
 def so_far(files, said):
@@ -1585,6 +1657,8 @@ def tasks_of(one, inbox, item, waits):
                       else ("busy", "building") if plan["id"] == building else ("skip", "to do") if not change and plan["status"] == run.DONE else ("skip" if about["status"] in service.OPEN else "", about["status"]))
         here = item is not None and item["id"] in (plan["id"], about["id"])
         held = "" if here else waits.get(plan["id"], "")   # a sentence, which goes under the title, not beside it
+        if held.endswith(("no pull request was made for it yet", "its pull request is not merged yet")) and any(f"waits for {title_of(other)[:80]!r}: " in held for other in plans):
+            held = ""   # it waits for one above it in this very list, which is taken in its order
         rows.append(f'<li class="{"on" if here else ""}"><a href="/?item={e(about["id"])}"{" aria-current=true" if here else ""}><span class="dot {dot}"></span><b>{cut(title_of(plan), 120, coded)}</b><small{" class=held" if held else ""}>{e(held or state)}</small></a></li>')
     return f'<ol class="tasks">{"".join(rows)}</ol>', shown
 
@@ -1653,6 +1727,7 @@ def at_work_now(home, app, one):
 
 PLUS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>'
 ROCKET = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.500M4 7.500l4-4 4 4M3 13.500h10"/></svg>'
+PEOPLE = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8.200 5.500a2.200 2.200 0 1 1-4.400 0a2.200 2.200 0 0 1 4.400 0M2 13c.300-2.500 1.800-3.700 4-3.700s3.700 1.200 4 3.700M10.500 3.400a2.200 2.200 0 0 1 0 4.200M11.700 9.500c1.400.500 2.200 1.700 2.400 3.500"/></svg>'
 WORDS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11v7.500h-6l-3 2.500v-2.500h-2z"/></svg>'
 
 
@@ -1676,7 +1751,7 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
     mine = next((one for one in found if one["name"] == app), None)
     wrong = [] if work is None else [UNLISTED] if mine is None else [f'Halted: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
     return (f'<div class="side"><header>{brand(now, inbox, chosen)}</header><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app, True)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
-            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now)}</div></div>')
+            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now)}</div></div>')
 
 
 def cannot(home, app):
@@ -1923,10 +1998,11 @@ def name_step(home, token, doing):
 def engine_step(home, token, doing):
     """The coding agents installed here, each with a button that tries and connects it; one with a key is the terminal's."""
     import connect   # here, not at the top: it reads the modules this one does
-    here = connect.agents_here()
-    if here:
+    here, near = connect.agents_here(), connect.models_here()
+    if here or near:
         agents = ('<ul class="rows-of">' + "".join(f'<li class="agent-row"><b>{e(spoken_of([name]))}</b>{button("begin-engine", token, "Connect", "go", "Connect " + name, engine=name)}</li>' for name in here)
-                  + '</ul><p class="meta">It uses the sign-in you already have. Connecting tries it twice, which can take a few minutes.</p>')
+                  + "".join(f'<li class="agent-row"><b>{e(spoken_of([name]))}<small> a model on this computer</small></b>{button("begin-engine", token, "Connect", "" if here else "go", "Connect " + name, engine=name)}</li>' for name in near)
+                  + '</ul><p class="meta">' + ("A coding agent uses the sign-in you already have. " if here else "") + "Connecting tries it, which can take a few minutes." + (" With both, the coding agent plans and reviews, and the model here builds." if here and near else "") + "</p>")
     else:
         agents = ("<p>No coding agent Nyx knows is found on this computer.</p>"
                   + "".join(f"<p>{e(name)}: " + re.sub("`(.+?)`", r"<code>\1</code>", e(connect.HOW[name])) + "</p>" for name in connect.AGENTS) + '<p><a href="/">Look again</a></p>')
@@ -2005,6 +2081,50 @@ def spoken_of(names):
     return " and ".join(dict.fromkeys(" ".join(word.capitalize() for word in name.removesuffix("-strong").split("-")) for name in names))
 
 
+def team(home, token):
+    """Who does the work of a project that is begun now, a line for each, and those of this computer that could be connected to it."""
+    import connect   # here, not at the top: it reads the modules this one does
+    import opening
+    does, there = opening.hands(home), {name.removesuffix("-strong") for name in connected(home)}
+    called = lambda name: e(spoken_of([name])) + ("<small> on this computer</small>" if name in connect.LOCAL else "")
+    rows = [(does["plans"], "plans"), (does["chief"], "is the chief: reviews, merges and checks the result"), (does["builds"], "builds what is planned")]
+    whose = {}
+    for name, what in rows:
+        if name:
+            whose.setdefault(spoken_of([name]), (name, []))[1].append(what)
+    lines = "".join(f'<li class="agent-row"><b>{called(name)}</b><span>{e(", ".join(what))}</span></li>' for name, what in whose.values())
+    more = "".join(f'<li class="agent-row"><b>{called(name)}</b>{button("begin-engine", token, "Connect", "", "Connect " + name, engine=name)}</li>' for name in (*connect.agents_here(), *connect.models_here()) if name not in there)
+    return f'<ul class="rows-of team" aria-label="Who does the work">{lines}{more}</ul>' if lines else ""
+
+
+ROLES = ("plans", "chief", "builds", "spare", "at_once")   # what the form that begins a project asks of who does what
+
+
+def picked(name, offered, now, suggested_, says=spoken_of):
+    """A choice among engines, the suggested one marked."""
+    return f'<select name="{e(name)}">' + "".join(f'<option value="{e(one)}"{" selected" if one == now else ""}>{e(words or says([one]))}{" (suggested)" if one == suggested_ else ""}</option>' for one, words in offered) + "</select>"
+
+
+def who_does_what(does, typed):
+    """Who does what in a project that is begun now: each role with the engine Nyx suggests and why, for the owner to change."""
+    import opening   # here, not at the top: it reads the modules this one does
+    import staff
+    names = lambda listed: [(one, "") for one in dict.fromkeys(filter(None, listed))]
+    def role(name, words, why, offered, suggested_):
+        return f'<label>{words} {picked(name, offered, typed.get(name) or suggested_, suggested_)}<small>{e(why)}</small></label>' if len(offered) > 1 else ""
+    could = [does["builds"], *does["others"]]
+    rows = (role("plans", "Plans the work", "a strong one: everything after rests on the plan", names(does["models"]), does["plans"])
+            + role("chief", "Reviews and merges", "a strong one that only reads, and another than the one that builds", names(does["chiefs"]), does["chief"])
+            + role("builds", "Builds", does["why"], names(could), does["builds"])
+            + (role("spare", "Takes over what is hard", "and what the first one can't finish", [*names([does["spare"], *could]), (opening.NOBODY, "Nobody")], does["spare"] or opening.NOBODY) if len(could) > 1 else ""))
+    most = staff.together() if does["outside"] else 1
+    if does["outside"]:
+        rows += role("at_once", "Tasks at the same time", "where the plan has that many that need nothing of each other; this computer has room for " + str(most), [(str(number), f"up to {number}" if number > 1 else "one") for number in range(1, service.nyx.TASKS_AT_ONCE + 1)], str(most))
+    who = [(spoken_of([does[one]]), what) for one, what in (("plans", "plans"), ("chief", "reviews"), ("builds", "builds"), ("spare", "takes over what is hard")) if does[one]]
+    team = "; ".join(f"{name} {run.listed([what for other, what in who if other == name], str)}" for name in dict.fromkeys(name for name, _ in who))   # the suggestion in one line, to open and change
+    return f'<details class="options staff"{" open" if any(typed.get(one) for one in ROLES) else ""}><summary>{e(team)}</summary>{rows}</details>' if rows else ""
+
+
 def idea_step(home, token, typed=None):
     """A project from an idea alone: one field, and what else there is to say folded under it. "" while an engine is missing, which the list below says."""
     import opening   # here, not at the top: it reads the modules this one does
@@ -2016,7 +2136,7 @@ def idea_step(home, token, typed=None):
     return (f'<form class="ask goal" method="post" action="/new"><input type="hidden" name="token" value="{e(token)}">'
             f'<div class="composer"><textarea name="idea" maxlength="{opening.GOAL}" required autofocus aria-label="What do you want to build?" placeholder="Describe your idea: who it is for and what it does">\n{e(typed.get("idea", ""))}</textarea><div><span></span><button>Start building</button></div></div>'
             + (tick("leave", f"{spoken_of(does['outside'])} may read this project's code", "outside this computer, through your own sign-in", True) if does["outside"] else "")
-            + f'<details class="options"{" open" if any(typed.get(name) for name in ("name", "where", "market", "mine")) else ""}><summary>Options</summary>'
+            + who_does_what(does, typed) + f'<details class="options"{" open" if any(typed.get(name) for name in ("name", "where", "market", "mine")) else ""}><summary>Options</summary>'
             f'<label>Name <input type="text" name="name" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="from your words" value="{e(typed.get("name", ""))}"></label>'
             f'<label>Folder <input type="text" name="where" maxlength="300" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="{e(shortened(opening.beside(home)))}" value="{e(typed.get("where", ""))}"></label>'
             + (tick("mine", "Ask me each time", "you approve every plan and every merge yourself") if does["chief"] else "") + tick("market", "Write posts about it", "each waits for your yes, and you post it")
@@ -2059,7 +2179,7 @@ def goal_step(home, token, folder, typed=None):
             f'<div><a class="chip" href="/?view=add&amp;in=~" title="{e(shortened(pathlib.Path(seen["folder"])))}, branch {e(seen["branch"])}. Choose another">{e(seen["name"])}</a><button>Make a plan</button></div></div>'
             + (tick("leave", f"{spoken_of(does['outside'])} may read this project's code", "outside this computer, through your own sign-in", True) if away else "")
             + (f'<p class="meta">A chief agent approves the plan and merges what passes into {e(seen["branch"])}. It asks you only what it can\'t decide.{"" if does["second"] else " It is the same model as the planner: connect a second agent for an independent check."}</p>' if does["chief"] else "")
-            + f'<details class="options"{" open" if typed else ""}><summary>{e(found)} · Options</summary>'
+            + who_does_what(does, typed) + f'<details class="options"{" open" if typed else ""}><summary>{e(found)} · Options</summary>'
             f'<label>Test commands <small>one a line, run here for each change</small><textarea class="lines" name="tests" rows="2" spellcheck="false">\n{e(tests)}</textarea></label>'
             + (tick("github", "Open pull requests", f"at {seen['repo']}, where you merge them; a main branch that requires no review is accepted") if seen["repo"] else "")
             + (tick("mine", "Ask me each time", "you approve every plan and every merge yourself") if does["chief"] else "")
@@ -2090,7 +2210,7 @@ def begin(home, token, doing, within=None):
     told = "".join(note(doing, key, None if key == "project" and doing.folder else bool(done.get(key))) for key in steps)   # a survey or a draft that went well is said, though no project is added yet
     body = "" if doing.working else project_step(home, token, doing, within) if first == "project" else {"name": name_step, "engine": engine_step}[first](home, token, doing)
     asks = GOAL_ASKED if first == "project" and doing.folder and within is None and not doing.working else "Connecting your agent" if doing.working and doing.step == "engine" else ASKS[first]
-    return f'<section class="begin" aria-label="How to begin"><ol class="setup">{row}</ol><h2>{asks}</h2>{told}{body}</section>'
+    return f'<section class="begin" aria-label="How to begin"><ol class="setup">{row}</ol><h2>{asks}</h2>{told}{body}{team(home, token) if first == "project" and not doing.working and within is None and not doing.folder else ""}</section>'
 
 
 def unmet(line):
@@ -2265,7 +2385,7 @@ def keep_chosen(drawn, only):
 
 HOOD = {"applications": "Projects", "pipeline": "Pipeline", "agents": "Agents", "changes": "Changes", "system": "System", "connections": "Setup"}   # what the details show, as the page's title calls it
 TABS = {"agents": "agents", "pipeline": "agents", "changes": "changes", "connections": "connections", "applications": "connections", "system": "connections"}   # the tab each of them stands under: three are enough to choose from, and the others are reached from within
-AT_HOME = ("needs", "work", "new", "done", "chief", "launch")   # what an application's home is asked for by name; "work" is the home itself
+AT_HOME = ("needs", "work", "new", "done", "chief", "launch", "team")   # what an application's home is asked for by name; "work" is the home itself
 
 
 def renews(seconds):
@@ -2377,6 +2497,8 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
     elif view == "launch":
         middle, named, on = launch(home, token, app, said), ("Launch", app), "launch"
         moving = moving or 'class="dot busy"' in middle
+    elif view == "team":
+        middle, named, on = team_view(home, token, app, said), ("Team", app), "team"
     elif view == "done":
         done = [one for one in work if one.group == "done"]
         middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120, coded)}</a><br><small>{e(one.who)} · {e(one.how)}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
@@ -3337,8 +3459,8 @@ def handler(home, token, port, beside, window=None):
                         except connect.Refused as error:
                             return False, [*said, f"{one} is not connected: {error}", f"{name} is connected and can build; press again to try the one that plans." if said else "Nothing was changed."]
                     return True, [f"{spoken_of([name])} is connected."]
-                if name not in connect.agents_here():
-                    beside.tell("engine", False, "Only a coding agent installed on this computer is connected here; nothing was changed.")
+                if name not in (*connect.agents_here(), *connect.models_here()):
+                    beside.tell("engine", False, "Only a coding agent or a model that is on this computer is connected here; nothing was changed.")
                 elif stop is not None:   # under a stop no engine is asked
                     beside.tell("engine", False, f"stopped: {stop}")
                 else:
@@ -3371,11 +3493,11 @@ def handler(home, token, port, beside, window=None):
                     beside.tell("project", False, "That project is not the one chosen here: choose it again. Nothing was opened.")
                     return self.back("/?view=add")
                 try:
-                    done = opening.opened(home, folder, plain("goal"), plain("tests").splitlines(), ticked("leave"), ticked("github"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"))
+                    done = opening.opened(home, folder, plain("goal"), plain("tests").splitlines(), ticked("leave"), ticked("github"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"), team={name: plain(name) for name in ROLES})
                 except state.Busy:
                     done = {"app": "", "lines": ["the record is in use on this computer; try again in a moment"]}
                 if not done["app"]:
-                    beside.tell("project", False, "Nothing was opened.", *done["lines"], typed={name: plain(name) for name in ("goal", "tests", "github", "market", "posts", "leave", "mine")})
+                    beside.tell("project", False, "Nothing was opened.", *done["lines"], typed={name: plain(name) for name in ("goal", "tests", "github", "market", "posts", "leave", "mine", *ROLES)})
                     return self.back("/?view=add")
                 beside.forget()
                 self.take_up(done["app"], *(one for one, _ in done["asks"]))
@@ -3431,6 +3553,14 @@ def handler(home, token, port, beside, window=None):
                     return self.lost(403, "refused: this computer has no owner yet", "")
                 said, ok = ops.stay_on(home, pathlib.Path(__file__).with_name("nyx.py"), form.get("on") == "yes")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": form.get("app", ""), "view": "launch", "said": said if ok else f"Not changed: {said}"}))
+            elif self.path == "/team":   # its owner says which engine does which work
+                import staff   # here, not at the top: it reads the modules this one does
+                app, now = form.get("app", ""), home.host() or {}
+                grant, of = now.get("applications", {}).get(form.get("app", ""), {}), lambda kind: {name.removeprefix(kind): value for name, value in form.items() if name.startswith(kind)}
+                changed = lambda kind, kept: {job: name for job, name in of(kind).items() if name != kept.get(job, "")}   # only what the owner changed is written
+                number = form.get("at_once", "")
+                result = staff.chosen(home, app, who, changed("job.", grant.get("engines", {})), changed("spare.", grant.get("spare", {})), form.get("chief") if form.get("chief") and form["chief"] != grant.get("chief") else None, int(number) if re.fullmatch("[0-9]{1,3}", number) and int(number) != grant.get("at_once", 1) else None)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "team", "said": "Saved." if result["result"] == run.DONE else f"Not changed: {result['reason']}"}))
             elif self.path == "/market":   # its owner switches on the job that writes posts, and asks for the first
                 import opening   # here, not at the top: it reads the modules this one does
                 app = form.get("app", "")
@@ -3439,15 +3569,28 @@ def handler(home, token, port, beside, window=None):
                     with contextlib.suppress(RuntimeError):   # no thread can be started: the asking is kept, and the loop takes it up
                         self.take_up(app, "marketing")
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/market-on":   # its owner lets the account that was connected in a terminal be posted from, each post after their yes
+                import opening   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = opening.posting(home, app, who)
+                if result["result"] == "asked":
+                    with contextlib.suppress(RuntimeError):   # as above
+                        self.take_up(app, "marketing")
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": "The first post is being written." if result["result"] == "asked" else f"{result['result']}: {result['reason']}"}))
+            elif self.path == "/listen":   # its owner lets what users write become work
+                import opening   # here, not at the top: it reads the modules this one does
+                app = form.get("app", "")
+                result = opening.listened(home, app, form.get("where", ""), form.get("leave") == "yes", who)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": f"{result['reason']}." if result["result"] == run.DONE else f"{result['result']}: {result['reason']}"}))
             elif self.path == "/new":   # a project from an idea alone
                 import opening   # here, not at the top: it reads the modules this one does
                 plain, ticked = lambda name: form.get(name, "").replace("\r\n", "\n"), lambda name: form.get(name) == "yes"
                 try:
-                    done = opening.begun(home, plain("idea"), plain("name"), plain("where"), ticked("leave"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"))
+                    done = opening.begun(home, plain("idea"), plain("name"), plain("where"), ticked("leave"), ticked("market"), plain("posts") if ticked("market") else "", ticked("mine"), team={name: plain(name) for name in ROLES})
                 except state.Busy:
                     done = {"app": "", "lines": ["the record is in use on this computer; try again in a moment"]}
                 if not done["app"]:
-                    beside.tell("project", False, "Nothing was started.", *done["lines"], typed={name: plain(name) for name in ("idea", "name", "where", "market", "posts", "leave", "mine")})
+                    beside.tell("project", False, "Nothing was started.", *done["lines"], typed={name: plain(name) for name in ("idea", "name", "where", "market", "posts", "leave", "mine", *ROLES)})
                     return self.back("/?view=add")
                 beside.forget()
                 self.take_up(done["app"], *(one for one, _ in done["asks"]))

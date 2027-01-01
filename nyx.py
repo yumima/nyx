@@ -70,7 +70,7 @@
   nyx add <folder | owner/name> --settings <folder>   the same, with its .nyx kept in another folder: a git repository of your own that need never be pushed, so that a public
                             repository shows nothing of it. An application that is listed already is given it, and its own .nyx is not read any more
   nyx connect               everything outside Nyx this computer names or could name, what each still needs, and the one command that finishes it
-  nyx connect engine <name> [model] [--cap <n | unlimited>]   connect an engine: claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
+  nyx connect engine <name> [model] [--cap <n | unlimited>]   connect an engine: hearth (a model on this computer, no key), claude, grok, gemini, openai (a model, with its key), claude-code, grok-build (the installed
                             coding agent, with its own sign-in), claude-code-strong, grok-build-strong (the same program asked as a model, for the jobs
                             that plan or decide; no key), or one already listed. It is tried with one small piece of work; only then is its key kept and its table written
   nyx connect job <application> <job> <engine>   have that one job done by that engine and by no other; --order in the engine's place gives it back to the order of host.toml
@@ -627,13 +627,17 @@ def host_problems(host):
     # deploy = "<command>", address = "<address>": how the owner puts it live, and where it then is. Only their own press runs it.
     # watch = "<address>": the monitor asks it beside the addresses the application names itself; written once it was put live there.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "approval", "alarm_to", "deploy", "address", "watch"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "chief", "alarm_to", "deploy", "address", "watch"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, chief, alarm_to, deploy, address, watch, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
+        if "spare" in grant and (not isinstance(grant["spare"], dict) or not all(isinstance(engine, str) and engine for engine in grant["spare"].values())):
+            return [f"applications.{name}.spare must be a table of job = the engine that takes what its first one can't"]
+        if "at_once" in grant and (type(grant["at_once"]) is not int or not 1 <= grant["at_once"] <= TASKS_AT_ONCE):
+            return [f"applications.{name}.at_once must be a whole number, 1 to {TASKS_AT_ONCE}: how many of its tasks are built at the same time"]
         if "chief" in grant and not (isinstance(grant["chief"], str) and grant["chief"]):
             return [f"applications.{name}.chief must be the name of an engine"]
         if "deploy" in grant and not (isinstance(grant["deploy"], str) and grant["deploy"].strip() and grant["deploy"].isprintable()):

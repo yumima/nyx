@@ -113,8 +113,10 @@ nyx init <account>                             # write this computer's settings
 nyx desktop --install                          # list Nyx among this account's applications, with its icon
 nyx connect                                    # every engine, key, code host and watcher this computer names or could name, and what each still needs
 nyx connect engine claude-code                 # an installed coding agent, or a model with its key (claude, grok, gemini, openai): tried once, then listed
+nyx connect engine hearth                      # the models of Hearth on this computer: with a strong model as chief to plan and review, they build, and no key is needed
 nyx connect engine claude-code-strong          # the same program asked as a strong model, for the jobs that plan or decide: no key
 nyx connect job my-app planner claude-code-strong   # one job done by one engine and by no other; --order gives it back to the order in host.toml
+                                               # in Nyx's window, Team shows who does what, suggests an engine for each job with the reason, and how many tasks are built at once
 nyx new ~/code/dates "a page that shows today's date"   # begin an application from your words: a git repository with one commit, four short questions, a .nyx with every job off, and the next steps; nothing is opened at a code host
 nyx open ~/code/my-app "a faster search"        # open a project that is there with what you want of it: a few questions, then its chief approves the plan, has it built and merges what passes, and asks you only what it can't decide; its settings stay on this computer and nothing is written into the project. The same at the page, where an idea alone is enough too: What do you want to build?
 nyx deploy my-app                              # what is live and what is not yet; with the commit it names, puts exactly that one live, with your own command, after its tests held. The same at the page: Launch
