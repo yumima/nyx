@@ -60,6 +60,7 @@ class Voice(Fixture):
         self.assertEqual(voice.aloud("## Done\n\n- **Two** tasks, see [the plan](https://a.b/c)\n- `one` at https://x.y/z\n\n```py\ncode()\n```\n| a | b |"), "Done. Two tasks, see the plan. one at a link.")
         long = voice.aloud("This is a sentence. " * 80); self.assertLess(len(long), voice.LONGEST_SAID + 40); self.assertTrue(long.endswith("sentence. The rest is on the page.")); self.assertEqual(voice.aloud("```\nx\n```"), "")
         for drawn in ("---", "- - -", "* * *", "===", "-"): self.assertEqual(voice.aloud(f"One is done.\n\n{drawn}\n\n- 5\n- 是的"), "One is done. 5. 是的.", drawn)
+        self.assertEqual(voice.aloud("The missing sign is:\n\n`+`\n\n- `-`\n\nAdd it."), "The missing sign is: +. -. Add it."); self.assertEqual(voice.aloud("\U0001F44D"), "\U0001F44D.")   # a sign that is the answer is no line between two parts
         voice.switch(self.home, "near", "the-owner")
         with self.assertRaises(voice.Silent): voice.spoken(self.home, "---")
         self.assertEqual(self.near.asked, [])
