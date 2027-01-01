@@ -759,7 +759,8 @@ def listened(home, name, where, leave, who):
         if {"triage", "mender"} & set(config["jobs"]) or "builder" not in config["jobs"]:
             raise connect.Refused("its jobs are not those Nyx gave it: add one that plans from what users write, and one that builds it, by hand")
         text += job("feedback", "sort what users write into clear reports", [source], ["item"], more='same = ["title"]\n').replace('schedule = "on_new"', 'schedule = "hourly"')
-        text += job("triage", "turn what users reported into spelled-out tasks, without changing anything", ["feedback", "files"], ["item"], bool(config["jobs"]["planner"].get("strong")), more='same = ["title"]\n')
+        # it can be asked too, so its plans wait for a yes as the planner's do; what began with strangers' words gets it from a person alone: guard.decide
+        text += job("triage", "turn what users reported into spelled-out tasks, without changing anything", ["feedback", "files", "owner"], ["item"], bool(config["jobs"]["planner"].get("strong")), more='same = ["title"]\n')
         by = config["jobs"]["builder"].get("reviewed_by")   # jobs of their own: what carries strangers' words waits for a person, and the owner's own work does not become that
         text += job("mender", "make the change a task from a user's report spells out, and propose it", ["triage"], ["pull-request"], more=f"reviewed_by = {json.dumps(by)}\n" if by else "")
         if by:

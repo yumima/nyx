@@ -110,7 +110,9 @@ class Opening(test_first_steps.Steps):
         application = run.applications(self.home)["shop"]; config = application.config
         self.assertEqual((config["sources"]["users"]["connector"], config["sources"]["users"]["location"], config["sources"]["users"]["personal_data"]), ("github-issues", "https://api.github.com/repos/me/shop", True))
         self.assertEqual([nyx.risks(config["jobs"][job], config) for job in ("planner", "builder", "triage", "mender")], [{"P"}, {"P"}, {"U", "P"}, {"U", "P"}])   # the owner's own work stays the chief's to decide
-        self.assertEqual((config["jobs"]["triage"]["reads"], config["jobs"]["mender"]["reads"]), (["feedback", "files"], ["triage"])); self.assertEqual(config["jobs"]["mender"].get("reviewed_by"), config["jobs"]["builder"].get("reviewed_by"))
+        known = {"stop": None, "demoted": {}, "marks": ["P", "U"], "plans": "ask", "effects_today": {}, "chief": True}; plan = {"app": "shop", "job": "triage", "kind": "item", "id": "x", "content": {"title": "Mend it"}}   # as the settings Nyx writes stand, the guard refuses it until a person says yes
+        for by, waits in (([], "yes"), ([nyx.CHIEF], "yes"), ([owner], "")): self.assertEqual(guard.decide(plan, config, {**known, "approved_by": by}).waits or "", waits, by)
+        self.assertEqual((config["jobs"]["triage"]["reads"], config["jobs"]["mender"]["reads"]), (["feedback", "files", "owner"], ["triage"])); self.assertEqual(config["jobs"]["mender"].get("reviewed_by"), config["jobs"]["builder"].get("reviewed_by"))
         self.assertEqual(nyx.risks(config["jobs"]["feedback"], config), {"U", "P"}); self.assertNotIn('action="/listen"', ui.launch(self.home, "k", "shop"))
         self.assertEqual(opening.listened(self.home, "shop", there, True, owner)["result"], run.REFUSED)
     def test_a_model_on_this_computer_builds_where_there_is_a_chief_and_the_owner_can_choose_another(self):
