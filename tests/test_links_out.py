@@ -49,7 +49,7 @@ print("opened", opened == [outside + "/pull/1"] , "outside asked", len(asked["ou
 def hidden(folder, *words):
     """The words that start a program with a screen nobody sees and none of the person's session: no display, no bus, no settings of theirs. With theirs left in, the window would open before their eyes."""
     run = pathlib.Path(folder) / "run"; run.mkdir(mode=0o700, exist_ok=True)
-    return ["env", "-i", f"PATH={os.environ['PATH']}", f"HOME={folder}", f"XDG_RUNTIME_DIR={run}", "GDK_BACKEND=x11", "NO_AT_BRIDGE=1", "GIO_USE_VFS=local", "dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24", *words]
+    return ["env", "-i", f"PATH={os.environ['PATH']}", f"HOME={folder}", f"XDG_RUNTIME_DIR={run}", "GDK_BACKEND=x11", "NO_AT_BRIDGE=1", "GIO_USE_VFS=local", "dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24 -extension GLX", *words]
 
 
 def reaches():
@@ -79,6 +79,13 @@ class LinksOut(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             done = subprocess.run(hidden(folder, sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); import desktop; print('has it', desktop.toolkit() is not None)"), capture_output=True, text=True, timeout=30)
             self.assertIn("has it True", done.stdout, done.stderr[-600:]); self.assertNotIn("Warning", done.stderr)
+
+    @unittest.skipUnless(reaches(), "needs GTK with WebKit, xvfb-run and dbus-run-session")
+    def test_the_screen_nobody_sees_has_no_glx(self):   # with it, the screen's own program crashes where the graphics card can't be reached, and no window comes up
+        asks = "import ctypes; x = ctypes.CDLL('libX11.so.6'); x.XOpenDisplay.restype = ctypes.c_void_p; at = ctypes.c_void_p(x.XOpenDisplay(None)); a, b, c = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(); print('screen', bool(at), 'glx', bool(at) and x.XQueryExtension(at, b'GLX', ctypes.byref(a), ctypes.byref(b), ctypes.byref(c)))"
+        with tempfile.TemporaryDirectory() as folder:
+            done = subprocess.run(hidden(folder, sys.executable, "-c", asks), capture_output=True, text=True, timeout=30)
+            self.assertIn("screen True glx 0", done.stdout, done.stderr[-600:])
 
 
 SERVE = r'''
