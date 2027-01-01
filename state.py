@@ -450,6 +450,12 @@ class State:
         """The ids of the items one run made, from Nyx's own record."""
         return [name[5:] for (name,) in self.db.execute("select name from steps where run = ? and name like 'made/%'", (run,))]
 
+    def given_since(self, app, since):
+        """What each run of an application's jobs was given since a time, as far as it is kept: [(the run, the ids, the texts, when)]."""
+        rows = self.db.execute("select one.run, one.result, two.result, one.at from steps one join steps two on two.run = one.run and two.name = 'input' where one.name = 'given' and one.at >= ?", (since,)).fetchall()
+        ours = {row[0] for row in self.db.execute("select input from seen where app = ?", (app,))}
+        return [(run, ids, texts, at) for run, given, shown, at in rows if (ids := json.loads(given)) and (texts := json.loads(shown)) and ids[0] in ours]
+
     def made_from(self, id, by=None):
         """What Nyx kept of the run that made an item: (the texts the engine was shown, the ids of everything made from them);
         None when nothing is kept, which is so once steps are forgotten. With `by`, a time, None too when that run was

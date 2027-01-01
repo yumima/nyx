@@ -772,6 +772,17 @@ def read_host(path):
     return (None, wrong) if wrong else (host, [])
 
 
+def shortly(text, most):
+    """A text of at most `most` characters: a longer one ends behind a whole word, or before a pair of backticks it would part, and then in an ellipsis. Only a run that is most of it is cut inside."""
+    if len(text) <= most:
+        return text
+    short, at = text[:most - 1], text.rfind(" ", 0, most)
+    short = text[:at] if at >= most // 2 else short
+    if short.count("`") % 2 and "`" in text[len(short):]:   # one that stands alone, as typed for an apostrophe, parts no pair
+        short = short.rpartition("`")[0].rstrip() or short
+    return short.rstrip() + "…"
+
+
 def once(home, key, ask):
     """What `ask` tells. For one page that is being drawn (see drawing.py) it is asked once and kept with that page; for anyone else it is asked anew."""
     kept = getattr(home, "kept", None)

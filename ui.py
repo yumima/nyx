@@ -171,6 +171,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .goal { gap: .5rem; max-width: 40rem; } .goal .tick, .goal .options { margin: 0; padding: 0 1.1rem; font-size: var(--t-s); } .ask .tick { flex-direction: row; align-items: center; gap: .55rem; } .tick input { flex: none; } .tick small { color: var(--soft); } .options > summary { color: var(--soft); } .options > label { margin: .7rem 0; } .options label > small { color: var(--soft); } .goal textarea.lines { min-height: 3.2rem; font: 13px/1.5 ui-monospace, monospace; } .goal:not(:has([name=market]:checked)) .posts { display: none; } .unseen { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); border: 0; min-height: 0; }
 .in-short { display: flow-root; margin: .6rem 0 1rem; padding: .1rem 0 .1rem .9rem; border-left: 3px solid var(--ink); } .in-short b { display: block; font-size: .8rem; } .in-short small { color: var(--soft); }
 select { appearance: none; padding: .45rem 2rem .45rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background-color: var(--card); color: inherit; } .staff select, select { background-image: linear-gradient(45deg, transparent 50%, var(--soft) 50%), linear-gradient(135deg, var(--soft) 50%, transparent 50%); background-position: right 1.15rem center, right .85rem center; background-size: .3rem .3rem; background-repeat: no-repeat; }
+.how textarea { display: block; width: 100%; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: inherit; resize: vertical; }
 input[type=datetime-local] { padding: .45rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: inherit; } p.meta a { display: inline; padding: 0; }
 .nets { margin-top: 1.25rem; } .tasks.nets > li > details > summary { grid-template-columns: 1.1rem minmax(0, 1fr) auto .6rem; } .tasks.nets > li > details > summary small { grid-column: 3; } .tasks.nets > li > details > summary::after { grid-column: 4; justify-self: end; width: 0; } .nets .task > :first-child { margin-top: .25rem; } .nets .task > :last-child { margin-bottom: 0; }
 .staff label { display: block; margin: .9rem 0 0; } .staff label small { display: block; color: var(--soft); } .staff label > b { display: block; } .staff label > b::first-letter { text-transform: uppercase; } .staff select { display: block; width: 100%; margin: .35rem 0; padding: .55rem 2rem .55rem .75rem; border: 1px solid var(--line); border-radius: var(--r-m); background-color: var(--card); color: var(--ink); font: inherit; } .staff .only { margin: .35rem 0; }
@@ -244,15 +245,7 @@ def loose(text):
     return "".join(f'<span class="long">{e(part)}</span>' if at % 2 else e(part) for at, part in enumerate(re.split(r"((?:[^\s-]|-(?=\d)){17,})", text)))
 
 
-def shortly(text, most):
-    """A text of at most `most` characters: a longer one ends behind a whole word, or before a pair of backticks it would part, and then in an ellipsis. Only a run that is most of it is cut inside."""
-    if len(text) <= most:
-        return text
-    short, at = text[:most - 1], text.rfind(" ", 0, most)
-    short = text[:at] if at >= most // 2 else short
-    if short.count("`") % 2 and "`" in text[len(short):]:   # one that stands alone, as typed for an apostrophe, parts no pair
-        short = short.rpartition("`")[0].rstrip() or short
-    return short.rstrip() + "…"
+shortly = service.nyx.shortly
 
 
 def cut(text, most, words=e):
@@ -419,6 +412,9 @@ def careful(one):
     return "".join(f'<p class="{"meta" if line == suggest.SPEAKS else "closely"}">Nyx notes: {coded(line)}</p>' for line in one["careful"]) if one else ""
 
 
+BRIEF = 600   # characters of a post that is read as fast as what would be said of it
+
+
 def in_short(one):
     """The whole matter in a few words, above all else that is said of an item: an engine's words, and marked as its."""
     return f'<p class="in-short" data-says="{e(one["short"])}"><b>In short</b> {coded(one["short"])} <small>{e(spoken_of([one["engine"]]))}</small></p>' if one and one.get("short") else ""
@@ -433,7 +429,7 @@ def suggested(one, quiet=False):
         said = (f'<p><b>{e("Suggested: " + label)}</b> <small>by {e(spoken_of([one["engine"]]))}</small></p>'
                 f'<details><summary>Why, and when this would be wrong</summary><p>Its reason: {coded(why)}</p><p>Wrong if, it says: {coded(suggest.says(one["wrong_if"]))}</p><p>{e("Then: " + one["then"])}</p><p class="meta">{e(one["measured"])}</p></details>')
     else:
-        begins = f"{one['engine']} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
+        begins = f"{spoken_of([one['engine']])} can't tell; it lacks: " if one["came"] == suggest.UNTOLD else "No suggestion: "
         said = f'<p>{coded(begins + (suggest.says(one["missing"]) if one["came"] == suggest.UNTOLD else one["missing"]))}</p>'
     return (f'<div class="suggested{"" if one["came"] == suggest.SUGGESTED else " none"}">{said}' + (f'<p class="meta">{e("It was shown only a part of: " + one["cut"])}</p>' if one["cut"] else "") + "</div>")
 
@@ -532,7 +528,7 @@ def two_lines(item, over=""):
     return ("" if over else f"<p><b>{cut(title_of(item), 120, coded) or e(item['kind'])}</b></p>") + (f"<p>{cut(more, 160, coded)}</p>" if more and more != " ".join(title.split()) else "")
 
 
-def noted(need): return f'<p class="closely">{coded(need["note"])}</p>' if need["note"] else ""
+def noted(need): return f'<p class="{"meta" if need["note"] == service.SURE else "closely"}">{coded(need["note"])}</p>' if need["note"] else ""
 
 
 def based(item):
@@ -574,7 +570,7 @@ def card(home, token, item, apps):
         rest = ("" if one and one.get("short") else two_lines(item, name)) + (f"<details><summary>All of it</summary>{task(item['content']) if item['kind'] == 'item' else fields(item['content'])}</details>" if yes or len(name) > 120 else "")
     head = f'<h2>{cut(name, 120, coded)}</h2><p>{e(need["ask"])}</p>' if name else f'<h2>{e(need["ask"])}</h2>'
     change = f' · <a href="{e(service.linked(item["ref"]) or "/?item=" + item["id"])}"{OUT if service.linked(item["ref"]) else ""}>The change</a>' if item["kind"] == "pull-request" else ""
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{in_short(one)}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one, bool(sent))}{answers(token, item, need, one)}{rest}'
+    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{"" if sent and len(sent["words"]) <= BRIEF else in_short(one)}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one, bool(sent))}{answers(token, item, need, one)}{rest}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a>{change}</p></section>')
 
 
@@ -651,7 +647,7 @@ def whole(home, token, item, under=None, told_already=()):
             begins_ = f'<h2>{cut(title_of(item), 120, coded)}</h2><p>{e(need["ask"])}{there}</p>'
         else:
             begins_ = f'<h2>{e(asked)}{"" if mine else there}</h2>{f"<p class=meta>{there}</p>" if mine and there else ""}{f"<p>{e(more[:1].upper() + more[1:])}</p>" if more else ""}'
-        head = f'{begins_}{in_short(one)}{careful(one)}{noted(need)}{based(item)}{suggested(one, bool(sent))}{"" if hand or words_first else answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
+        head = f'{begins_}{"" if sent and len(sent["words"]) <= BRIEF else in_short(one)}{careful(one)}{noted(need)}{based(item)}{suggested(one, bool(sent))}{"" if hand or words_first else answers(token, item, need, one)}' + (f'<p><small>{e(service.OWN)}.</small></p>' if item["job"] == service.nyx.MONITOR and not service.set_aside(item) else "")
     else:
         withdraw = button("reject", token, service.WITHDRAW, "", f"Withdraw: {called(item)}", id=item["id"]) if service.can_withdraw(home, item, apps) else ""
         size = "h2" if under is None else "h3"
@@ -719,6 +715,25 @@ def letter(item, sent, told=False):
     return (f'<h3>{e(head)}</h3><p class="meta">{e(where)}</p><pre class="sent">{e(sent["words"])}</pre><p class="meta">{size}</p>{pictured(item)}'
             + (f'<p class="meta">{e(sent["more"])}</p>' if sent["more"] else "")
             + (f'<h3>Why</h3>{given}{fields(sent["rest"])}' if sent["rest"] else ""))
+
+
+def passed_over(home, config):
+    """What people wrote that led to nothing, folded: for its owner to see that nobody was missed."""
+    import hearing   # here, not at the top: it reads the modules this one does
+    st = home.state()
+    try:
+        left = hearing.unheard(st, config)
+    finally:
+        st.db.close()
+    if not left:
+        return ""
+    rows = ""
+    for text in left[:20]:
+        head, _, words = text.partition("\n\n")
+        who = hearing.WRITER.match(head)
+        at = re.search(r"https://[^\s,]+", head[who.end():] if who else head)   # behind the writer's name, which can hold an address too
+        rows += f'<h4>{e(who[1]) if who else "Somebody"}</h4><pre class="sent">{e(words)}</pre>' + (f'<p class="meta"><a href="{e(at[0])}"{OUT}>Open it</a></p>' if at else "")
+    return f'<details class="let"><summary>Led to nothing <small>{len(left)}</small></summary><p class="meta">Nyx made no answer and no report of these.</p>{rows}</details>'
 
 
 def theirs(home, item):
@@ -1458,10 +1473,25 @@ def result_of(home, token, one):
 def went_down(token, app, out, can):
     """What is live does not answer: since when, what is being done about it, and the way back to the version before."""
     host = e(urllib.parse.urlsplit(out["address"]).hostname or out["address"])
-    looks = f'<a href="/?ask={e(out["ask"])}">The cause is being looked for</a>, and what mends it is built like any change.' if out["ask"] else "If it stays down, its chief has the cause looked for."
+    looks = f'<a href="/?ask={e(out["ask"])}">The cause is being looked for</a>, and what mends it is built like any change.' if out["ask"] and not out["outside"] else f'<a href="/?ask={e(out["ask"])}">Nothing in the project explains it.</a> Look at its host and its address: the cause is most likely there.' if out["outside"] else "If it stays down, its chief has the cause looked for."
     old = out["before"]
     return (f'<div class="warns" role="alert"><p><b>{host} is down</b> since {e(moment(out["since"], short=True))}: {e(out["cause"])}</p><p class="meta">{looks}</p>'
             + (button("deploy", token, f"Go back to {old['commit'][:7]}", "go", f"Put commit {old['commit'][:7]} of {app} live again", app=app, commit=old["commit"]) if old and can else "") + "</div>")
+
+
+def alarm(home, token, app):
+    """The same above whatever is open at an application's home: what is down comes before all that is done. "" while it answers, or where it can't be told."""
+    import deploy, outage   # here, not at the top: they read the modules this one does
+    application = run.applications(home).get(app)
+    if application is None or application.config is None:
+        return ""
+    st = home.state()
+    try:
+        out = outage.now(home, st, app)
+        at = deploy.stands(home, st, application) if out else None
+        return went_down(token, app, out, bool(at["command"]) and not at["runs"]) if out else ""
+    finally:
+        st.db.close()
 
 
 def staying(home, token, app):
@@ -1532,7 +1562,7 @@ def launch(home, token, app, said=""):
                       f'<p class="meta">Here you post them yourself. To have Nyx send them after your yes, connect the account under <a href="/?{e(urllib.parse.urlencode({"only": app, "view": "links"}))}">Connections</a>.</p>')
     else:
         waits, out = sum(one["status"] in service.OPEN for one in posts), sum(one["status"] == run.DONE and one["kind"] != "draft" for one in posts)
-        listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(entitled(home, one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in posts[-3:][::-1])
+        listed = "".join(f'<li><a href="/?item={e(one["id"])}"><span class="dot"></span><b>{cut(entitled(home, one), 120, coded) or e(one["kind"])}</b><small>{e(one["status"])}</small></a></li>' for one in [one for one in posts if one["status"] not in (run.REJECTED, run.REFUSED)][-3:][::-1])   # what was turned down stays under Done
         market = part("fine" if job["enabled"] else "off", "Marketing", (f"{waits} waiting for you" if waits else f"{out} posted" if out else "on") if job["enabled"] else "switched off", f'<ul class="tasks">{listed}</ul>' if listed else '<p class="meta">Nothing is written yet.</p>' + (button("market-ask", token, "Write the first post", "go", f"Write the first post of {app}", app=app) if job["enabled"] else ""))
     could, let_ = opening.may_post(application), bounds_of(home, app)
     gone = "".join(f'<p class="meta">{e(output)} can&#x27;t post by itself now.</p>' + button("by-itself", token, "Ask me every time", "", f"{output}: ask me every time", app=app, output=output, on="no") for output, one in let_.items() if output not in could and not one.get("off"))
@@ -1552,8 +1582,11 @@ def launch(home, token, app, said=""):
     else:
         choose = ('<label>Where they write <select name="where">' + "".join(f'<option value="{e(one)}">{e(config["sources"][one]["location"])}</option>' for one in where_) + "</select></label>") if where_ else \
             '<label>Where they write <small>the issues of a project at GitHub, or a feed</small><input type="text" name="where" maxlength="150" required spellcheck="false" autocapitalize="none" placeholder="https://github.com/you/shop/issues"></label>'
+        with_ = " and the figures of your accounts" if opening.counts(config) else ""
         users = part("off", "Your users", "off", f'<p class="meta">What users write is sorted into reports, and what they need is planned as work. Nothing of it is built or merged without your own yes.</p><form class="how" method="post" action="/listen"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}">{choose}'
-                     + (f'<label class="tick"><input type="checkbox" name="leave" value="yes" required><span>{e(spoken_of(does["outside"]))} may read what they write <small>outside this computer, through your own sign-in</small></span></label>' if does["outside"] else "") + "<button>Turn it into work</button></form>")
+                     + (f'<label class="tick"><input type="checkbox" name="leave" value="yes" required><span>{e(spoken_of(does["outside"]))} may read what they write <small>It plans and builds what they need, so their words{with_} leave this computer, through your own sign-in.</small></span></label>' if does["outside"] else "") + "<button>Turn it into work</button></form>")
+    left = passed_over(home, config)
+    users = users.removesuffix("</section>") + left + "</section>" if users else part("skip", "Your users", "", left) if left else ""
     return f'<h2>Launch</h2>{told}<div class="launch">{live}{market}{occasion(home, token, app, config)}{ops_}{users}</div>'
 
 
@@ -1570,7 +1603,7 @@ def occasion(home, token, app, config):
         return ""
     st = home.state()
     try:
-        told = campaign.found(home, st, app)
+        told = [one for one in campaign.found(home, st, app) if not one["posts"] or any(item["status"] != run.REJECTED for item, _ in one["posts"])]   # one of which every post was turned down is none
         times = {item["id"]: st.not_before(item["id"], run.agreed(config, item)) for one in told for item, _ in one["posts"]}
     finally:
         st.db.close()
@@ -1594,14 +1627,14 @@ def occasion(home, token, app, config):
         if not one["posts"]:
             rows = f'<p class="meta">{"Its posts are being written." if asked.get(one["id"]) in ("waiting", "working") else "No post came of it."}</p>'
         rows += f'<p class="meta">Nothing was written for {e(", ".join(map(called_, one["missing"])))}.</p>' if one["missing"] else ""
-        body = f'<h4>{e(one["about"][:120])} <small>{datetime.datetime.fromtimestamp(one["starts"]):%b %-d, %H:%M}</small></h4>{rows}'
-        shown += body if number == 0 else f'<details><summary>{e(one["about"][:80])}</summary>{rows}</details>'
+        body = f'<h4>{cut(one["about"], 120)} <small>{datetime.datetime.fromtimestamp(one["starts"]):%b %-d, %H:%M}</small></h4>{rows}'
+        shown += body if number == 0 else f'<details><summary>{e(shortly(one["about"], 80))}</summary>{rows}</details>'
     first = (now + datetime.timedelta(days=1)).replace(hour=9, minute=0)
     form = (f'<details{"" if told else " open"}><summary>{"Plan another" if told else "Plan it"}</summary><p class="meta">One post is written for each account: {e(", ".join(map(called_, places)))}. You approve each, and it goes out at its time. They hold back while it is down, and once you take one of them back.</p>'
             f'<form class="how" method="post" action="/occasion"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><label>What it is about<textarea name="about" maxlength="{campaign.ABOUT}" required rows="3"></textarea></label>'
             f'<label>When <input type="datetime-local" name="at" required value="{first:%Y-%m-%dT%H:%M}"></label><button>Write the posts</button></form></details>')
     waits = sum(item["status"] == run.WAITING for one in told for item, _ in one["posts"])
-    return f'<section class="part"><h3><span class="dot {"needs" if waits else "fine" if told else "off"}"></span>Launch day<small>{f"{waits} waiting for you" if waits else "planned" if told else "not planned"}</small></h3>{shown}{form}</section>'
+    return f'<section class="part"><h3><span class="dot {"needs" if waits else "fine" if told else "off"}"></span>Launch day<small>{f"{waits} waiting for you" if waits else "posted" if told and all(one["posts"] and all(item["status"] == run.DONE for item, _ in one["posts"]) for one in told) else "planned" if told else "not planned"}</small></h3>{shown}{form}</section>'
 
 
 def of_it(home, token, app):
@@ -1611,7 +1644,7 @@ def of_it(home, token, app):
     last = f'<figure class="shot"><img src="/picture?{e(urllib.parse.urlencode({"app": app, "name": names[0]}))}" alt="The live page as it was when this was taken"><figcaption>{e(names[0])}</figcaption></figure>' if names else ""
     told = "One is being taken." if taking == "busy" else f"The last one could not be taken: {taking}." if taking else ""
     return (f'<details class="let"><summary>A picture of it <small>{"posts may use it" if names else "none yet"}</small></summary><p class="meta">A post can show the live page as it is now. Every post with a picture waits for your yes.</p>{last}'
-            + (f'<p class="meta">{e(told)}</p>' if told else "") + ("" if taking == "busy" else button("picture-take", token, "Take a picture of it", "", f"Take a picture of {app}", app=app)) + "</details>")
+            + (f'<p class="meta">{e(told)}</p>' if told else "") + ("" if taking == "busy" else f'<form class="how" method="post" action="/picture-take"><input type="hidden" name="token" value="{e(token)}"><input type="hidden" name="app" value="{e(app)}"><label>Which page <small>may stay empty: then the first one</small><input type="text" name="page" maxlength="500" spellcheck="false" autocapitalize="none" placeholder="/#sample"></label><button aria-label="{e(f"Take a picture of {app}")}">Take a picture of it</button></form>') + "</details>")
 
 
 def bounds_of(home, app):
@@ -1670,7 +1703,7 @@ def links_view(home, token, app, said=""):
         going, accounts = one["going"], one["accounts"]
         state_ = "connecting" if going.get("state") == "busy" else ("you post by hand" if one["by_hand"] else "not connected") if not accounts else "by hand" if one["by_hand"] else "connected" if all(each["ok"] for each in accounts) else "needs you"
         dot = {"connecting": "busy", "connected": "fine", "by hand": "fine", "needs you": "needs"}.get(state_, "off")
-        body = "".join(f'<p><a href="{e(each["place"])}"{OUT}>{e(each["place"])}</a><br><small class="meta">{e(each["said"])}</small></p><div class="both">'
+        body = "".join(f'<p><a href="{e(each["place"])}"{OUT}>{e(each["place"])}</a><br><small class="meta">{"" if each["said"] == state_ else e(each["said"])}</small></p><div class="both">'
                        + (button("link-try", token, "Check it", "", f"Check {each['place']}", app=app, output=each["output"], kind=each["kind"]) if each["held"] else "")
                        + (button("link-off", token, "Stop writing for it" if one["by_hand"] else "Disconnect", "", f"Disconnect {each['place']}", app=app, output=each["output"], kind=each["kind"]) if each["held"] or one["by_hand"] else "") + "</div>" for each in accounts)
         if one["note"]:
@@ -1734,6 +1767,8 @@ def team_view(home, token, app, said=""):
 
 def brief(one):
     """How a piece of work stands, in a few words: what the owner is asked for, or who has it."""
+    if one.group == "done" and len(one.items) == 1 and one.items[0]["content"].keys() == {"title", "report"} and one.items[0]["status"] == run.REJECTED:
+        return one.how.replace(run.REJECTED, "answered by you", 1)
     if one.group != "needs":
         return f"{one.who} · {one.how}"
     waiting = [item for item in one.items if item["status"] in service.OPEN]
@@ -1842,10 +1877,18 @@ def way_of(one, chief=False):
 
 def tasks_of(one, inbox, item, waits):
     """The tasks of an asking, each with how it stands: (what is drawn, the ids it tells of). `waits` says of a task what it waits for. A task whose change is there leads to that. ("", set()) where it has fewer than two."""
-    plans = sorted((each for each in one.items if each["kind"] == "item"), key=lambda each: (each["made"], each["id"]))
+    plans, place, over = [], {}, set()
+    for each in sorted((each for each in one.items if each["kind"] == "item"), key=lambda each: (each["made"], each["id"])):
+        at = place.get(each["id"][:8], (each["made"], each["id"]))
+        if each["status"] == run.REPLACED:   # the one that was made in its stead stands where it stood
+            place[each["reason"].removeprefix("item ").partition(" ")[0]] = at
+            over.add(each["id"])
+        else:
+            plans.append((at, each))
+    plans = [each for _, each in sorted(plans, key=lambda one: one[0])]
     if not one.ask or len(plans) < 2:
         return "", set()
-    yours, rows, shown = {each["id"] for each in inbox if each["need"]["yours"]}, [], set()
+    yours, rows, shown = {each["id"] for each in inbox if each["need"]["yours"]}, [], over
     building = next((each["id"] for each in plans if each["status"] == run.DONE and not waits.get(each["id"]) and not made_of(each, one.items)), "") if one.building else ""   # they are taken in their order
     for plan in plans:
         change = max(made_of(plan, one.items), key=lambda each: each["made"], default=None)
@@ -1935,9 +1978,9 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
     application as service.projects tells of it, `work` what `pieces` tells, or None where it can't be read, and `on` the entry that is open: "new", "chief", "done" or a piece."""
     def to(**more): return e("/?" + urllib.parse.urlencode({"only": app, **more}))
     def entry(one):
-        small = brief(one)
+        small, down = brief(one), one.group == "working" and bool(one.items) and one.items[0]["job"] == service.nyx.MONITOR
         return (f'<a class="entry{" on" if one is on else ""}" href="{to(**one.where)}"><b title="{e(one.title)}">{coded(shortly(one.title, 56))}</b>'
-                f'<small title="{e(small)}"><span class="dot {one.group} {one.dot}"></span>{e(small)}</small></a>')
+                f'<small title="{e(small)}"><span class="dot {one.group} {"wrong" if down else one.dot}"></span>{e(small)}</small></a>')
     def group(name):
         mine = [one for one in work or () if one.group == name]
         listed = mine[:LATEST] if name == "done" else mine
@@ -2690,7 +2733,7 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         if item is None:
             id = (shown_first(one.items, inbox) or {}).get("id")
             item = service.item(home, id, shares=True) if id else None
-            if item and item["kind"] == "item" and not any(each["id"] == item["id"] and each["need"]["yours"] for each in inbox) and tasks_of(one, inbox, None, {})[0]:   # its tasks are approved: how they stand is what there is to see, and none of them is opened unasked
+            if item and (item["kind"] == "item" or item["status"] == run.DONE) and not any(each["id"] == item["id"] and each["need"]["yours"] for each in inbox) and tasks_of(one, inbox, None, {})[0]:   # its tasks are approved, or this one's change is merged: how they stand is what there is to see, and none of them is opened unasked
                 item = None
             if one.ask and one.group != "working" and not any(each["id"] in {mine["id"] for mine in one.items} for each in inbox) and result_of(home, token, one):   # its goal was looked at: that is what there is to see, not the last of its tasks
                 item = None
@@ -2719,11 +2762,13 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
         middle, named, on = team_view(home, token, app, said), ("Team", app), "team"
     elif view == "done":
         done = [one for one in work if one.group == "done"]
-        middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120, coded)}</a><br><small>{e(one.who)} · {e(one.how)}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
+        middle, named, on = '<h2>Done</h2><div class="rows">' + ("".join(f'<p><a href="{e("/?" + urllib.parse.urlencode({"only": app, **one.where}))}">{cut(one.title, 120, coded)}</a><br><small>{e(brief(one))}</small></p>' for one in done) or '<p class="meta">Nothing yet.</p>') + "</div>", ("Done", app), "done"
     else:
         fresh = view == "new" or view in ("", "work") and to and not said   # with nothing under way, a new task
         middle, named, on = "", ("New task" if fresh else "Chat", app), "new" if fresh else "chief"
     words = BEGINNINGS[int(begun) - 1] if begun in ("1", "2", "3") and not middle else ""
+    if middle and on != "launch":   # there it stands at its place
+        middle = alarm(home, token, app) + middle
     drawn = desk(named, side(token, now, inbox, app if only else "", app, found, work, on), f'<div class="work"><article>{middle}</article></div>' if middle else FRESH if on == "new" and to and not begun else conversation(home, app, said, anew=view == "new"),
                  field(token, app, open_, words, moving, one.key if one else "", view == "needs" and not only and len(found) > 1, cannot(home, app) if middle or on == "new" and (not to or begun) else "", to if on == "new" and not begun else ""), right)   # the conversation says it itself
     return keep_chosen(drawn, app) if only else drawn
@@ -3962,7 +4007,7 @@ def handler(home, token, port, beside, window=None):
             elif self.path == "/picture-take":
                 import deploy, pictures   # here, not at the top: they read the modules this one does
                 app, application = form.get("app", ""), run.applications(home).get(form.get("app", ""))
-                result = service.answer(run.REFUSED, "there is no such project") if application is None else pictures.press(home, app, deploy.way(home.host(), app)[1], who, beside.go)
+                result = service.answer(run.REFUSED, "there is no such project") if application is None else pictures.press(home, app, deploy.way(home.host(), app)[1], who, beside.go, form.get("page", ""))
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "launch", "said": result["reason"][:1].upper() + result["reason"][1:]}))
             elif self.path == "/market-ask":   # the first post of an account that is connected
                 import opening   # here, not at the top: it reads the modules this one does

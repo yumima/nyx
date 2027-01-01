@@ -591,7 +591,7 @@ secret = "{name}-key"
 [outputs.{name}]
 connector = "facebook"
 location = "https://graph.facebook.com/{page}"
-max_a_day = 3
+max_a_day = 12
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},
@@ -613,7 +613,7 @@ secret = "{name}-key"
 [outputs.{name}]
 connector = "x"
 location = "https://api.x.com/@{handle}"
-max_a_day = 3
+max_a_day = 12
 disclosure = "Drafted with AI, approved by a person."
 secret = "{name}-key"
 """},

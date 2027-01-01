@@ -1772,9 +1772,9 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     room = getattr(engine, "room", engines_module.ROOM)
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
-    import pictures, staff   # here, not at the top: they read this module
+    import deploy, pictures, staff   # here, not at the top: they read this module
     learned = lambda name: remembered(home, host, name) + told(st, application, job_name, host, name) if name else ""   # each engine its own: what one on this computer is told may be what must not leave
-    brief += staff.told(host, config, job_name) + own_notes(files) + pictures.offered(home, application, job) + ("" if "pull-request" in job["makes"] else learned(chosen)) + cases.known(config, files, new)
+    brief += staff.told(host, config, job_name) + own_notes(files) + deploy.told(home, config, job) + pictures.offered(home, application, job) + ("" if "pull-request" in job["makes"] else learned(chosen)) + cases.known(config, files, new)
     if unread:   # what is missing is unknown, and the engine must not take it for nothing
         brief += "\n\nNot read this time, so what it holds is unknown: " + "; ".join(unread) + "."
     if "pull-request" in job["makes"]:
@@ -3026,13 +3026,35 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "end": end, "commit": commit, "tested": ran_at, "base": built, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish, "beyond": beyond if files else None, "unlike": "" if files else NOT_PATHS if "files" in plan else A_PROOF if "files" in wanted else "its task names no files", "missing": [one for one in files if len(strayed(changed, [], [one])) == len(changed)] if files else None,
                 "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
+    handing, handed = threading.Lock(), []
     def beside(one):
         def turn():
             with gates.get(given_to[one["id"]][1], contextlib.nullcontext()):   # one handed over keeps to the number of the engine it goes to
                 return task(one)
         try:
             try:
-                return turn()
+                outcome, first = turn(), given_to[one["id"]]
+                before = first[1]
+                if outcome["changed"] or revising is not None or behind[0] is None or before == behind[1] or stopped(home, app) is not None:
+                    return outcome
+                with handing:   # others of the wave hand over at the same moment, and each takes one of the day's number
+                    if most is not None and keep(lambda st: st.starts_since(app, "coding", day)) + len(handed) >= most:
+                        return outcome
+                    handed.append(one["id"])
+                def first_came_to(st):   # kept before the second begins: it is told why, and the next try is its own, however this one ends
+                    st.turn(app, job_name, *maker_of(host, before), "nothing")
+                    if isinstance(one.get("item"), str):
+                        st.say(f"nothing/{one['item']}", json.dumps([job_name, outcome["cause"], time.time(), entry_of(host, before), near(host, before)]))
+                keep(first_came_to)   # what the first can't do goes to the one behind it, once, under the same yes
+                keep(lambda _: handed_over(home, app, job_name, one, before, behind[1], outcome["cause"]))
+                given_to[one["id"]] = behind
+                try:
+                    return turn()
+                except engines_module.Away:   # it can't be had now: a plan waits for it, and what is no plan ends as the first left it
+                    if isinstance(one.get("item"), str):
+                        raise
+                    given_to[one["id"]] = first
+                    return outcome
             except engines_module.Away as error:   # a server that is down keeps no work waiting where another engine stands behind it
                 before = given_to[one["id"]][1]
                 if revising is not None or behind[0] is None or before == behind[1] or stopped(home, app) is not None:

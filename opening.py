@@ -50,7 +50,7 @@ Make one item for each task, at most four, each a change that stands by itself a
 - `spec`: what to change, as steps in order: the file each step touches, what it does afterwards, the names to use, and what must stay as it is.
 - `done`: the finish line, a list of one to eight plain sentences that are true once the work is done, one line each, 300 characters at most.
 - `test`: the test that comes with it: its file, what it sets up and what it checks, so that it fails without the change.
-- `files`: every path the change touches, its test included, as a list of plain relative paths; a folder that gets several new files as `folder/*`.
+- `files`: every path the change touches, as a list of plain relative paths; a folder that gets several new files as `folder/*`. Its own test is among them, and so is each other test that expects what this change makes different, such as a sentence of the page, a call or an answer: also one that an earlier task of your plan brings. Say in `spec` what those tests expect from then on.
 - `after`: only for a task that needs the change of another item of this same answer in the main branch first: that item's `title`, letter for letter.
 - `risks`: what could go wrong or needs the owner's decision, in a sentence or two; "none seen" when there is none.
 
@@ -243,7 +243,7 @@ def files_of(seen, owner, goal, tests, strong, leave, github, market, posts, fre
             "# They are kept on this computer alone. A change counts once it is committed here.\n"
             f"name = {said(seen['name'])}\nrepo = {said(seen['repo'] or 'local/' + seen['name'])}\n"
             'visibility = "private"   # so that the code leaves this computer only where [data] says so\n'
-            f"about = {said(' '.join(goal.splitlines()[0].split())[:200])}\n\n[authority]\npeople = [{said(owner)}]\n"
+            f"about = {said(nyx.shortly(' '.join(goal.splitlines()[0].split()), 200))}\n\n[authority]\npeople = [{said(owner)}]\n"
             + ("\n[data]\ncode_may_leave = true   # its owner said so when they opened it\n" if leave else "")
             + ('\n[code_host]\nconnector = "github"   # with this computer\'s own sign-in\n' if github else "")
             + f"\n[build]\nprepare = []\nblocked_hosts = []\n\n[tests]\non_commit = {said(tests)}\nnightly = []\nweekly = []\n\n[monitor]\nurls = []\n\n[paths]\nrefused = []\nto_authority = []\n"
@@ -723,6 +723,12 @@ def listens(config):
     return [name for name, table in config.get("sources", {}).items() if table.get("personal_data") and table["connector"] != "github-runs"]
 
 
+def counts(config):
+    """Its sources that hold nothing but how its own accounts do, such as their followers, and no word of anybody: the yes to what users write names them, and covers them."""
+    networks = {one["connector"] for one in connect.NETWORKS.values()}
+    return {name for name, table in config.get("sources", {}).items() if not table.get("personal_data") and table["connector"] in networks and table["location"].endswith("/figures")}
+
+
 def listened(home, name, where, leave, who):
     """Have what users write become work, on the owner's word: a job sorts it into reports, on this computer where a model here can, and a planner of their own plans from them, for a builder of their own.
     `where` is a source the settings hold already, the address of a project's issues at GitHub, or of a feed. What began with a stranger's words is built and merged on a person's
@@ -746,13 +752,14 @@ def listened(home, name, where, leave, who):
             if "\n[data]\n" not in text:
                 raise connect.Refused("its settings hold no [data] table: write business_data_may_leave = true there by hand")
             text = text.replace("\n[data]\n", "\n[data]\nbusiness_data_may_leave = true   # its owner said so when they let users' words become work\n", 1)
-        others = sorted(set(config.get("sources", {})) - {source})
+        others = sorted(set(config.get("sources", {})) - {source} - counts(config))
         if does["outside"] and others and not config.get("data", {}).get("business_data_may_leave"):
-            raise connect.Refused(f"what it reads from {', '.join(others)} would leave this computer with it: write business_data_may_leave = true under [data] there by hand, if it may")
+            raise connect.Refused(f"what it reads from {', '.join(others)} would leave this computer with it. If it may, write business_data_may_leave = true under [data] in its settings")
         if {"triage", "mender"} & set(config["jobs"]) or "builder" not in config["jobs"]:
             raise connect.Refused("its jobs are not those Nyx gave it: add one that plans from what users write, and one that builds it, by hand")
         text += job("feedback", "sort what users write into clear reports", [source], ["item"], more='same = ["title"]\n').replace('schedule = "on_new"', 'schedule = "hourly"')
-        text += job("triage", "turn what users reported into spelled-out tasks, without changing anything", ["feedback", "files"], ["item"], bool(config["jobs"]["planner"].get("strong")), more='same = ["title"]\n')
+        # it can be asked too, so its plans wait for a yes as the planner's do; what began with strangers' words gets it from a person alone: guard.decide
+        text += job("triage", "turn what users reported into spelled-out tasks, without changing anything", ["feedback", "files", "owner"], ["item"], bool(config["jobs"]["planner"].get("strong")), more='same = ["title"]\n')
         by = config["jobs"]["builder"].get("reviewed_by")   # jobs of their own: what carries strangers' words waits for a person, and the owner's own work does not become that
         text += job("mender", "make the change a task from a user's report spells out, and propose it", ["triage"], ["pull-request"], more=f"reviewed_by = {json.dumps(by)}\n" if by else "")
         if by:

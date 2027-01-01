@@ -92,6 +92,13 @@ class Opening(test_first_steps.Steps):
         self.assertEqual(done["result"], "asked", done); application = run.applications(self.home)["shop"]; config = application.config
         self.assertEqual({one: config["jobs"][one]["mode"] for one in ("marketing", f"{called}-posts", f"{called}-replies")}, dict.fromkeys(("marketing", f"{called}-posts", f"{called}-replies"), "approve"))
         self.assertEqual((config["jobs"]["marketing"]["makes"], opening.account_ready(application)), ([called], ("", ""))); self.assertNotIn('action="/market-on"', ui.launch(self.home, "k", "shop"))
+    def test_who_connected_an_account_can_let_what_is_written_to_it_become_work(self):
+        self.open(); owner = service.owner(self.home); called = self.account()
+        with self.named(): opening.posting(self.home, "shop", owner)
+        config = run.applications(self.home)["shop"].config; self.assertEqual(opening.counts(config), {f"{called}-figures"}); self.assertIn("the figures of your accounts", ui.launch(self.home, "k", "shop"))
+        for other in ({"personal_data": True}, {"connector": "folder"}, {"location": "https://social.example/@shop"}): self.assertEqual(opening.counts({"sources": {"one": {**config["sources"][f"{called}-figures"], **other}}}), set())
+        self.assertEqual(opening.listened(self.home, "shop", f"{called}-mentions", False, owner)["result"], run.REFUSED)
+        with self.named(): self.assertEqual(opening.listened(self.home, "shop", f"{called}-mentions", True, owner)["result"], run.DONE)
     def test_what_users_write_becomes_work_only_on_the_owners_word(self):
         self.open(); owner = service.owner(self.home); there = "https://github.com/me/shop/issues"; self.assertIn('action="/listen"', ui.launch(self.home, "k", "shop"))
         for where, leave, who, words in ((there, True, "", "only the owner"), (there, True, nyx.CHIEF, "only the owner"), (there, False, owner, "may leave"), ("my inbox", True, owner, "where your users write")):
@@ -103,7 +110,9 @@ class Opening(test_first_steps.Steps):
         application = run.applications(self.home)["shop"]; config = application.config
         self.assertEqual((config["sources"]["users"]["connector"], config["sources"]["users"]["location"], config["sources"]["users"]["personal_data"]), ("github-issues", "https://api.github.com/repos/me/shop", True))
         self.assertEqual([nyx.risks(config["jobs"][job], config) for job in ("planner", "builder", "triage", "mender")], [{"P"}, {"P"}, {"U", "P"}, {"U", "P"}])   # the owner's own work stays the chief's to decide
-        self.assertEqual((config["jobs"]["triage"]["reads"], config["jobs"]["mender"]["reads"]), (["feedback", "files"], ["triage"])); self.assertEqual(config["jobs"]["mender"].get("reviewed_by"), config["jobs"]["builder"].get("reviewed_by"))
+        known = {"stop": None, "demoted": {}, "marks": ["P", "U"], "plans": "ask", "effects_today": {}, "chief": True}; plan = {"app": "shop", "job": "triage", "kind": "item", "id": "x", "content": {"title": "Mend it"}}   # as the settings Nyx writes stand, the guard refuses it until a person says yes
+        for by, waits in (([], "yes"), ([nyx.CHIEF], "yes"), ([owner], "")): self.assertEqual(guard.decide(plan, config, {**known, "approved_by": by}).waits or "", waits, by)
+        self.assertEqual((config["jobs"]["triage"]["reads"], config["jobs"]["mender"]["reads"]), (["feedback", "files", "owner"], ["triage"])); self.assertEqual(config["jobs"]["mender"].get("reviewed_by"), config["jobs"]["builder"].get("reviewed_by"))
         self.assertEqual(nyx.risks(config["jobs"]["feedback"], config), {"U", "P"}); self.assertNotIn('action="/listen"', ui.launch(self.home, "k", "shop"))
         self.assertEqual(opening.listened(self.home, "shop", there, True, owner)["result"], run.REFUSED)
     def test_a_model_on_this_computer_builds_where_there_is_a_chief_and_the_owner_can_choose_another(self):

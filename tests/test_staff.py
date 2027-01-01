@@ -51,8 +51,11 @@ class Behind(Fixture):
     def test_what_the_plan_calls_hard_is_given_to_the_one_behind(self):
         def plans(app, job, brief, inputs): return [{"kind": "item", "content": {"summary": "fixed.txt is missing", "command": "test -f fixed.txt", "level": "hard"}}] if job == "finder" else []
         self.go(plain=plans); self.assertEqual(self.worked, ["master"]); (pull,) = self.pulls(); self.assertEqual(self.made_by(pull), "master")
-    def test_what_came_to_nothing_with_the_first_is_the_second_ones_the_next_time(self):
-        self.go("nothing"); self.assertNotIn("master", self.worked); self.assertEqual(self.pulls(), [])
+    def test_what_comes_to_nothing_with_the_first_goes_to_the_second_at_once_and_once_alone(self):
+        self.go("nothing"); self.assertEqual(self.worked, ["coder", "master"]); (pull,) = self.pulls(); self.assertEqual(self.made_by(pull), "master")
+        (line,) = [one for one in service.log(self.home, limit=None) if one["stage"] == "hand over"]; self.assertIn("it changed no file", line["reason"])
+    def test_what_came_to_nothing_with_both_waits_and_is_the_second_ones_the_next_time(self):
+        self.go("nothing", "nothing"); self.assertEqual(self.worked, ["coder", "master"]); self.assertEqual(self.pulls(), [])
         st = self.home.state(); (item,) = [one for one in st.items() if one["kind"] == "item"]; st.db.close(); self.worked.clear()
         st = self.home.state(); self.assertEqual(run.lifted(st, "example", "fix", {"item": item["id"]}), "an earlier try came to nothing"); self.assertEqual(run.lifted(st, "example", "other", {"item": item["id"]}), ""); st.db.close()
     def test_a_task_the_first_keeps_failing_on_goes_to_the_one_behind_and_rests_when_that_fails_too(self):
@@ -72,6 +75,17 @@ class Behind(Fixture):
         settings = self.app / ".nyx/app.toml"; text = settings.read_text(); settings.write_text(text.replace("[limits]\n", "[limits]\ncoding_tasks_a_day = 1\n") if "[limits]\n" in text else text + "\n[limits]\ncoding_tasks_a_day = 1\n"); self.commit("one a day")
         def away(app, job, brief, inputs, folder): self.worked.append("coder"); raise engines.Away("connection refused")
         self.happened({"plain": test_flow.analyst, "coder": away, "master": self.hand("master")}); self.assertEqual(self.worked, ["coder"])
+    def test_what_comes_to_nothing_while_the_second_is_away_is_not_done_again_by_the_first(self):
+        def away(app, job, brief, inputs, folder): self.worked.append("master"); raise engines.Away("connection refused")
+        for _ in range(5): self.happened({"plain": test_flow.analyst, "coder": self.hand("coder", "nothing"), "master": away})
+        self.assertEqual(self.worked.count("coder"), 1); self.happened({"plain": test_flow.analyst, "coder": self.hand("coder", "nothing"), "master": self.hand("master")}); self.assertEqual(self.worked.count("coder"), 1); self.assertEqual(len(self.pulls()), 1)
+    def test_the_second_is_told_why_the_firsts_came_to_nothing(self):
+        briefs = []
+        def second(app, job, brief, inputs, folder): briefs.append(brief); (pathlib.Path(folder) / "fixed.txt").write_text("x\n"); return "done"
+        self.happened({"plain": test_flow.analyst, "coder": self.hand("coder", "nothing"), "master": second}); self.assertIn("it changed no file", briefs[0])
+    def test_what_came_to_nothing_is_held_to_the_days_number_too(self):
+        settings = self.app / ".nyx/app.toml"; text = settings.read_text(); settings.write_text(text.replace("[limits]\n", "[limits]\ncoding_tasks_a_day = 1\n") if "[limits]\n" in text else text + "\n[limits]\ncoding_tasks_a_day = 1\n"); self.commit("one a day")
+        self.go("nothing"); self.assertEqual(self.worked, ["coder"]); self.assertEqual(self.pulls(), [])
     def test_one_that_was_reached_and_broke_off_is_said_to_have(self):
         def broke(app, job, brief, inputs, folder): raise engines.Broke("the model broke off with an error")
         self.happened({"plain": test_flow.analyst, "coder": broke, "master": self.hand("master")}); self.assertEqual(staff.records(self.home)["coder"]["handed over"], 1)
