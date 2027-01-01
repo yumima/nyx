@@ -94,6 +94,8 @@ def mark(st, item, need):
 
 def left_to_you(item, need, application):
     """Why no engine is asked about this item, whichever there is; "" when one may be."""
+    if any(option["label"] == service.MINE for option in need["options"]):   # what somebody wrote to the owner is no engine's to weigh
+        return "it is yours to answer"
     if not need["yours"] and not need.get("chief"):
         return "it goes on by itself, and nothing is to be answered"
     if application is None or application.config is None:
@@ -587,7 +589,7 @@ def of(home, item, apps, need, known=None):
     """What is suggested for one item, or why nothing is: {"came", "label", "does", "then", "take", "why", "wrong_if",
     "missing", "cut", "short", "engine", "model", "measured", "careful"}, each a text but the last, which is Nyx's own sentences; `measured` is how often such suggestions agreed with the owner. None for an
     item that is not the owner's to answer. It starts no engine and changes nothing. `known` holds what was read once for one look at many items."""
-    if not need["yours"]:
+    if not need["yours"] or any(option["label"] == service.MINE for option in need["options"]):
         return None
     known = nyx.once(home, "known", dict) if known is None else known
     host = service.told_once(known, "host", home.host)

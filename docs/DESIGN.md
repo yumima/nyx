@@ -621,7 +621,11 @@ Such an application often lives in several repositories: the web site, each mobi
 
 **Feedback**
 
-What people write, as issues, mail or posts, is a source like any other: a job reads it, and what it makes of it is an item that a person confirms. A fix goes the way of any change, and a reply is drafted and waits for a yes. No job tells a customer that something is fixed unless a person says yes to those words. Carrying each report as a ticket through to the release that mends it and the reply is not built.
+What people write, as issues, mail or posts, is a source like any other: a job reads it, and what it makes of it is an item that a person confirms. A fix goes the way of any change, and a reply is drafted and waits for a yes. No job tells a customer that something is fixed unless a person says yes to those words. What is written to an account the application has an output for is carried to its end (`hearing.py`):
+
+- Each such post is sorted by itself, beside the titles of the reports there are, so that five people with one trouble make one report and Nyx still knows who wrote of it.
+- A post that holds one of the guard's delicate words, such as a refund or a lawyer, waits for the owner at once; not for a word that a fault is often told with, such as "dead", which only keeps an answer from going out alone. No job is given it or answers it, until the owner says that one may.
+- Once every task that came of a report is merged and the application went live with them, a word to each person who wrote of it before is drafted, in Nyx's own words. Each waits for a yes to those words, whatever its account may do alone. Who wrote of it after the merge is told nothing.
 
 Each source is read by itself. One that fails is unknown, recorded with the reason in Nyx's own words, and the job goes on with what else it reads. After 3 failed reads in a row an item in the inbox says so, with the command that tries the source, `nyx run <application> <job>`; it closes when the source is read again, or when no enabled job reads it any more. A job left with nothing to read is skipped, never said to have found nothing new. What a connector left unread, because there was more than it takes, is recorded too.
 

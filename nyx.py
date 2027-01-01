@@ -1878,9 +1878,11 @@ def command(home, name, rest, run, service):
             print(f"  {line['stage']:<7} {line.get('result', '')} {line.get('reason', '')}")
         return 0
     if name == "suggest" and len(rest) == 2 and rest[0] == "--due":   # what the loop starts beside an application's due jobs, which don't wait for it
-        import decide, outage
+        import decide, hearing, outage
         try:
             for line in outage.look(home, rest[1]):   # first: what is down can't wait for the rest
+                print(line, flush=True)
+            for line in hearing.look(home, rest[1]):
                 print(line, flush=True)
             for line in decide.look(home, rest[1]):
                 print(line, flush=True)

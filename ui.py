@@ -439,7 +439,7 @@ def answers(token, item, need, one=None):
     def way(option, first):
         label, does = option["label"], option["does"]
         spoken, css = f"{label}: {called(item)}", "small" if not need["yours"] else "go" if first else ""
-        if label in (service.APPROVE, service.NOW):
+        if label in (service.APPROVE, service.NOW, service.HAND_ON):
             form = button("approve", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"])
         elif label == service.MERGE:
             form = button("merge", token, label, css, spoken, id=item["id"], fingerprint=item["fingerprint"])
@@ -455,7 +455,7 @@ def answers(token, item, need, one=None):
             form = another_way(token, item)
         elif label in (service.AGAIN, service.FIX):
             form = button("again", token, label, css, spoken, id=item["id"])
-        elif label in (service.REJECT, service.LET_GO, service.WITHDRAW):
+        elif label in (service.REJECT, service.LET_GO, service.WITHDRAW, service.MINE):
             form = button("reject", token, label, css, spoken, id=item["id"], **({"letting": "yes"} if label == service.LET_GO else {}))
         elif label == service.THERE:
             form = f'<a class="{css}" href="{e(need["place"])}"{OUT} aria-label="{e(there(need["place"]) + ": " + called(item))}">{e(there(need["place"]))}</a>'
@@ -661,7 +661,7 @@ def whole(home, token, item, under=None, told_already=()):
         if item["kind"] == "item" and "spec" in left and not theirs:   # a planned task: it is what is opened here
             return f"<h3>The task</h3>{task(item['content'], ())}"
         return (folded("What its engine wrote last", theirs, f"<p>{e(theirs)}</p>") if theirs else "") + (f"<h3>What Nyx measured</h3>{fields(nyxs)}" if nyxs else "") + (folded("What Nyx found" if item["job"] == service.nyx.MONITOR else "What its engine wrote", str(left), fields(left)) if left else "")
-    what = pictured(item) + posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) if sent else fields(item["content"]) + calls(call) if call else title + content()
+    what = pictured(item) + posting(hand) if hand else doubted(unsure) if unsure else letter(item, sent) + theirs(home, item) if sent else theirs(home, item) if item["kind"] == "item" and item["content"].keys() == {"title", "report"} and theirs(home, item) else fields(item["content"]) + calls(call) if call else title + content()
     technical = fields({"kind": item["kind"], "job": item["job"], "state": item["status"], "why": item["reason"], "fingerprint": f'{item["fingerprint"][:16]}: a yes is for this content only',
                         **({"reference": item["ref"]} if item["ref"] else {}), **{name: item["content"][name] for name in TECHNICAL if name in item["content"]}})
     lines = "".join(f"<tr><td class=at>{e(moment(line.get('ts')))}</td><td>{loose(str(line.get('stage', '')))}</td><td>{loose(str(line.get('result', '') or line.get('by', '')))}</td>"
@@ -703,6 +703,13 @@ def letter(item, sent):
     return (f'<h3>{e(head)}</h3><p class="meta">{e(where)}</p><pre class="sent">{e(sent["words"])}</pre><p class="meta">{size}</p>{pictured(item)}'
             + (f'<p class="meta">{e(sent["more"])}</p>' if sent["more"] else "")
             + (f'<h3>Why</h3>{given}{fields(sent["rest"])}' if sent["rest"] else ""))
+
+
+def theirs(home, item):
+    """What somebody wrote that this is about or answers, in a box of its own; "" where there is none."""
+    import hearing   # here, not at the top: it reads the modules this one does
+    words = hearing.wrote(home, item)
+    return f'<h3>What they wrote</h3><pre class="sent">{e(words)}</pre>' if words else ""
 
 
 def posting(hand):

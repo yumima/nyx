@@ -922,7 +922,8 @@ AGAIN, WITHDRAW = "Build it again", "Withdraw this plan"   # the answers to a pl
 MERGE_WITHOUT = "Merge without them"   # the owner's merge in spite of checks that never ran to an end, which are named
 FIX = "Have it fixed"   # the answer to a test that shows a fault: merged alone it would leave the main branch failing
 INSTEAD = "Do it this way instead"   # the answer to a waiting plan that is neither yes nor no: a person's own words, with which its job is asked again
-ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT, AGAIN, FIX, WITHDRAW, INSTEAD)   # what only a person the application names may say
+MINE, HAND_ON = "I answer it myself", "Let the jobs read it"   # to what somebody wrote that is the owner's
+ANSWERS = (APPROVE, NOW, LATER, REWORD, REJECT, AGAIN, FIX, WITHDRAW, INSTEAD, MINE, HAND_ON)   # what only a person the application names may say
 LET_GO, LETS_GO = "Let it go", "Nyx forgets it here; its branch and anything open at the code host stay as they are"   # the answer of the owner of this computer alone, to what an application no longer listed left behind
 MERGE = "Merge"   # the owner's own merge of a change that is a branch of the checkout, carried out by merging.py
 COMMAND, SETTING = "In a terminal", "In host.toml"   # what the owner types or writes themselves: what it `does` is that line
@@ -1181,6 +1182,10 @@ def needed(home, st, item, apps, known):
         return wants(True, f"{first}The settings of {app} can't be used now, and what it made is answered only once they can: {(application.problems or ['no reason is known'])[0]}", [(COMMAND, f"nyx check {shlex.quote(str(application.path))}")], note=note)
     if unsure:
         return wants(True, first + unsure["ask"], [(one["label"], one["does"]) for one in unsure["answers"]], unsure["place"], note=note)
+    import hearing   # here, not at the top: it reads modules that read this one
+    if hearing.kept(st, item) and item["status"] in OPEN:
+        place = linked(config["outputs"].get(hearing.account(config, st.said_of(f"owners/{id}")), {}).get("location"))
+        return wants(True, "Somebody wrote this to your account. Will you answer it?", [(MINE, "no job is given it or answers it"), (HAND_ON, "the jobs read it like any other post, and an answer they write still waits for your yes")], place, [place] if place else ())
     nothing = unbuilt(home, st, config, item)
     row = st.set_aside_as(id, nothing[0] if nothing else None)
     another = [(COMMAND, f"nyx connect job {shlex.quote(app)} {shlex.quote(row['job'])} <engine>")] if row else []   # another engine has it taken up by itself

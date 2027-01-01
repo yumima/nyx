@@ -527,13 +527,18 @@ def carry(home, st, application, item):
                 drop_branch(application, branch)
             st.set_item(id, status, reason, None if stands == "closed" else at)   # without a reference it is looked for again, so one that is reopened is seen
             return status, reason
-    import campaign   # here, not at the top: it reads this module
+    import campaign, hearing   # here, not at the top: they read this module
+    if hearing.kept(st, item):   # what somebody wrote: nothing is done with it but to let the jobs read it
+        said = sorted(set(st.approved_by(id, agreed(config, item))) & set(config["authority"]["people"]))
+        status, reason = (DONE, f"{said[0]} lets the jobs read it") if said else (WAITING, item["reason"])
+        st.set_item(id, status, reason)
+        return status, reason
     action, now = question(home, st, application, item)
     decision = guard.decide(action, config, now)
     status = DONE if decision.allowed else {"yes": WAITING, "later": HELD, "draft": DRAFT}.get(decision.waits, REFUSED)
     reason, ref = decision.reason, None
     if status == WAITING and (why := st.said_of(f"anew/{id}")):
-        reason = f"you are asked anew, since {why}"
+        reason = why
     if st.news(f"guard/{id}", f"{decision.allowed}/{status}/{reason}/{state.digest(item['content'])}"):   # an item held for the same reason is recorded once
         record(home, app=app, job=job, stage="guard", item=id, kind=kind, result="allowed" if decision.allowed else status, reason=reason)
     output = config.get("outputs", {}).get(kind)
@@ -578,7 +583,7 @@ def carry(home, st, application, item):
     elif decision.allowed and output and (waits := campaign.held(home, st, config, item))[0]:   # its time came, and it is not the time for it
         status, reason = (HELD, waits[1]) if waits[0] == "wait" else (WAITING, f"you are asked anew, since {waits[1]}")
         if waits[0] == "ask":
-            st.unapprove(id, waits[1])
+            st.unapprove(id, reason)
         if st.news(f"act/{id}", reason):
             record(home, app=app, job=job, stage="act", item=id, kind=kind, result=status, reason=reason)
     elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
@@ -1282,6 +1287,7 @@ def sense(application, home, job_name, st, asked=False, unread=None, just=None):
     """What a job could work on: a list of {id, ...}. Reading code means the main branch's current commit. A source that
     can't be read leaves the job its other readings, and is added to `unread` in words; a job whose other readings hold
     nothing is skipped, never "nothing new". With `just`, only those of a person's askings, and nothing else is read."""
+    import hearing   # here, not at the top: it reads this module
     found, unread, config = [], [] if unread is None else unread, application.config
     job = config["jobs"][job_name]
     for name in job["reads"] if just is None else ("owner",):
@@ -1298,13 +1304,13 @@ def sense(application, home, job_name, st, asked=False, unread=None, just=None):
             found += [{"id": f"owner/{one['id']}", "asked": one["text"], "by": one["who"]} for one in reversed(st.asks(config["name"], job_name))]
         elif name in config["jobs"] and name not in config.get("sources", {}):   # what another job made and Nyx kept
             found += [{"id": f"{name}/{one['id']}" + again(st, config["name"], one), "item": one["id"], "text": json.dumps(one["content"], ensure_ascii=False, sort_keys=True)}
-                      for one in st.items(DONE, app=config["name"]) if one["job"] == name and one["kind"] == "item"]
+                      for one in st.items(DONE, app=config["name"]) if one["job"] == name and one["kind"] == "item" and not hearing.kept(st, one)]
         else:
             items, why = source_read(application, home, job_name, st, name, asked)
             if items is None:
                 unread.append(f"source {name} can't be read: {why}")
             else:
-                found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in items]
+                found += [{"source": name, **one, "id": f"{name}/{one['id']}"} for one in items if not hearing.owners(home, st, config, name, one)]
     if "pull-request" not in job["makes"]:   # a job that builds would take the words alone for its task
         found += [one for one in (asked_instead(st, row) for row in st.insteads(config["name"], job_name)) if one]
     if unread and not found:
@@ -1778,7 +1784,7 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
             with outside(home, host, chosen):
                 try:
                     answer = engine(app, job_name, brief + wish(batch[0]) + (CHOICES if "asked" in batch[0] and planned(config, job_name) else "") + (PLANNED if before else ""),
-                                    [*(given(one) for one in batch), *([{"id": "earlier", "text": "\n".join(before)}] if before else [])])
+                                    [*(given(one) for one in batch), *([{"id": "earlier", "text": "\n".join(before)}] if before else []), *(hearing.standing(st, app, job_name) if by_one(batch[0]) and job.get("same") == ["title"] else [])])
                 except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
                     answer = str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
         except Exception as error:
@@ -1790,9 +1796,13 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     own = git(application.path, "rev-parse", "HEAD") in (application.began, git(application.path, "rev-parse", application.ref)) and not git(application.path, "status", "--porcelain", "--untracked-files=no")
     heard = cut = refused = 0   # refused: how many proposals could not be taken as they were written
     late, unheard, broken, slow = lambda one: f"late/{app}/{job_name}/{one['id']}", None, None, 0
+    import hearing   # here, not at the top: it reads this module
+    def by_one(one):
+        """Did somebody write this to an account they are answered at, or was it made of such a thing? Then who wrote it must be known of whatever comes of it."""
+        return "item" in job["makes"] and (bool(hearing.account(config, one.get("source"))) or "item" in one and "U" in st.item(one["item"])["marks"])
     askings = [next(batches([one], room))[0] for one in new if "asked" in one]; before = [one for one in askings if st.said_of(late(one))]
     for batch in [*([one] for one in askings if one not in before),
-                  *batches([one for one in new if "asked" not in one], room),   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
+                  *batches([one for one in new if "asked" not in one], room, by_one),   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
                   *([one] for one in before)]:   # one that ran out of time before stands behind all else, so that it keeps nothing waiting
         if slow > 1 and "asked" in batch[0] or broken and "asked" not in batch[0]:   # two out of time in one run point at the engine: the other askings are not given its whole time each, and stay for the next look
             continue
@@ -1818,6 +1828,7 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
         # What it is shown is kept first, and as long as its answer: a wrong answer and its input make a case.
         st.step(state.action_id(app, job_name, "run", ids), "input", lambda: [one["text"] if isinstance(one.get("text"), str) else json.dumps({name: value for name, value in one.items() if name != "id"}, ensure_ascii=False, default=str) for one in batch])
         step = state.action_id(app, job_name, "run", ids)
+        st.step(step, "given", lambda: ids)   # which things these were, so that whoever wrote of one can be told what came of it
         if reached is not None:
             reached += ids
         try:
@@ -3170,11 +3181,14 @@ def added_paths(folder, base):
     return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 
-def batches(inputs, room):
+def batches(inputs, room, apart=lambda one: False):
     """The inputs in groups an engine can hold: at most BATCH of them, and no more text than there is room for.
-    One input longer than the room is cut, and says so."""
+    One input longer than the room is cut, and says so. One that is `apart` is a group by itself."""
     group, size = [], 0
     for one in inputs:
+        if apart(one):
+            yield from [group] if group else []
+            group, size = [], 0
         text = one.get("text")
         if isinstance(text, str) and len(text) > room:
             one = {**one, "text": text[:room] + "\n(cut here: the rest is longer than can be read at once)"}
@@ -3184,6 +3198,9 @@ def batches(inputs, room):
             group, size = [], 0
         group.append(one)
         size += length
+        if apart(one):
+            yield group
+            group, size = [], 0
     if group:
         yield group
 
