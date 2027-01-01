@@ -51,6 +51,14 @@ class Made(Two):
         self.assertIn("<h3>pull requests</h3>", page); self.assertNotIn('action="/resume"', page); self.assertNotIn('name="app"', page); self.assertIn('<a href="/?only=another&amp;item=pr21">', page)   # an item opened from there stays with its application
         theirs = ui.page(self.home, "token", view="applications", only="example"); self.assertNotIn("<h3>pull requests</h3>", theirs); self.assertIn("<h3>items</h3>", theirs)
         self.assertEqual((self.home.data / "ledger.jsonl").read_bytes(), before)
+    def test_what_waits_is_called_as_everywhere(self):
+        for id, ref in (("m1", None), ("m2", None), ("m3", None), ("m4", "https://example.com/pull/4")): self.keep(id, "post", "pull-request", {"title": id}, run.HELD, ref)
+        needs = {"m1": {"yours": True}, "m2": {"yours": False, "chief": "wise"}, "m3": {"yours": False}, "m4": {"yours": False}}
+        about, found = next(one for one in service.projects(self.home) if one["name"] == "another"), service.made(self.home, "another")
+        body = ui.project(about, "", [], found, inbox=[{"id": id, "app": "another", "job": "post", "need": need} for id, need in needs.items()])
+        for id, word in (("m1", "needs you"), ("m2", "with the chief"), ("m3", "waiting"), ("m4", "open")): self.assertIn(f'<a href="/?item={id}">{id}</a></td><td>{word}</td>', body)
+        self.assertNotIn("<td>held</td>", body)
+        body = ui.project(about, "", [], found); self.assertEqual((body.count("<td>held</td>"), body.count("<td>open</td>")), (3, 1))   # with no inbox the words of the record stand
 
 
 if __name__ == "__main__":

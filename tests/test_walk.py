@@ -169,6 +169,7 @@ class Walk(Two):
                 self.assertLessEqual(pixels(held.get(name, "0px")) or 0, 360, (selector, name))
             for size in re.findall(r"(?<![\w.])[\d.]+(?:px|rem)", re.sub(r"minmax\(([^,]*),[^)]*\)", r"\1", held.get("grid-template-columns", ""))): self.assertLessEqual(pixels(size), 360, selector)   # of a column that may grow, what it is at least
         self.assertGreater(seen, 30)
+        header, = [held for narrow, selector, held in rules(ui.STYLE) if (narrow, selector) == (699, ".side header")]; self.assertEqual((header.get("flex"), header.get("min-width")), ("1 1 auto", "0"))   # it may shrink, so that what it says of a stop wraps
         flat = [(narrow, selector) for narrow, selector, held in rules(ui.STYLE) if held.get("font-size")]; self.assertIn((None, "small"), flat)   # a browser's own `smaller` goes below 12
         self.assertNotRegex(ui.STYLE, r"code \{ font-family: monospace")   # that one word alone makes a browser take 13 of 16 of the size
     def test_a_drawing_keeps_its_size_and_scrolls_in_its_own_box(self):

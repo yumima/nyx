@@ -212,7 +212,7 @@ html:has(> body.talk) { height: 100%; } body.talk { display: flex; flex-directio
   a, summary, button, select, input[type=text], input[type=datetime-local], .judge label { min-height: 2.5rem; } a, summary { padding: .55rem 0; } header a.tab, .hood a.tab, .foot a.tab { padding: .55rem .6rem; } a.yours { top: .4rem; padding: .55rem .8rem; } a.go { padding: .55rem 1rem; }
   .ask textarea, .judge input[type=text], input[type=datetime-local] { width: 100%; min-width: 0; max-width: 100%; } .ask, .judge { max-width: 100%; } .judge .why { flex: 1 1 100%; flex-direction: column; align-items: stretch; } .ties tr:has(th) { display: none; } }
 @media (max-width: 699px) { body.home { height: auto; min-height: 100vh; } .desk, .desk.three { display: flex; flex-direction: column; } .mid { flex: 1; } .mid iframe { min-height: 16rem; } .mid > .ask { position: sticky; bottom: 0; width: 100%; max-width: none; margin: 0; border-width: 1px 0 0; border-radius: 0; box-shadow: none; } .begin { padding-top: 2rem; } .way-of { gap: 0; } .work article { padding: 1.25rem 1rem; } .mid > .ask textarea { min-height: 1.6rem; font-size: 1rem; } .desk aside { border-top: 1px solid var(--line); }
-  .side { flex-flow: row wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); } .side header { flex: 1 0 auto; padding: .5rem .75rem; } .foot { flex: 0 0 auto; margin-left: auto; padding: .5rem .75rem .5rem 0; border: 0; } .side nav, .side > label { flex: 0 0 100%; box-sizing: border-box; order: 1; } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: ""; padding: .17rem; margin-left: auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .side { flex-flow: row wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); } .side header { flex: 1 1 auto; min-width: 0; padding: .5rem .75rem; } .foot { flex: 0 0 auto; margin-left: auto; padding: .5rem .75rem .5rem 0; border: 0; } .side nav, .side > label { flex: 0 0 100%; box-sizing: border-box; order: 1; } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: ""; padding: .17rem; margin-left: auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
   .side > input:checked ~ nav { display: block; } .side > input:focus-visible + label { outline: 2px solid var(--tint); outline-offset: -2px; } }
 button:active, summary:active { opacity: .5; } a:not(nav a):not(.strip a):not(.tab):not(.chip):not(:has(button:active)):active { opacity: .5; }
 a, button, summary { transition: opacity 0s .4s, box-shadow 0s .4s, transform .16s cubic-bezier(.23, 1, .32, 1); } a:active, button:active, summary:active { transition-delay: 0s; } nav a:active, .strip a:active, a.tab:active, a.chip:active { box-shadow: inset 0 0 0 99rem rgb(128 128 128 / .3); }
@@ -799,12 +799,25 @@ def decider(need):
     return "you" if need["yours"] else "the chief" if need.get("chief") else "nobody"
 
 
+def waiting_of(app, job, inbox):
+    """The tags that say of what a job has open whom it waits for, each (its class, its words); gold only where that is the owner."""
+    counts = collections.Counter(decider(item["need"]) for item in inbox if (item["app"], item["job"]) == (app, job))
+    return [(kind, f"{counts[who]} {words}") for who, kind, words in (("you", "tag open", "needs you" if counts["you"] == 1 else "need you"), ("the chief", "tag", "with the chief"), ("nobody", "tag", "waiting")) if counts[who]]
+
+
+def stands_now(id, said, inbox):
+    """How one thing a job made stands, in the words of its card: what is in the inbox by whom it waits for, anything else as `said`, the record's word. A pull request that is open and asks nobody for anything stays open."""
+    item = next((item for item in inbox if item["id"] == id), None)
+    if item is None:
+        return said
+    return {"you": "needs you", "the chief": "with the chief", "nobody": "open" if said == "open" else "waiting"}[decider(item["need"])]
+
+
 def waits_for(pictures, inbox):
     """The same pictures, where each job's card says of what it has open whom it waits for; gold only where that is the owner."""
     for one in pictures:
         for node in (node for node in one.get("nodes", ()) if node["kind"] == "job"):
-            counts = collections.Counter(decider(item["need"]) for item in inbox if (item["app"], item["job"]) == (one["app"], node["name"]))
-            node["waits"] = [(kind, f"{counts[who]} {words}") for who, kind, words in (("you", "tag open", "needs you" if counts["you"] == 1 else "need you"), ("the chief", "tag", "with the chief"), ("nobody", "tag", "waiting")) if counts[who]]
+            node["waits"] = waiting_of(one["app"], node["name"], inbox)
     return pictures
 
 
@@ -1047,13 +1060,14 @@ def commits(found, opened):
             + ("<table>" + "".join(row(one) for one in found) + "</table>" if found else "<p class=meta>No application can be read.</p>"))
 
 
-def crew(found, lines, said=None):
-    """Every agent as a card: what it is for, who does its work, what it is doing, and what became of what it made."""
+def crew(found, lines, said=None, inbox=()):
+    """Every agent as a card: what it is for, who does its work, what it is doing, whom what it has open waits for, by the `inbox`, and what became of the rest."""
     def one(agent):
         dot = STANDS.get(agent["state"], "wrong")
         word = f'working since {moment(agent["since"], short=True)}' if agent["state"] == "working" else f"rests until {run.begins_again()}" if agent["state"] == "resting" else agent["state"]
         record = agent["record"]
-        tags = "".join(f'<span class="tag {name}">{record[name]} {label}</span>' for name, label in (("right", "right"), ("wrong", "wrong"), ("open", "open"), ("unjudged", "not judged"), ("refused", "refused")) if record.get(name))
+        tags = "".join(f'<span class="{kind}">{words}</span>' for kind, words in waiting_of(agent["app"], agent["job"], inbox))
+        tags += "".join(f'<span class="tag {name}">{record[name]} {label}</span>' for name, label in (("right", "right"), ("wrong", "wrong"), ("unjudged", "not judged"), ("refused", "refused")) if record.get(name))
         where = "/?" + urllib.parse.urlencode({"app": agent["app"], "box": "job/" + agent["job"]})
         runs = "".join(f'<span class="dot {CAME[ran["came"]][0]}" title="{CAME[ran["came"]][1]}{" · " + took(ran["took"]) if took(ran["took"]) else ""}"></span>' for ran in agent["runs"][-12:])   # its last runs, oldest first
         last = took(agent["runs"][-1]["took"]) if agent["runs"] and agent["runs"][-1]["at"] >= (agent["ran"] or 0) else ""   # only of the run the line is about: one that found nothing new is not in the list
@@ -1091,7 +1105,7 @@ def boxed(box, inbox=()):
     def word(one):
         verdict = one.get("verdict")
         return f'<span class="tag {e(verdict["verdict"])}">{e(verdict["verdict"])}</span> {e(verdict["why"])}<br>' if verdict else ""
-    listed = "".join(f'<a href="/?item={e(one["id"])}">{cut(title_of(one), 90, coded) or e(one["kind"])}<br><small>{word(one)}{e(one["status"])} · {e(one["kind"])} · {e(moment(one["changed"]))}</small></a>' for one in box["items"])
+    listed = "".join(f'<a href="/?item={e(one["id"])}">{cut(title_of(one), 90, coded) or e(one["kind"])}<br><small>{word(one)}{e(stands_now(one["id"], one["status"], inbox))} · {e(one["kind"])} · {e(moment(one["changed"]))}</small></a>' for one in box["items"])
     items = f'<h3>What it made, the judged first</h3><nav class="list">{listed}</nav>' if listed else '<h3>Lately</h3><p class="meta">Nothing yet.</p>'
     if box["kind"] != "job":
         ends = "read by" if box["kind"] == "reading" else "made by"
@@ -1105,7 +1119,7 @@ def boxed(box, inbox=()):
                                          + "".join(f'<p class="meta">{e(moment(one["at"]))} · {e(one["cause"])}</p><pre class="words">{e(one["said"]) or "the engine said nothing"}</pre>' for one in box["nothing"]))
     return (f'<h2>{e(box["name"])}</h2><p class="meta">job · {e(box["app"])} · <b>{e(box["mode"])}</b> · {e(box["schedule"]).replace("_", " ")} · last ran {e(moment(box["ran"]) or "never")}</p><p>{e(box["purpose"])}</p>{open_now(box, inbox)}'
             f'<dl><dt>now</dt><dd>{e(state)}</dd><dt>engine</dt><dd>{e(service.by_words(box))}</dd><dt>reads</dt><dd>{e(", ".join(box["reads"]))}</dd>'
-            f'<dt>makes</dt><dd>{e(", ".join(box["makes"]))}</dd><dt>record</dt><dd>{e(service.said(box["record"]))}{", " + str(box["record"]["open"]) + " open" if box["record"].get("open") else ""}</dd>'
+            f'<dt>makes</dt><dd>{e(", ".join(box["makes"]))}</dd><dt>record</dt><dd>{e(service.said(box["record"]))}{"".join(", " + words for _, words in waiting_of(box["app"], box["name"], inbox))}</dd>'
             f'<dt>on its present instructions</dt><dd>{e(service.said(box["present"]))}</dd><dt>cases</dt><dd>{e(service.cases_words(box["cases"]))}</dd>{f"<dt>ended</dt><dd>{e(ended)} in the last {service.WEEK_OF_ENDS} days</dd>" if ended else ""}</dl>'
             f'{items}<h3>What it last did</h3>{"<table>" + lines + "</table>" if lines else "<p class=meta>Nothing recorded yet.</p>"}'
             f'{idle}<h3>Its instructions, from the main branch</h3><pre class="words">{e(box["instructions"]) or "none"}</pre>'
@@ -2347,11 +2361,11 @@ def readiness(kinds):
     return f'<details><summary>Is it ready?{f" {lacking} to set up" if lacking else ""}</summary>{"".join(drawn(kind) for kind in kinds)}</details>' if kinds else ""
 
 
-def project(about, needs, drafts, made=(), start=None, kinds=()):
+def project(about, needs, drafts, made=(), start=None, kinds=(), inbox=()):
     """One application in the details: how it stands, what needs the owner there (`needs`, drawn already), what it only showed and what its agents made, by kind.
     With `start`, what service.start says of it, after what was made: its newest survey in a few lines,
     the jobs that can be asked under their labels, and the command that asks one. With `kinds`, whether it is ready, as `readiness`
-    draws it. Both are for setting it up, so they are folded and come last."""
+    draws it. Both are for setting it up, so they are folded and come last. By the `inbox`, what was made and still waits is said to wait for whom."""
     def asking():
         named = lambda group: e(group["label"] or "no label")
         survey = (f'<p class="meta">survey of {e(moment(start["survey"]["at"]))}{"".join(f"<br>{e(field)}: {e(text)}" for field, text in start["survey"]["lines"])}</p>' if start["survey"]
@@ -2365,7 +2379,7 @@ def project(about, needs, drafts, made=(), start=None, kinds=()):
     def listed(group):
         def row(one):
             link = f'<span class="long"><a href="{e(one["ref"])}"{OUT}>{e(one["ref"])}</a></span>' if one["ref"].startswith("https://") else loose(one["ref"])
-            return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"].removeprefix(one["job"] + ": "), 110, tabled) or e(group["kind"])}</a></td><td>{loose(one["end"])}</td><td>{link}</td></tr>'
+            return f'<tr><td class=at>{e(moment(one["at"]))}</td><td>{loose(one["job"])}</td><td><a href="/?item={e(one["id"])}">{cut(one["title"].removeprefix(one["job"] + ": "), 110, tabled) or e(group["kind"])}</a></td><td>{loose(stands_now(one["id"], one["end"], inbox))}</td><td>{link}</td></tr>'
         return f'<h3>{e(group["kind"])}</h3><table>{"".join(row(one) for one in group["shown"])}</table>' + (f'<p class="meta">and {group["more"]} more</p>' if group["more"] else "")
     def rows(items):
         return "<table>" + "".join(f'<tr><td>{loose(one["status"])}</td><td>{loose(one["job"])}</td><td>{loose(one["kind"])}</td><td><a href="/?item={e(one["id"])}">{cut(title_of(one), 110, tabled) or e(one["kind"])}</a></td></tr>' for one in items) + "</table>"
@@ -2561,7 +2575,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         kinds = next((one["kinds"] for one in ready.found(home, app)), ())
         needs = f'<p><a href="/?view=needs">{need_you(about["waiting"])}</a></p>' if about["waiting"] else ""
         ways = "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # both leave the choice, as the menu's All does where there is a menu
-        return top + f'<div class="wide">{ways}{project(about, needs, service.drafts(home, app), service.made(home, app), service.start(home, app), kinds)}</div></html>'
+        return top + f'<div class="wide">{ways}{project(about, needs, service.drafts(home, app), service.made(home, app), service.start(home, app), kinds, inbox)}</div></html>'
     if view == "system":   # these two are asked for again and again, so of the pipeline only what is counted above is read for them
         return top + f'<div class="wide">{system(service.topology(home, port, app), found)}</div></html>'
     if view == "agents":
@@ -2570,7 +2584,7 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         apart = [one for one in ran if tabs and not app and one[1].get("app") not in listed and one[1].get("app") != shown][-10:]   # room of their own: newer lines of the open tab's don't push them out
         last = sorted([one for one in ran if shown in (None, one[1].get("app"))][-25:] + apart, key=lambda one: -one[0])
         pictures = waits_for([one for one in service.graph(home, app=shown) if one.get("nodes")], inbox)
-        return top + f'<div class="wide">{"".join(drawn(one, token) for one in pictures)}<p><a href="/?view=pipeline">All that waits, is held or was made lately</a></p>{crew(service.agents(home, lines, shown), [line for _, line in last], service.output(home, box[0], out) if out else None)}</div></html>'
+        return top + f'<div class="wide">{"".join(drawn(one, token) for one in pictures)}<p><a href="/?view=pipeline">All that waits, is held or was made lately</a></p>{crew(service.agents(home, lines, shown), [line for _, line in last], service.output(home, box[0], out) if out else None, inbox)}</div></html>'
     if view == "changes":
         return top + f'<div class="wide">{commits(service.commits(home, app=shown), service.commit(home, box[0], commit) if commit else None)}</div></html>'
     if view == "connections":
