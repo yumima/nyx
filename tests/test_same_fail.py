@@ -168,5 +168,13 @@ for case, base in ((Built, test_not_run.Base), (Waits, test_fits_main.Fits), (Re
     for name in [name for name in dir(base) if name.startswith("test_")]: setattr(case, name, None)   # their set-ups, without their tests
 
 
+class OneUnluckyRun(Built):
+    def test_a_change_whose_second_run_passes_stands_by_it_and_names_what_failed_once(self):
+        once = self.root / "once"; (self.app / "check.sh").write_text(f'if [ -e fixed.txt ] && [ ! -e "{once}" ]; then : > "{once}"; echo unlucky; exit 1; fi\nexit 0\n'); self.git("add", "-A"); self.git("commit", "-qm", "an unsteady test"); pull = self.made(); self.assertTrue(once.exists())
+        text = pull["content"]["tests"]; self.assertTrue(text.startswith("Totals: 1 passed, 0 failed, 0 didn't finish. Nothing was skipped."), text); self.assertIn(f"Nyx: {run.ONCE}: `sh check.sh`.", text)
+        self.assertEqual(service.tests_ended(text), "passed"); self.assertIsNone(self.kept(pull))
+        self.assertEqual(self.record(lambda st: decide.unfinished(st, run.applications(self.home)["example"], pull)), "")   # its chief has nothing to send back
+
+
 if __name__ == "__main__":
     unittest.main()

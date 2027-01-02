@@ -2652,7 +2652,9 @@ def version_part(home, token, beside, looking):
     def named(one):
         return f"Nyx {e(one.version[1:])}"
     day = time.strftime("%b %d %Y", time.localtime(runs.at)) if runs.at else ""
-    if not runs.version:
+    if runs.wrong:   # what is read later may be another copy, so it is never told as what runs
+        here = f"Which version this is can&#x27;t be told: git could not tell it {'when Nyx was started' if beside and beside.runs else 'now'}: {e(runs.wrong)}."
+    elif not runs.version:
         here = "Which version this is can&#x27;t be told: this copy of Nyx holds none."
     elif runs.ahead:
         here = f"This is newer than {named(runs)}" + (f", which is of {day}." if day else ".")

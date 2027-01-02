@@ -2008,6 +2008,8 @@ def command(home, name, rest, run, service):
         finally:
             st.db.close()
         print(f"{rest[0]}: " + (f"live at commit {at['live']['commit'][:7]}" if at["live"] else "not known to be live") + (f", {at['address']}" if at["address"] else ""))
+        if at["live"] and at["live"]["came"] == deploy.SILENT:   # the command ended well, and the address it was asked at did not answer: the record's own words name that one
+            print(f"  {at['live']['why']}")
         for line in at["waiting"]:
             print(f"  not live yet: {line}")
         print(f"to put it live: nyx deploy {rest[0]} {at['commit']}" if at["command"] else f"how it goes live is not said yet: on its Launch page, or deploy = \"<command>\" under [applications.{rest[0]}] in host.toml")

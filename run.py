@@ -2423,6 +2423,11 @@ def still_which(before, after, commands):
                      for was, now, command in zip(before["each"], after["each"], commands) if was not in ("passed", "skipped") and now not in ("passed", "skipped"))
 
 
+def unlucky(before, after, commands):
+    """The commands that pass on the main branch and did not at the first run with the change, by name, for who reads that the second run passed."""
+    return "; ".join(f"`{' '.join(command.split())[:120]}`" for was, now, command in zip(before["each"], after["each"], commands) if was == "passed" and now not in ("passed", "skipped"))
+
+
 def unmeasured(before, after):
     """Does a command not pass with the change that could not be run on the main branch? Then nothing tells whose fault that is."""
     return any(was == "skipped" and now not in ("passed", "skipped") for was, now in zip(before["each"], after["each"]))
@@ -2441,6 +2446,7 @@ class Later(connectors.NotReady):
 
 
 UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
+ONCE = "what follows did not pass at a first run with this change, and passed when it was run again"
 SAME_FAIL = "the tests that fail with it are the very ones that fail on the main branch without it, so it waits until the main branch's tests pass"
 NOW_THERE = "what could not be run with it could be run on the main branch a moment later, so whether the change is at fault can't be told"
 UNMEASURED = "a command doesn't pass with it that could not be run on the main branch, so whether the change breaks it can't be told"
@@ -3104,14 +3110,19 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                             elif second and unready(after, second):   # never taken for a second run that passed
                                 unsure = f"{UNCONFIRMED}: {second['not_run']}"
                                 checked = f"{checked} Nyx could not tell: {unsure}."
-                            elif unmeasured(before, after):
-                                untold = f"{UNMEASURED}: {before['not_run']}"
-                                unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
-                            elif same_failing(before, after):   # no fault of the change that can be told: it is not handed back
-                                waits_main, checked = True, f"{checked} Nyx could not tell: {SAME_FAIL}."
-                            elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
-                                untold = f"{UNSURE}: {still_which(before, after, application.config['tests']['on_commit'])}"
-                                unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
+                            else:
+                                if second:   # the first was one unlucky run: the second is how its tests ended, and the first stays named beside it, so that an unsteady test is not hidden
+                                    once = f"Nyx: {ONCE}: {unlucky(before, after, application.config['tests']['on_commit'])}"
+                                    after = second
+                                    checked = f"{after['totals']} {once}."
+                                if unmeasured(before, after):
+                                    untold = f"{UNMEASURED}: {before['not_run']}"
+                                    unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
+                                elif same_failing(before, after):   # no fault of the change that can be told: it is not handed back
+                                    waits_main, checked = True, f"{checked} Nyx could not tell: {SAME_FAIL}."
+                                elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
+                                    untold = f"{UNSURE}: {still_which(before, after, application.config['tests']['on_commit'])}"
+                                    unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
                             if not broke and elsewhere and now and unready(now, after):   # what was said of this computer above no longer holds
                                 unsure = f"{NOW_THERE}: {after['not_run']}"
                                 checked = f"{checked} Nyx could not tell: {unsure}."

@@ -14,11 +14,12 @@ LONGEST = 4000   # characters that are shown of what is new
 
 
 class Running(typing.NamedTuple):
-    """What a copy of Nyx holds: its newest version or "", the time of that one or None, whether the copy is another commit than it, and its commit or ""."""
+    """What a copy of Nyx holds: its newest version or "", the time of that one or None, whether the copy is another commit than it, its commit or "", and why git could not tell its version or ""."""
     version: str
     at: float | None
     ahead: bool
     commit: str
+    wrong: str = ""
 
 
 def git(repo, *words):
@@ -43,11 +44,13 @@ def newest(repo, *which):
 
 def fetched(repo):
     """Ask where this copy was cloned from for its versions: "", or why that can't be done."""
-    remotes = git(repo, "remote")[1].split()
-    if not remotes:
+    code, named, wrong = git(repo, "remote")
+    remotes = named.split()
+    if code == 0 and not remotes:
         return "this copy was cloned from nowhere (git remote names nothing), so a newer version can't be asked for"
-    code, _, wrong = git(repo, "fetch", "--quiet", "--no-tags", "origin" if "origin" in remotes else remotes[0], "refs/tags/v*:refs/tags/v*")   # versions alone: another tag that moved is no reason to stay behind
-    return f"the newest version can't be asked for: {wrong}" if code != 0 else ""
+    if code == 0:
+        code, _, wrong = git(repo, "fetch", "--quiet", "--no-tags", "origin" if "origin" in remotes else remotes[0], "refs/tags/v*:refs/tags/v*")   # versions alone: another tag that moved is no reason to stay behind
+    return f"the newest version can't be asked for: {unnamed(wrong)}" if code != 0 else ""
 
 
 def unnamed(failed):
@@ -89,13 +92,17 @@ def look(home, repo=None):
 
 def running(repo=None):
     """What this copy holds, as git tells it. No network is asked."""
-    commit, tag = git(repo, "rev-parse", "HEAD"), newest(repo, "--merged", "HEAD")
-    commit = commit[1].strip() if commit[0] == 0 else ""
-    tagged = git(repo, "rev-parse", f"{tag}^{{commit}}")[1].strip() if commit and tag else ""
-    if not tagged:
-        return Running("", None, False, commit)
+    code, commit, wrong = git(repo, "rev-parse", "HEAD")
+    if code != 0:
+        return Running("", None, False, "", unnamed(wrong))
+    commit, (tag, wrong) = commit.strip(), highest(repo, "--merged", "HEAD")
+    if wrong or not tag:
+        return Running("", None, False, commit, unnamed(wrong))
+    code, tagged, wrong = git(repo, "rev-parse", f"{tag}^{{commit}}")
+    if code != 0:
+        return Running("", None, False, commit, unnamed(wrong))
     at = git(repo, "for-each-ref", "--format=%(creatordate:unix)", f"refs/tags/{tag}")[1].strip()
-    return Running(tag, int(at) if at.isdecimal() else None, tagged != commit, commit)
+    return Running(tag, int(at) if at.isdecimal() else None, tagged.strip() != commit, commit)
 
 
 def newer(repo=None):

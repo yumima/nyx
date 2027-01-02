@@ -66,6 +66,8 @@ class Voice(Fixture):
                            ('好。"' + "好" * 800 + '"', "好。"), ('"好。""' + "好" * 800 + '"', '"好。"')): self.assertEqual(voice.aloud(said), kept + rest)   # a straight mark is read with the sentence it closes, not with the one before it
         for drawn in ("---", "- - -", "* * *", "===", "-"): self.assertEqual(voice.aloud(f"One is done.\n\n{drawn}\n\n- 5\n- 是的"), "One is done. 5. 是的.", drawn)
         self.assertEqual(voice.aloud("The missing sign is:\n\n`+`\n\n- `-`\n\nAdd it."), "The missing sign is: +. -. Add it."); self.assertEqual(voice.aloud("\U0001F44D"), "\U0001F44D.")   # a sign that is the answer is no line between two parts
+        for said, kept in (("见https://example.com/plan今天有两个任务", "见a link今天有两个任务."), ("计划（https://example.com/plan）在等", "计划（a link）在等."), ("https://x.y/z에서 봐요", "a link에서 봐요."), ("https://例え.jp/a。今日は", "a link。今日は."), ("See https://x.y/z. Two wait.", "See a link. Two wait."),
+                           ("Is it (https://x.y/z?a=1&b=2)? Yes.", "Is it (a link)? Yes."), ("HTTPS://X.Y/z is up.", "a link is up.")): self.assertEqual(voice.aloud(said), kept)   # an address ends where the sentence around it goes on
         voice.switch(self.home, "near", "the-owner")
         with self.assertRaises(voice.Silent): voice.spoken(self.home, "---")
         self.assertEqual(self.near.asked, [])

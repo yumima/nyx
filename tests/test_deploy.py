@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An application goes live on its owner's press alone: exactly the commit they saw, after its tests, and what came of it is never told better than it is."""
-import json, pathlib, re, subprocess, sys, unittest, unittest.mock
+import contextlib, io, json, os, pathlib, re, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import decide, deploy, nyx, run, service, state, ui
 import test_decide
@@ -55,6 +55,21 @@ class Deploy(test_decide.Decide):
         self.up(); self.go()
         for record in ("", "null", "7", '"live"', "{}", '{"came": "live"}', "[7]", "[{}]"):
             self.record(lambda st: st.say("deploys/example", record)); self.assertEqual(deploy.told(self.home, {"name": "example", "outputs": {"posts": {}}}, {"makes": ["posts"]}), "\n\nThe application's name is example.", record)
+    def test_the_command_says_why_what_is_live_does_not_answer(self):
+        def told():
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): code = nyx.main(["deploy", "example"])
+            return code, out.getvalue()
+        silent = "shop.example.com does not answer as it should: answered with 500"; self.up(); self.go(); self.assertNotIn("does not answer", told()[1])
+        self.answers = lambda addresses: {one: ("answered with 500", None) for one in addresses}; self.go(); code, said = told()
+        self.assertEqual((code, said.count(silent)), (0, 1)); self.assertIn(f"live at commit {self.at()[:7]}, {URL}", said); self.assertIn(silent, ui.launch(self.home, "k", "example"))
+        self.assertEqual(self.go(), self.go()); self.assertEqual(told(), (code, said))   # put there twice
+        service.stop(self.home, OWNER); self.assertEqual(self.go()["result"], run.REFUSED); self.assertEqual(told(), (code, said)); self.home.stop_file.unlink()   # a stop takes nothing down and hides nothing
+        self.up(address="https://new.example.com"); said = told()[1]; self.assertIn(silent, said); self.assertNotIn("new.example.com does not answer", said); self.up()   # named since then, and never asked
+        kept = json.loads(self.record(lambda st: st.said_of("deploys/example")))
+        for came in (deploy.RUNS, deploy.FAILED, deploy.UNKNOWN): self.record(lambda st: st.say("deploys/example", json.dumps([{**kept[0], "came": came}, *kept]))); said = told()[1]; self.assertIn("not known to be live", said, came); self.assertNotIn("does not answer", said, came)
+        self.record(lambda st: st.say("deploys/example", json.dumps([{**kept[0], "came": deploy.REFUSED, "why": "held back"}, *kept]))); self.assertIn(silent, told()[1])   # a try that was held back changed nothing there
+        self.record(lambda st: st.say("deploys/example", json.dumps(kept))); self.answers = lambda addresses: {one: ("", None) for one in addresses}; self.go(); self.assertNotIn("does not answer", told()[1])
     def test_one_that_was_cut_off_is_not_known_to_have_ended(self):
         self.up(); self.record(lambda st: st.say("deploys/example", '[{"commit": "a", "at": 1, "came": "running", "why": "", "by": "the-owner", "words": "", "back": false}]')); self.assertEqual(self.stands()["history"][0]["came"], deploy.UNKNOWN); self.go(); self.assertEqual([one["came"] for one in self.stands()["history"]], [deploy.LIVE, deploy.UNKNOWN])
     def test_an_earlier_commit_that_was_live_is_the_way_back(self):
