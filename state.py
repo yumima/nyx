@@ -456,6 +456,13 @@ class State:
         ours = {row[0] for row in self.db.execute("select input from seen where app = ?", (app,))}
         return [(run, ids, texts, at) for run, given, shown, at in rows if (ids := json.loads(given)) and (texts := json.loads(shown)) and ids[0] in ours]
 
+    def given_all(self):
+        """What every run kept was given, the oldest first: [(the run, the ids of its inputs, when, the ids of the items it made)]."""
+        found = {}
+        for run, given, at, made in self.db.execute("select one.run, one.result, one.at, two.name from steps one left join steps two on two.run = one.run and two.name >= 'made/' and two.name < 'made0' where one.name = 'given' order by one.at, one.rowid, two.at, two.rowid"):   # '0' comes right after '/'
+            found.setdefault(run, (run, json.loads(given), at, []))[3].extend([made[5:]] if made else [])
+        return list(found.values())
+
     def made_from(self, id, by=None):
         """What Nyx kept of the run that made an item: (the texts the engine was shown, the ids of everything made from them);
         None when nothing is kept, which is so once steps are forgotten. With `by`, a time, None too when that run was
@@ -872,6 +879,14 @@ class State:
     def used_since(self, engine, since):
         """Of an engine's askings since a time: for how many its address said what it counted, and the tokens of those, in and out."""
         return tuple(self.db.execute("select count(*), coalesce(sum(tokens_in), 0), coalesce(sum(tokens_out), 0) from used where engine = ? and at >= ?", (engine, since)).fetchone())
+
+    def spent(self, since, until):
+        """What each engine outside this computer was asked after one time and up to another, and what of that was counted: {engine:
+        (times asked, for how many of those its address said what it counted, tokens in, tokens out)}."""
+        found = {what.removeprefix("asked "): (asked, 0, 0, 0) for what, asked in self.db.execute("select what, count(*) from started where substr(what, 1, 6) = 'asked ' and at > ? and at <= ? group by what", (since, until))}
+        for engine, metered, tokens_in, tokens_out in self.db.execute("select engine, count(*), sum(tokens_in), sum(tokens_out) from used where at > ? and at <= ? group by engine", (since, until)):
+            found[engine] = (max(found.get(engine, (0,))[0], metered), metered, tokens_in, tokens_out)   # one asked just before the time began can be counted within it
+        return found
 
     def tried(self, app, address, at, ok):
         """Keep how one asking of a monitored address went: it answered, it did not, or None when that can't be told."""

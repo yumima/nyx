@@ -59,6 +59,7 @@
   nyx log [application] [--refused]   the ledger's latest lines; with a name, that application's alone
   nyx goal <id> "<words>" | --leave   answer for a goal that was not reached: what is still to be done, or leave it as it is
   nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
+  nyx report --measures [application] [--of <figure>]   six measures counted from Nyx's own record, of the last 30 days and the 30 before; with --of, what that one figure was counted from
   --json                    after the name of inbox, show, status, ready, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
   nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
 
@@ -1043,7 +1044,7 @@ def grade(home, args):
     """nyx cases <checkout> [--runs n]: every job's cases, through the engine a cycle would choose. With --lesson, see lesson_cases."""
     if "--lesson" in args:
         return lesson_cases(home, args)
-    import cases, engines, run, service, state
+    import cases, engines, ledger, measures, run, service, state
     hidden, args = "--hidden" in args, [word for word in args if word != "--hidden"]
     runs = int(args[2]) if len(args) == 3 and args[1] == "--runs" and args[2].isdigit() and int(args[2]) > 0 else 1 if len(args) == 1 else 0
     if not runs:
@@ -1077,6 +1078,9 @@ def grade(home, args):
                 held.enter_context(state.working(home.data, config["name"]))
             if engine:
                 held.enter_context(state.line(home.data))
+            seen = None
+            if engine and not hidden and any(one.get("reviewed_by") == job for one in config["jobs"].values()):   # a job that reviews changes: how each case of its ended is told apart
+                make, seen = measures.watching(make or cases.asked(config, graded, job, engine))
             result = cases.run(config, graded, job, engine, runs, told, make) if engine or not hidden else {"result": "skipped", "reason": chosen, "passed": 0, "of": 0, "failures": []}
             if application and engine and not hidden and result["result"] != "skipped":   # kept for `nyx ready`, only where what was graded is what the main branch holds
                 differ = unlike_main(config, files, application, job)
@@ -1084,6 +1088,11 @@ def grade(home, args):
                     unkept = f"not kept for nyx ready: {differ} is not as the main branch has it; merge it there, or pull the main branch, and grade again"
                 else:
                     st.say(f"cases/{config['name']}/{job}", json.dumps({"result": result["result"], "reason": result["reason"], "engine": chosen, "maker": run.maker_of(host, chosen), "mark": mark, "cases": state.digest(files.get(f"cases/{job}.toml", b"").decode("utf-8", "replace")), "at": time.time()}))
+                    if seen:   # empty where its cases could not be read: nothing was told apart
+                        try:
+                            run.record(home, app=config["name"], job=job, stage="cases", result=result["result"], engine=chosen, **measures.split(seen))
+                        except ledger.Broken as error:
+                            unkept = f"not kept for nyx report --measures: {error}"
         results.append(result["result"])
         said = f"{result['passed']} of {result['of']}" + (f", {runs} runs each" if runs > 1 else "") + f", with {chosen}" if result["result"] != "skipped" else result["reason"] if engine or not result["of"] else chosen
         print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else "") + (", on its hidden cases" if hidden and result["result"] != "skipped" else ""))
@@ -1338,6 +1347,16 @@ def report_asked(home, rest, run):
     return (app, int(days)) if int(days) > 0 else None
 
 
+def measures_asked(rest):
+    """--measures [application] [--of <figure>] as `nyx report` takes them: (the application or None, the figure or ""), or None when it is not written so."""
+    if rest[:1] != ["--measures"]:
+        return None
+    rest, figure = (rest[1:-2], rest[-1]) if rest[1:][-2:-1] == ["--of"] else (rest[1:], None)
+    if figure == "" or len(rest) > 1 or any(one.startswith("--") for one in (*rest, figure or "")):
+        return None
+    return rest[0] if rest else None, figure or ""
+
+
 def past_asked(rest):
     """<application> [kind] [number] as `nyx suggest --past` takes them: (the application, the kind or "", the number, 10 when left out), or None when it is not written so."""
     app, more = rest[0] if rest else "", rest[1:]
@@ -1365,6 +1384,9 @@ def queried(home, name, rest):
     if name == "show" and len(rest) == 1:
         found = api.answer(home, f"/items/{rest[0]}", {})
         return (found, 0) if found is not None else ({"refused": f"no single item begins with {rest[0]!r}"}, CODES["refused"])
+    if name == "report" and (asked := measures_asked(rest)) and not asked[1]:   # whole: each figure in it says what it was counted from
+        import measures
+        return measures.found(home, asked[0]), 0
     if name == "report" and (asked := report_asked(home, rest, run)):
         app, days = asked
         return service.report(home, days, app), 0   # as many days as were asked for: the interface has a most
@@ -1794,6 +1816,12 @@ def command(home, name, rest, run, service):
         return 0
     if name in ("demo", "init", "add", "backup", "recover", "ledger", "update", "uninstall", "key", "connect"):
         return operate(home, name, rest)
+    if name == "report" and (asked := measures_asked(rest)):
+        import measures
+        app, figure = asked
+        found = measures.found(home, app)
+        print("\n".join(measures.lines(found, figure)))
+        return 0 if not figure or measures.named(found, figure) else CODES["refused"]
     if name == "report" and (asked := report_asked(home, rest, run)):
         app, days = asked
         print("\n".join(service.report_lines(home, days, app)))
