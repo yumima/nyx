@@ -62,6 +62,10 @@ class Away(Failed):
     """What stopped the engine is no fault of its task, but of its address, its key or this computer."""
 
 
+class Signalled(Away):
+    """A signal from outside ended the engine's program, and Nyx went on."""
+
+
 class Broke(Away):
     """The engine was reached, and no whole answer came of it."""
 
@@ -541,6 +545,7 @@ def coding(setting, longest=None):
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", stdin=subprocess.DEVNULL)
         except BaseException as error:
             told.close()
+            ending()   # one that was not started for that gave no answer either
             if isinstance(error, OSError):
                 raise unstarted(error) from None
             raise
@@ -580,6 +585,7 @@ def coding(setting, longest=None):
             over.set()
             if not noting.is_alive() and noting.ident is None:
                 told.close()
+        taken_along(done.returncode, 0 if begun is not None else None)   # one that its caller may end was perhaps ended by it: no wait then
         if lost:   # part of what it said is not in the file: what is there is no answer
             raise Away(f"what the coding engine said could not be written: {type(lost[0]).__name__}")
         with open(log, encoding="utf-8", errors="replace") as told:
@@ -597,7 +603,7 @@ def coding(setting, longest=None):
             last = lambda words: (words.strip().splitlines() or [""])[-1].strip()
             one, other, room = last(end), last(err), 136   # which of the two names the cause can't be told: both are said, within what one line of the ledger holds
             shut = any(UNFIT.search("\n".join(words.strip().splitlines()[-LAST:])) for words in (end, err))   # only its last words: what it wrote before is about its task
-            kind = Away if OVER.is_set() or done.returncode < 0 or done.returncode in (130, 137, 143) or shut else Failed   # ended from outside, or by what stops every task alike, says nothing of its task
+            kind = Signalled if by_signal(done.returncode) else Away if done.returncode < 0 or shut else Failed   # ended from outside, or by what stops every task alike, says nothing of its task
             ended_so = f"the coding engine ended with {done.returncode}"   # its last words can differ each time, and this is the same
             if one and other:
                 one = one[:max(room // 2, room - len(other))]
@@ -622,6 +628,28 @@ def nyx_own():
 
 
 STARTED, OVER = set(), threading.Event()   # the programs started here, and whether Nyx is being ended
+
+
+GRACE = 2   # seconds in which Nyx hears of its own end after a program of its was ended by a signal
+
+
+def by_signal(code):
+    """Was a program that ended so told to end, or made to, by somebody: by a signal as a terminal, a session's end or the system sends it? A room or a shell around it says the same as a number above 128."""
+    return code is not None and (-code if code < 0 else code - 128) in (signal.SIGHUP, signal.SIGINT, signal.SIGKILL, signal.SIGTERM)
+
+
+def ending():
+    """Nothing is read as an answer once Nyx is being ended: work in any thread ends here as the main thread's does, past every `except Exception`, and is taken up at the next start."""
+    if OVER.is_set():
+        raise SystemExit(128 + signal.SIGTERM)
+
+
+def taken_along(code, grace=None):
+    """A program ended with this. The end of a service, of a session or of a terminal reaches it and Nyx together, and it can be heard of first: then Nyx's own end is waited for a moment, so that what was ended with it is not taken for an answer."""
+    until = time.monotonic() + ((GRACE if grace is None else grace) if by_signal(code) else 0)
+    while not OVER.is_set() and time.monotonic() < until:   # never through the event's own `wait`: a signal that came while it holds its lock would wait for that lock for ever
+        time.sleep(0.02)
+    ending()
 
 
 def started(words, **how):

@@ -4,7 +4,7 @@ import json, pathlib, subprocess, sys, tempfile, threading, time, unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import service, test_page_chief
-from test_links_out import hidden, reaches
+from test_links_out import NO_WINDOW, hidden, reaches
 
 SAYS = '''#!/usr/bin/env python3
 import json, pathlib, sys, time
@@ -25,7 +25,7 @@ say({"type": "assistant", "message": {"content": [{"type": "text", "text": "".jo
 '''
 
 
-@unittest.skipUnless(reaches(), "needs GTK with WebKit, xvfb-run and dbus-run-session")
+@unittest.skipUnless(reaches(), NO_WINDOW)
 class InTheWindow(test_page_chief.Fixture):
     serve = test_page_chief.PageChief.serve
     def test_an_answer_grows_and_nothing_is_loaded_anew(self):

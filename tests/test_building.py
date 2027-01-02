@@ -78,9 +78,9 @@ class Building(test_decide.Decide):
         self.runs(); self.room = False; first = self.begins(); came = []; app = self.app_now()
         def work():
             try: run.tested(self.home, app, {"id": "t", "tests": "on_commit"})
-            except engines.NotAsked as error: came.append(str(error))
+            except SystemExit: came.append("ended")
         thread = threading.Thread(target=work, daemon=True); thread.start(); self.until(lambda: service.no_room(self.home, "example")); service.stop(self.home, "the-owner"); engines.OVER.set(); self.addCleanup(engines.OVER.clear); thread.join(20); first.close()
-        self.assertEqual(came, ["Nyx is being ended"]); self.assertFalse(self.ran.exists())
+        self.assertEqual(came, ["ended"]); self.assertFalse(self.ran.exists())
     def test_what_the_owner_took_back_while_they_waited_holds(self):
         self.runs(); self.room = False; first = self.begins(); thread, came = self.go(); self.until(lambda: service.no_room(self.home, "example")); path = self.home.config / "host.toml"; path.write_text(path.read_text().replace('tests = "open"\n', "")); first.close(); thread.join(20)
         self.assertFalse(self.ran.exists()); self.assertEqual(came[0]["each"], ["skipped"]); self.assertIn("doesn't say now", came[0]["not_run"])

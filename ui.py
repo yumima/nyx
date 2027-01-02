@@ -2921,6 +2921,7 @@ def brand(now, inbox, app=""):
     else:
         standing = f'<span class="stopped">All projects are paused: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else f'<span class="stopped">Paused: {e(", ".join(now["alone"]))}</span>' if now["alone"] else ""
         standing += f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>' if now["ledger"] else ""
+        standing += f'<span class="stopped">{e(service.not_running_words(now["not_running"]))}</span>' if now.get("not_running") else ""
     return f'<a class="tab name" href="{e("/" + ("?" + urllib.parse.urlencode({"only": app}) if app else ""))}">Nyx</a>{number}{SIGN}{standing}'   # the style puts the mark before the name, over what is pressed there
 
 
@@ -3068,7 +3069,8 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         ways = "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # both leave the choice, as the menu's All does where there is a menu
         return top + f'<div class="wide">{ways}{project(about, needs, service.drafts(home, app), service.made(home, app), service.start(home, app), kinds, inbox)}</div></html>'
     if view == "system":   # these two are asked for again and again, so of the pipeline only what is counted above is read for them
-        return top + f'<div class="wide">{system(service.topology(home, port, app), found)}</div></html>'
+        slept = f'<p class="meta">{e(service.not_running_words(now["slept"]))}</p>' if now["slept"] else ""
+        return top + f'<div class="wide">{slept}{system(service.topology(home, port, app), found)}</div></html>'
     if view == "agents":
         lines = service.log(home, limit=None)
         ran = [(place, line) for place, line in enumerate(lines) if line.get("job")]
@@ -4084,11 +4086,11 @@ def handler(home, token, port, beside, window=None, door="", base=""):
             """Have the jobs that were asked begin now, one after the other, and finish on their own."""
             def later():
                 import decide, goal   # here, not at the top: they read the modules this one does
-                def cycle(*jobs):
+                def cycle(*jobs, how=lambda job, made: run.cycle(home, made, only=(app, job))):
                     for job in jobs:
                         with contextlib.suppress(Exception):   # a cycle is running, or the job failed: the asking is kept, and the loop takes it up
-                            run.cycle(home, engines.available(home.host(), home), only=(app, job))
-                cycle(*jobs)
+                            how(job, engines.available(home.host(), home))
+                cycle(*jobs, how=lambda job, made: run.asked_now(home, app, job, made))   # a builder that is at work keeps no asking waiting
                 with contextlib.suppress(Exception):   # the same: what waits for the chief is taken up by the loop
                     for _ in range(50):   # it was asked, or said yes: what that let go on is done, until nothing more comes of it
                         if not decide.chief_of(home.host(), app) or run.stopped(home, app) is not None or not (decide.look(home, app) or goal.look(home, app)):

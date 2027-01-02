@@ -57,7 +57,7 @@ class Studied(Fixture):
 class Returns(Studied):
     def test_what_every_review_of_a_change_found_is_kept_with_it_also_what_was_mended(self):
         line = f"- fixed.txt, line 1: {FINDING['wrong']}; with: {FINDING['input']}"
-        for answers, kept, whole in (((found(FINDING), found()), [line], True), ((found(),), [], True), ((found(FINDING),), [line] * (nyx.REVISIONS + 1), True), ((engines.Failed("it gave up"),), None, None), ((found(FINDING), engines.Failed("it gave up")), [line], False), ((found(*[FINDING] * (run.FOUND + 1)), found()), [line] * run.FOUND, False)):
+        for answers, kept, whole in (((found(FINDING), found()), [line], True), ((found(),), [], True), ((found(FINDING),), [line], True), ((engines.Failed("it gave up"),), None, None), ((found(FINDING), engines.Failed("it gave up")), [line], False), ((found(*[FINDING] * (run.FOUND + 1)), found()), [line], False)):
             with self.subTest(kept=kept, asked=len(answers)):
                 self.setUp(); pull = self.proposed(self.wise(*answers)); self.assertEqual(self.noted(pull["id"], "found"), kept); self.assertEqual(self.noted(pull["id"], "read"), None if kept is None else {"whole": whole, "held": False}); self.assertNotIn(FINDING["wrong"], self.home.ledger.read_text())
     def test_a_review_that_was_shown_a_part_is_kept_as_one_of_a_part(self):

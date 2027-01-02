@@ -135,32 +135,104 @@ def beating(home, say, over, every=60, beat=None):
     return made
 
 
+GAP = 180   # seconds without a round of the loop that are no more than a start anew
+
+
+def loop_said(home, do):
+    """Something noted of the loop itself, with the record. None is made where there is none, and no trouble with it ends the loop or keeps it from ending."""
+    if not (home.data / "state.db").exists():
+        return
+    with contextlib.suppress(sqlite3.Error, OSError, ValueError, TypeError):
+        st = home.state()
+        try:
+            with st.whole():
+                do(st)
+        finally:
+            st.db.close()
+
+
+def noted_time(st, about):
+    """What the loop noted of itself, or None where it is not there or can't be read."""
+    try:
+        return json.loads(st.said_of(about) or "null")
+    except ValueError:
+        return None
+
+
+SLEPT = "this computer slept, stood still or had its clock set"
+
+
+def alive(home):
+    """The loop runs at this moment. Where longer than GAP went by since it last said so, though it is the same loop, the computer slept. That is kept apart, as `slept`: it is no news, and takes no place from words about an end."""
+    def told(st):
+        last, now = noted_time(st, "alive"), time.time()
+        if isinstance(last, float) and now - last > GAP:
+            st.say("slept", json.dumps([last, now, SLEPT]))
+        st.say("alive", json.dumps(now))
+    loop_said(home, told)
+
+
+def ended(home, by, whose=None):
+    """The loop ended: `by` is "owner", or why as far as that is known, or "". Said by whoever knows more, it takes the place of what the loop itself said; "" takes the place of no word on this same loop said since it last ran, and that of a word on another: that one's end says nothing of this one's. `whose` are the programs the word is of, this one by itself: the loop, and the window it ended with."""
+    whose = [os.getpid()] if whose is None else whose
+    def told(st):
+        end, last = noted_time(st, "loop ended"), noted_time(st, "alive")
+        if by or not (isinstance(end, list) and len(end) == 3 and end[1] and set(whose) & set(end[2]) and isinstance(last, float) and end[0] >= last):
+            st.say("loop ended", json.dumps([time.time(), by, whose]))
+    loop_said(home, told)
+
+
+def came_back(home):
+    """The loop starts: where it had not been running for longer than GAP and its owner had not ended it, that is kept as `away`, [since, until, why or ""], for `service.not_running`.
+    Where the last time noted lies ahead by more than that, the clock was set back meanwhile: since when is not known then, None, and never taken for no time at all."""
+    def told(st):
+        since, end, now, by = noted_time(st, "alive"), noted_time(st, "loop ended"), time.time(), ""
+        st.unsay("loop ended")
+        st.say("alive", json.dumps(now))
+        if not isinstance(since, float):   # it never ran, or that can't be read
+            return
+        if isinstance(end, list) and len(end) == 3 and isinstance(end[0], float) and end[0] >= since:   # an older one is of an earlier run
+            since, by, _ = end
+        if by == "owner":
+            st.unsay("away")
+        elif abs(now - since) > GAP:   # a clock is set back by a second at any time
+            st.say("away", json.dumps([None if since > now else since, now, by]))
+    loop_said(home, told)
+
+
 def loop(home, say, every=60, start=None, sleep=None):
     """Keep Nyx running. Each minute, every application that is not being worked on is given a program of its own,
     `nyx run --due <application>`, which does that application's due jobs and ends: so a long task of one application
     holds up no other. Beside it goes `nyx suggest --due <application>`, which asks for advice: an engine may take its
     time over that, and no work waits for it. And `nyx suggest --goals <application>`, which checks a goal whose tasks are over: the
     tests are run and the project is read for that, and nothing that waits for a yes or a merge stands behind it. And
-    `nyx run --asked <application>`, which gives what a person asked to its job at once, whatever else is being worked on. However the loop ends, it ends the programs it started, and each of them stops what it started."""
+    `nyx run --asked <application>`, which gives what a person asked to its job at once, whatever else is being worked on. And
+    `nyx run --places <application>`, which opens a change that waits for a place among the open pull requests once there is one. However the loop ends, it ends the programs it started, and each of them stops what it started."""
     import run
     def program(name, *words):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
         return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), *(words or ("run", "--due")), name], home=home, stdin=subprocess.DEVNULL)
     start, sleep, started = start or program, sleep or time.sleep, {}
-    running = marked(home, "loop")
+    running, by = marked(home, "loop"), ""
     try:
+        came_back(home)
         while True:
+            alive(home)
             try:
                 names = list(run.applications(home))
             except Exception as error:   # the loop outlives a list it can't read
                 say(f"the applications can't be listed: {type(error).__name__}; trying again in a minute")
                 names = []
             for name in names:
-                for words in ((), ("run", "--asked"), ("suggest", "--due"), ("suggest", "--goals")):
+                for words in ((), ("run", "--asked"), ("run", "--places"), ("suggest", "--due"), ("suggest", "--goals")):
                     if (name, words) not in started or started[name, words].poll() is not None:   # one at work is left to it
                         started[name, words] = start(name, *words)
             sleep(every)
+    except KeyboardInterrupt:
+        by = "owner"
+        raise
     finally:
+        ended(home, by)   # first: what it waits for below can take longer than it is given
         for one in started.values():
             if one.poll() is None:
                 one.terminate()
@@ -680,12 +752,15 @@ def stay_on(home, script, on):
     loop, script = loop_file(), pathlib.Path(script).resolve()
     if not on:
         if loop.exists():
+            ran = loop_state() in ("on", "starting")   # where it did not, the last end was of another loop, and this is no word on it
             if MAC:
                 asked("launchctl", "bootout", f"gui/{os.getuid()}/{AGENT}", wait=180)
             else:
                 asked("systemctl", "--user", "disable", "--now", loop.name, wait=180)
-            if loop_state() in ("on", "starting"):
+            if (stands := loop_state()) in ("on", "starting"):
                 return "the service was not seen to stop", False
+            if stands == "off" and ran:
+                ended(home, "owner", [])
             loop.unlink(missing_ok=True)
             if not MAC:
                 asked("systemctl", "--user", "daemon-reload")

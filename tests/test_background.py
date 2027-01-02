@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Nyx goes on while its window is closed only where its owner switched that on, and what it writes for that is what systemd and launchd read."""
-import os, pathlib, plistlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
+import os, pathlib, plistlib, re, shutil, subprocess, sys, tempfile, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import nyx, ops
 
@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 class Background(unittest.TestCase):
     def setUp(self):
         held = tempfile.TemporaryDirectory(); self.addCleanup(held.cleanup); self.top = pathlib.Path(held.name); self.script = self.top / 'my "50%" $tools' / "nyx.py"; self.script.parent.mkdir(); self.script.write_text("")
-        self.said, self.up, self.fails, self.usual, self.elsewhere = [], False, "", True, ""; self.home = object()
+        self.said, self.up, self.fails, self.usual, self.elsewhere = [], False, "", True, ""; self.home = types.SimpleNamespace(data=self.top / "data")
         environment = {name: value for name, value in os.environ.items() if name != "XDG_CONFIG_HOME"} | {"HOME": str(self.top)}
         for one in (unittest.mock.patch.dict(os.environ, environment, clear=True), unittest.mock.patch.object(ops, "asked", self.answers), unittest.mock.patch.object(ops, "SETTLE", 0), unittest.mock.patch("desktop.elsewhere", lambda: self.elsewhere),
                     unittest.mock.patch.object(ops, "is_the_services", lambda home: self.usual), unittest.mock.patch.object(ops.shutil, "which", lambda name: "/bin/" + name)): one.start(); self.addCleanup(one.stop)

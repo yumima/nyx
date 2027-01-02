@@ -639,6 +639,8 @@ class Asking:
                     ended, why = "late", cleaned(str(error))
                 except engines.Failed as error:
                     ended, why = "died", cleaned(str(error))
+                    if isinstance(error, engines.Signalled) and not self.halted:   # with Nyx itself, perhaps, which hears of it a moment later
+                        engines.taken_along(-signal.SIGTERM)
                 except (OSError, subprocess.SubprocessError) as error:
                     ended, why = "not started", type(error).__name__
             finally:   # also where it was broken off, as by Ctrl-C: then nothing says yet how it ended

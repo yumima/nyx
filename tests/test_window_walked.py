@@ -4,7 +4,7 @@ import json, os, pathlib, signal, subprocess, sys, tempfile, threading, time, un
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import run, ui, version
-from test_links_out import hidden, reaches
+from test_links_out import NO_WINDOW, hidden, reaches
 from test_page_reads_once import Kept
 OUTSIDE = ["https://code.example/o/r/pull/1", "https://social.example/@me/1"]
 
@@ -26,7 +26,7 @@ def walk(address, mode, *starts, seconds=240, longer=40):
         return json.loads(found[-1]) if found and not late else None, f"{late}its log:\n{kept or 'none: the walk never began'}\nits errors:\n{errors.read_text(errors='replace')[-1500:]}"
 
 
-@unittest.skipUnless(reaches(), "needs GTK with WebKit, xvfb-run and dbus-run-session")
+@unittest.skipUnless(reaches(), NO_WINDOW)
 class Walked(Kept):
     def walked(self, mode, handed, **least):
         def more(st):
