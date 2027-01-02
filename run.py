@@ -2341,13 +2341,14 @@ def on_main(home, application, at, checkout):
 
 def with_only(home, application, at, commit, paths, copy, testing, checkout):
     """The application's on_commit tests run on a copy of this commit of the main branch with only these files of a
-    change put in, or None when the copy could not be made so. The copy is removed after, whatever was done to it."""
+    change as the change has them, those it deleted taken out, or None when the copy could not be made so. The copy
+    is removed after, whatever was done to it."""
     try:
         with checkout:
             cleared(application.path, copy)
             copy.parent.mkdir(parents=True, exist_ok=True)
             git(application.path, "worktree", "add", "--quiet", "--force", "--detach", str(copy), at)
-        git(copy, "--literal-pathspecs", "checkout", "--quiet", commit, "--", *paths)
+        git(copy, "--literal-pathspecs", "checkout", "--quiet", "--no-overlay", commit, "--", *paths)
         with testing:
             return tested(home, application, {"tests": "on_commit"}, copy)
     except (OSError, subprocess.SubprocessError):
@@ -2358,7 +2359,7 @@ def with_only(home, application, at, commit, paths, copy, testing, checkout):
 
 
 def new_tests(before, without):
-    """What a change's new tests show, from the tests on the main branch and on it with only the new tests put in. `before` is a function: it is asked only when it matters."""
+    """What a change's new and edited tests show, from the tests on the main branch and on it with only those put in. `before` is a function: it is asked only when it matters."""
     if without is None:
         return UNTOLD + "they could not be put on a copy of the main branch and run"
     if without["whole"] and not without["failed"]:
@@ -2407,9 +2408,9 @@ NOW_THERE = "what could not be run with it could be run on the main branch a mom
 UNMEASURED = "a command doesn't pass with it that could not be run on the main branch, so whether the change breaks it can't be told"
 UNCONFIRMED = "a command that passes on the main branch didn't pass with it, and the second run, which tells a broken test from one unlucky run, could not be made"
 UNFIT = "the application can't be made ready with it, and can be on the main branch"
-VACUOUS = "with only its new test files added, the main branch's tests still pass, so these may not show the change"
-SHOWN = "with only its new test files added, the main branch's tests fail"
-UNTOLD = "whether its new tests show the change can't be told: "
+VACUOUS = "with only its new and edited test files put in, the main branch's tests still pass, so these may not show the change"
+SHOWN = "with only its new and edited test files put in, the main branch's tests fail"
+UNTOLD = "whether its new and edited tests show the change can't be told: "
 ALONE = 5   # how many files of one proof are each tried as the only one
 TRIES = 2   # how often a coding engine is asked for one task: once, and once more when Nyx could not take its change, with the reason
 REVISE = ("\n\nYou did this task before, and your change is in this folder. A reviewer of the application asked for changes to it. "
@@ -2936,10 +2937,11 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         return found
 
     def said_of_tests(folder, changed, after):
-        """Whether the tests a change adds fail without it, in words; "" where it adds none, or nothing else. Measured and said, never acted on: a measurement that fails takes nothing from the change."""
-        added = added_paths(folder, application.ref)
-        fresh = [path for path in added if guard.matches(path, guard.TESTS)]
-        if not fresh or len(fresh) == len(changed):
+        """Whether the tests a change adds or edits fail without it, in words; "" where it puts none in, or changes nothing but tests. Measured and said, never acted on: a measurement that fails takes nothing from the change."""
+        touched = [path for path in changed if guard.matches(path, guard.TESTS)]
+        gone = added_paths(folder, application.ref, "D")
+        put = [path for path in touched if path not in gone]
+        if not put or len(touched) == len(changed):
             return ""
         if not tests:
             return UNTOLD + "the tests were not run on this change"
@@ -2948,13 +2950,11 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         if not after["whole"] or after["failed"]:
             return UNTOLD + ("a test fails with the change" if after["failed"] else "not every test ran to its end with the change")
         named = [one for one in guard.TESTS if not one.endswith("/**")]   # a test by its own name, not by the folder it is in: data and helpers lie there too
-        left_out = "it changes tests that were there too" if any(path not in added and guard.matches(path, guard.TESTS) for path in changed) \
-            else "" if any(guard.matches(pathlib.PurePosixPath(path).name, named) for path in fresh) else "no file it adds is named as a test"
-        if left_out:   # the added files alone are then not its new tests: neither a pass nor a failure with them shows anything
-            return UNTOLD + left_out
+        if not any(guard.matches(pathlib.PurePosixPath(path).name, named) for path in put):
+            return UNTOLD + "no file it adds or edits is named as a test"
         try:
             at = git(folder, "merge-base", application.ref, "HEAD")   # where the change began: the main branch may have moved since
-            without = with_only(home, application, at, git(folder, "rev-parse", "HEAD"), fresh, folder.with_name(folder.name + "-without"), testing, checkout)
+            without = with_only(home, application, at, git(folder, "rev-parse", "HEAD"), touched, folder.with_name(folder.name + "-without"), testing, checkout)
             return new_tests(lambda: main_branch(at, anew=bool(known.get(at, after)["not_run"])), without)   # a kept run in which something could not be run is no measure here: everything ran with the change
         except Exception as error:
             return f"{UNTOLD}measuring it failed ({type(error).__name__})"
@@ -3296,9 +3296,9 @@ def trying(home, application, job_name, engine, host):
     return make, ""
 
 
-def added_paths(folder, base):
-    """The files a change adds, read with git."""
-    out = subprocess.run(["git", "-C", str(folder), "diff", "--no-renames", "--ignore-submodules=none", "--diff-filter=A", "--name-only", "-z", f"{base}...HEAD"], check=True, capture_output=True).stdout
+def added_paths(folder, base, kind="A"):
+    """The files a change adds, read with git; with kind "D" those it takes away. A rename is one of each."""
+    out = subprocess.run(["git", "-C", str(folder), "diff", "--no-renames", "--ignore-submodules=none", f"--diff-filter={kind}", "--name-only", "-z", f"{base}...HEAD"], check=True, capture_output=True).stdout
     return [path.decode("utf-8", "surrogateescape") for path in out.split(b"\0") if path]
 
 

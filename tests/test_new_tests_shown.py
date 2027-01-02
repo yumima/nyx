@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""A change that adds tests is proposed with whether those tests fail without it, as Nyx measured it."""
+"""A change that adds or edits tests is proposed with whether those tests fail without it, as Nyx measured it."""
 import contextlib, pathlib, subprocess, sys, threading, types, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import run, service
+import api, run, service
 import test_flow
 
 NEEDS = "test -f fixed.txt\n"
@@ -16,8 +16,13 @@ class Shown(test_flow.Fixture):
         (self.app / "tests").mkdir(); (self.app / "tests/test_old.sh").write_text("true\n")
         self.settings('on_commit = ["test -f fixed.txt", "echo all good"]', 'on_commit = ["for one in tests/test_*.sh; do sh $one || exit $?; done"]')
 
+    def old(self, **files):
+        """Files that are in tests/ on the main branch before the change."""
+        for name, text in files.items(): (self.app / f"tests/{name}.sh").write_text(text)
+        self.commit("tests that were there")
+
     def told(self, files, meanwhile=lambda: None):
-        """The test line of the change that writes these files while something else happens, and how many times the tests ran on it or on its new tests alone."""
+        """The test line of the change that writes these files, or deletes those whose text is None, while something else happens, and how many times the tests ran on it or on its new and edited tests alone."""
         self.assertEqual(service.ask(self.home, "example", "build", "do it", "the-owner")["result"], "asked")
         folders, real = [], run.tested
         def tested(home, application, one, folder=None):
@@ -25,6 +30,9 @@ class Shown(test_flow.Fixture):
             return real(home, application, one, folder)
         def writes(app, job, brief, inputs, folder):
             for path, text in files.items():
+                if text is None:
+                    (pathlib.Path(folder) / path).unlink(missing_ok=True)   # it can be asked twice
+                    continue
                 (pathlib.Path(folder) / path).parent.mkdir(exist_ok=True); (pathlib.Path(folder) / path).write_text(text)
             meanwhile()
             return "done, and its test proves it"
@@ -56,22 +64,51 @@ class Shown(test_flow.Fixture):
         text, runs = self.told({"fixed.txt": "fixed\n", "tests/test_new.sh": NEEDS})
         self.assertIn(run.UNTOLD + "the tests were not run on this change", text); self.assertEqual(runs, 0)
 
-    def test_a_change_with_no_new_test_is_measured_once_and_nothing_is_said_of_it(self):
+    def test_an_edited_test_that_fails_without_the_change_is_said_to_wherever_the_line_is_read(self):
         text, runs = self.told({"fixed.txt": "fixed\n", "tests/test_old.sh": NEEDS})
-        self.assertEqual(runs, 1); self.assertNotIn("Nyx:", text)
+        self.assertIn(run.SHOWN, text); self.assertEqual(runs, 2); self.assertEqual(service.tests_ended(text), "passed")
+        (id,) = [one["id"] for one in self.state_items() if one["kind"] == "pull-request"]
+        self.assertEqual(service.item(self.home, id)["content"]["tests"], text)
+        self.assertEqual(api.answer(self.home, f"/items/{id}", {})["item"]["content"]["tests"], text)
 
-    def test_a_pass_shows_nothing_where_the_test_is_in_a_file_that_was_there_or_only_data_was_added(self):
-        text, _ = self.told({"fixed.txt": "fixed\n", "tests/test_old.sh": NEEDS, "tests/data.json": "{}\n"})
-        self.assertIn(run.UNTOLD + "it changes tests that were there too", text); self.assertNotIn(run.VACUOUS, text)
+    def test_an_edited_test_that_passes_without_the_change_is_said_not_to_show_it(self):
+        text, runs = self.told({"fixed.txt": "fixed\n", "tests/test_old.sh": "true # x\n"})
+        self.assertIn(run.VACUOUS, text); self.assertNotIn(run.SHOWN, text); self.assertEqual(runs, 2)
 
-    def test_a_failure_shows_nothing_where_a_helper_that_was_there_is_left_out(self):
-        (self.app / "tests/helper.sh").write_text("true\n"); self.commit("a helper")
-        text, runs = self.told({"fixed.txt": "fixed\n", "tests/helper.sh": "helps() { true; }\n", "tests/test_new.sh": ". ./tests/helper.sh; helps\n"})   # passes with the change's helper alone, whatever was fixed
-        self.assertIn(run.UNTOLD + "it changes tests that were there too", text); self.assertNotIn("Nyx: " + run.SHOWN, text); self.assertEqual(runs, 1)
+    def test_added_and_edited_tests_are_measured_together(self):
+        for edited, new in ((NEEDS, "true\n"), ("true # x\n", NEEDS)):
+            with self.subTest(edited=edited, new=new):
+                text, runs = self.told({"fixed.txt": "fixed\n", "tests/test_old.sh": edited, "tests/test_new.sh": new})
+                self.assertIn(run.SHOWN, text); self.assertEqual(runs, 2)
+            self.tearDown(); self.setUp()
+
+    def test_an_edited_helper_is_put_in_beside_the_tests(self):
+        for helper, word in (("helps() { true; }\n", run.VACUOUS), ("helps() { test -f fixed.txt; }\n", run.SHOWN)):
+            with self.subTest(helper=helper):
+                self.old(helper="true\n")
+                text, runs = self.told({"fixed.txt": "fixed\n", "tests/helper.sh": helper, "tests/test_new.sh": ". ./tests/helper.sh; helps\n"})
+                self.assertIn(word, text); self.assertEqual(runs, 2)
+            self.tearDown(); self.setUp()
+
+    def test_a_deleted_or_renamed_test_does_not_fail_in_place_of_a_new_one(self):
+        for new, body, word in (("test_new", "true\n", run.VACUOUS), ("test_moved", '. ./tests/helper.sh; test -n "$NEWER"\n', run.VACUOUS), ("test_moved", NEEDS, run.SHOWN)):
+            with self.subTest(new=new, body=body):
+                self.old(helper="true\n", test_gone='. ./tests/helper.sh; test -z "$NEWER"\n')   # with the change's helper it fails: left in the copy, it would be taken for the new one
+                text, runs = self.told({"fixed.txt": "fixed\n", "tests/helper.sh": "NEWER=1\n", "tests/test_gone.sh": None, f"tests/{new}.sh": body})
+                self.assertIn(word, text); self.assertEqual(runs, 2)
+            self.tearDown(); self.setUp()
+
+    def test_a_change_that_puts_no_test_in_or_nothing_else_is_run_once_and_told_nothing(self):
+        for files in ({"fixed.txt": "fixed\n"}, {"fixed.txt": "fixed\n", "tests/test_gone.sh": None}, {"tests/test_old.sh": "true # x\n"}):
+            with self.subTest(files=files):
+                self.old(test_gone="true\n")
+                text, runs = self.told(files)
+                self.assertEqual(runs, 1); self.assertNotIn("Nyx:", text)
+            self.tearDown(); self.setUp()
 
     def test_added_data_alone_is_no_new_test(self):
-        text, _ = self.told({"fixed.txt": "fixed\n", "tests/data.json": "{}\n"})
-        self.assertIn(run.UNTOLD + "no file it adds is named as a test", text); self.assertNotIn(run.VACUOUS, text)
+        text, runs = self.told({"fixed.txt": "fixed\n", "tests/data.json": "{}\n"})
+        self.assertIn(run.UNTOLD + "no file it adds or edits is named as a test", text); self.assertNotIn(run.VACUOUS, text); self.assertEqual(runs, 1)
 
     def test_a_measurement_that_fails_takes_nothing_from_the_change(self):
         for fails in (OSError("full"), subprocess.TimeoutExpired("git", 120)):
@@ -84,7 +121,7 @@ class Shown(test_flow.Fixture):
             if any("-without" in str(one) for one in args): raise subprocess.TimeoutExpired("git", 120)
             return real(path, *args)
         with unittest.mock.patch.object(run, "git", slow):
-            text, _ = self.told({"fixed.txt": "fixed\n", "tests/test_new.sh": NEEDS})
+            text, _ = self.told({"fixed.txt": "fixed\n", "tests/test_new.sh": NEEDS, "tests/test_old.sh": NEEDS})
         self.assertIn(run.UNTOLD + "they could not be put on a copy", text)
 
     def test_what_is_measured_against_is_the_commit_the_change_was_made_from(self):
