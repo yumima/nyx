@@ -96,6 +96,12 @@ def wrote(home, item, open_=None):
             st.db.close()
 
 
+def whom(home, item, open_=None):
+    """The name of whoever an item answers, or "" where it answers nobody or that isn't kept."""
+    who = WRITER.match(wrote(home, item, open_)) if item["content"].get("reply_to") else None
+    return who[1] if who else ""
+
+
 def reports(st, config):
     """Each item that was made of one thing somebody wrote to an account: [(the item, the account's output, the post's name, what the run was shown, when)]."""
     found = []

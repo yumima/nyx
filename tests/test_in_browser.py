@@ -95,10 +95,13 @@ class InBrowser(Kept):
                     self.assertNotIn(says, tab.js("document.body.textContent")); path.write_text(json.dumps(note)); tab.until(f"document.body.textContent.includes({json.dumps(says)})")
                     path.unlink(); tab.until(f"!document.body.textContent.includes({json.dumps(says)})")   # and again: it goes on looking
                     self.assertEqual(tab.js("[window.same, moved.isConnected, moved.scrollLeft, scrollY].join()"), "1,true,40,30")
+    def test_what_is_typed_first_on_the_search_goes_into_its_field_and_enter_finds_it(self):
+        self.keep("found-again", "the harbour lamp"); tab = self.tab; tab.go(f"{self.at}/?only=example&view=search"); tab.type("LAMP"); tab.key("Enter", 13)
+        tab.until("location.search.includes('words=LAMP') && !!document.querySelector('.found')"); self.assertEqual(tab.js("document.querySelector('.found mark').innerText"), "lamp")
     def test_no_page_is_wider_than_the_window_while_nyx_is_stopped(self):
         """At 360 pixels, whatever the header has to say: every word of it is in the window, and the way to the details can be pressed."""
         tab, real = self.tab, service.status; tab.say("Emulation.setDeviceMetricsOverride", width=360, height=800, deviceScaleFactor=1, mobile=False)
-        views = ("/", "/?view=needs", "/chief?only=example", "/?only=example&view=done", "/?only=example&view=launch", "/?only=example&item=example-pull-0", "/?view=agents", "/?view=pipeline", "/?view=changes", "/?view=applications", "/?view=connections", "/?view=system")
+        views = ("/", "/?view=needs", "/chief?only=example", "/?only=example&view=done", "/?only=example&view=launch", "/?only=example&view=search&words=a", "/?only=example&item=example-pull-0", "/?view=agents", "/?view=pipeline", "/?view=changes", "/?view=applications", "/?view=connections", "/?view=system")
         def measured(state, says):
             for view in views:
                 with self.subTest(state=state, view=view):

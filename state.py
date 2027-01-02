@@ -548,6 +548,12 @@ class State:
             query, values = query + " and app = ?", values + [app]
         return [self.item(row[0]) for row in self.db.execute(query + " order by made, id", values)]
 
+    def contents(self, app=None):
+        """Every item, asked for once however many there are: to look through what they hold. None of them has its reason or its reference."""
+        names = ("id", "app", "job", "kind", "content", "marks", "status", "changed")
+        rows = self.db.execute(f"select {', '.join(names)} from items where ? is null or app = ?", (app, app))
+        return [{**(one := dict(zip(names, row))), "content": json.loads(one["content"])} for row in rows]
+
     def find_item(self, start):
         """The one item whose id begins like this; None when there is none, or more than one."""
         rows = self.db.execute("select id from items where id like ? escape '!'", (start.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%",)).fetchall()

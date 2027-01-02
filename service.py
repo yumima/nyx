@@ -447,6 +447,11 @@ MADE = 20   # of each kind an application's page lists, the newest; the rest is 
 ENDED = {run.DONE: "merged", run.REJECTED: "closed", run.WAITING: "open", run.HELD: "open"}   # how a pull request ended, from the state Nyx keeps of it
 
 
+def ended_as(item):
+    """How an item stands, in a word."""
+    return "only shown" if item["status"] == run.DRAFT else ENDED.get(item["status"], item["status"]) if item["kind"] == "pull-request" else item["status"]
+
+
 def made(home, app):
     """What one application's agents made, by kind, the newest first: [{"kind": heading, "shown": [...], "more": count of
     the rest}], only for kinds that have something. Each shown is {"id", "job", "title", "at", "ref", "end"}; `end` is
