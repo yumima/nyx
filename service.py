@@ -1267,6 +1267,11 @@ def needed(home, st, item, apps, known):
         return wants(True, f"This was closed at {host_of(closed)} without a merge, and Nyx does not open it again.",
                      [(THERE, REOPENED), (REJECT, "it is over, and its branch is removed from the checkout")], linked(closed))
     after, resume = ruling(home, st, application, item, running=True), "nyx resume" + ("" if run.stopped(home) else f" {shlex.quote(app)}")
+    if after.waits == "draft" and id in st.approved():   # as run.carry keeps it
+        own = config["jobs"][item["job"]]["mode"]
+        mode = nyx.mode_now(own, st.demoted(app).get(item["job"]))
+        back = f"nyx restore {shlex.quote(app)} {shlex.quote(item['job'])} puts the job back." if mode != own else "The job's mode is set in .nyx/app.toml."
+        return wants(False, f"Nothing to do yet. This is kept, and nothing is done with it, while {item['job']} is in {mode}. {back}", [no])
     if after.waits != "later" and not after.allowed:   # it was held before anything else was asked of it: no yes was given yet, or none will help
         then = "Nyx asks for your yes" if after.waits == "yes" else f"it stays a draft and nothing happens with it: {after.reason}" if after.waits == "draft" else f"it is turned down: {after.reason}"
         return wants(False, f"Nothing to do yet. Once you let Nyx run again with {resume}, {then}." if stop is not None else f"Nothing to do yet. At Nyx's next look {then}.", [no])

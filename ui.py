@@ -1605,6 +1605,7 @@ def occasion(home, token, app, config):
     try:
         told = [one for one in campaign.found(home, st, app) if not one["posts"] or any(item["status"] != run.REJECTED for item, _ in one["posts"])]   # one of which every post was turned down is none
         times = {item["id"]: st.not_before(item["id"], run.agreed(config, item)) for one in told for item, _ in one["posts"]}
+        demoted = st.demoted(app)
     finally:
         st.db.close()
     shown, asked = "", {one["id"]: one["state"] for one in service.asks(home, app=app)}
@@ -1614,7 +1615,8 @@ def occasion(home, token, app, config):
             item, by_hand = service.shown(item), config["outputs"][item["kind"]]["connector"] == service.nyx.BY_HAND
             sent, due = service.sending(home, item), at if at > now.timestamp() else None
             when = datetime.datetime.fromtimestamp(times[item["id"]] or at)
-            stands = f"goes out {when:%b %-d, %H:%M}" if item["status"] == run.HELD and times[item["id"]] else "yours to post" if item["status"] == run.YOURS else "posted" if item["status"] == run.DONE else f"for {when:%b %-d, %H:%M}" if item["status"] == run.WAITING else item["status"]
+            mode = service.nyx.mode_now(config["jobs"]["marketing"]["mode"], demoted.get("marketing"))
+            stands = f"kept while its job is in {mode}" if item["status"] == run.HELD and times[item["id"]] and mode in ("shadow", "draft") else f"goes out {when:%b %-d, %H:%M}" if item["status"] == run.HELD and times[item["id"]] else "yours to post" if item["status"] == run.YOURS else "posted" if item["status"] == run.DONE else f"for {when:%b %-d, %H:%M}" if item["status"] == run.WAITING else item["status"]
             yes = ""
             if item["status"] == run.WAITING:
                 hidden = "".join(f'<input type="hidden" name="{name}" value="{e(value)}">' for name, value in (("token", token), ("id", item["id"]), ("fingerprint", item["fingerprint"]), ("view", "launch"), ("of", app)))

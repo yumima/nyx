@@ -326,11 +326,11 @@ Within one rank, the oldest comes first, and an effect that may have been sent a
 | State | Meaning |
 |---|---|
 | waiting | a person has to answer. Once a yes is recorded for the exact content, the guard decides at once. Also an effect that was not sent and that a person asked for again: it needs a new yes |
-| held | approved, but a limit or a stop is in the way. Nyx tries again when that clears, and checks everything again then. Also an effect its network took and has not said yet what became of: Nyx asks after it, and never sends it again. Also a pull request that is open for the authority or being revised |
+| held | approved, but a limit or a stop is in the way. Nyx tries again when that clears, and checks everything again then. Also an item a person said yes to, whose job was demoted since: it is kept, and goes on once the job's mode allows it. Also an effect its network took and has not said yet what became of: Nyx asks after it, and never sends it again. Also a pull request that is open for the authority or being revised |
 | yours to post | approved, and handed to a person who posts it by hand. Only their answer closes it |
 | done | carried out, with a reference to where, or said by a person to have gone out |
 | not posted | a person said they did not post it, or that it was not sent, and why. One that was not sent can be asked for again, and is then waiting |
-| draft | its job's mode only lets it show what it would do. Listed under the inbox; nothing happens |
+| draft | its job's mode only lets it show what it would do, and it was not held with a person's yes before. Listed under the inbox; nothing happens |
 | refused | the guard said no, for a reason no yes and no waiting can change. Nothing happens |
 | rejected | a person said no. Nothing happens |
 | replaced | a plan that a person wanted done another way, in whose place another one stands. It is never built, and counts neither for nor against the job |

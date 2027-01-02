@@ -117,6 +117,13 @@ class Need(Kept):
         item = self.keep("e1", "outbox", {"text": "Hello"}, run.HELD, reason="stopped: by the-owner"); service.stop(self.home, "the-owner")
         found = self.need(item); self.assertFalse(found["yours"]); self.assertIn("Once you let Nyx run again with nyx resume, Nyx asks for your yes.", found["ask"])
         service.resume(self.home, "the-owner"); self.assertIn("next look Nyx asks for your yes", self.need(item)["ask"])
+    def test_what_has_its_yes_is_said_to_be_kept_while_its_job_is_demoted(self):
+        item = self.keep("e1", "outbox", {"text": "Hello"}, run.HELD); said = lambda: self.need(item)["ask"]
+        service.demote(self.home, "example", "post", "draft", "by the test", "the-owner"); self.assertIn("it stays a draft", self.need_as(item)["ask"])   # no yes was given
+        self.yes("e1"); found = self.need(item); self.assertEqual((found["yours"], self.labels(found)), (False, ["Reject"]))
+        self.assertEqual(found["ask"], "Nothing to do yet. This is kept, and nothing is done with it, while post is in draft. nyx restore example post puts the job back.")
+        service.restore(self.home, "example", "post", "the-owner"); self.assertEqual(said(), "Nothing to do. It is sent by itself at Nyx's next look.")
+        self.settings('mode = "approve"', 'mode = "draft"'); self.assertTrue(said().endswith("while post is in draft. The job's mode is set in .nyx/app.toml."))
     def test_a_yes_that_would_send_nothing_is_not_asked_for_and_one_that_waits_for_something_says_for_what(self):
         item = self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING)
         with unittest.mock.patch.object(connectors, "not_ready", return_value="the key 'post_key' is not kept"): self.assertEqual(self.need(item)["options"][0]["does"], "your yes is kept, and it is sent once this is mended: the key 'post_key' is not kept")

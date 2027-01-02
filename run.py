@@ -545,6 +545,8 @@ def carry(home, st, application, item):
     reason, ref = decision.reason, None
     if status == WAITING and not st.approved_by(id, agreed(config, item)) and (why := st.said_of(f"anew/{id}")):
         reason = why
+    if status == DRAFT and item["status"] == HELD and id in st.approved():   # a person said yes to it: a demotion takes the job's freedom, not their word
+        status, reason = HELD, f"kept while its job may not do this: {decision.reason}"
     if st.news(f"guard/{id}", f"{decision.allowed}/{status}/{reason}/{state.digest(item['content'])}"):   # an item held for the same reason is recorded once
         record(home, app=app, job=job, stage="guard", item=id, kind=kind, result="allowed" if decision.allowed else status, reason=reason)
     output = config.get("outputs", {}).get(kind)
