@@ -98,6 +98,12 @@ class InBrowser(Kept):
     def test_what_is_typed_first_on_the_search_goes_into_its_field_and_enter_finds_it(self):
         self.keep("found-again", "the harbour lamp"); tab = self.tab; tab.go(f"{self.at}/?only=example&view=search"); tab.type("LAMP"); tab.key("Enter", 13)
         tab.until("location.search.includes('words=LAMP') && !!document.querySelector('.found')"); self.assertEqual(tab.js("document.querySelector('.found mark').innerText"), "lamp")
+    def test_the_answers_to_what_is_ticked_name_its_number_and_wait_until_something_is(self):
+        def posts(st):
+            for n in (1, 2, 3): st.add_item(f"tick-{n}", "example", "post", "outbox", {"text": f"ticked {n}"}, ()); st.set_item(f"tick-{n}", run.WAITING, "")
+        self.record(posts); tab = self.tab; tab.go(f"{self.at}/?only=example&view=needs"); bar = "[...document.querySelectorAll('#many button')].map(one => one.textContent + one.disabled).join('|')"
+        self.assertEqual(tab.js(bar), "Approve the tickedtrue|Reject the tickedtrue"); tab.js("for (const n of [1, 3]) document.querySelector(`[name='tick.tick-${n}']`).click()"); self.assertEqual(tab.js(bar), "Approve the ticked (2)false|Reject the ticked (2)false")
+        tab.js("document.querySelector('#many button').click()"); tab.until("document.body.innerText.includes('2 of 2 approved')"); self.assertEqual([service.item(self.home, f"tick-{n}")["status"] for n in (1, 2, 3)], [run.DONE, run.WAITING, run.DONE])
     def test_no_page_is_wider_than_the_window_while_nyx_is_stopped(self):
         """At 360 pixels, whatever the header has to say: every word of it is in the window, and the way to the details can be pressed."""
         tab, real = self.tab, service.status; tab.say("Emulation.setDeviceMetricsOverride", width=360, height=800, deviceScaleFactor=1, mobile=False)

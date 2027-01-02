@@ -2720,10 +2720,10 @@ def left_behind(home, st, found, who):
 
 
 @recorded
-def reject(home, id, who, letting=False):
+def reject(home, id, who, letting=False, fingerprint=None):
     """A person's no to one item. A plan that has its yes takes one too, until a job takes it up, and once nothing came of it. What an application no
     longer listed left behind is let go instead: by the owner of this computer alone, since no settings say who else may,
-    and with nothing outside touched. With `letting`, nothing but that is done: a no would close what is open outside."""
+    and with nothing outside touched. With `letting`, nothing but that is done: a no would close what is open outside. With `fingerprint`, a no to that content alone."""
     with state.lock(home.data):
         st = home.state()
         try:
@@ -2734,6 +2734,8 @@ def reject(home, id, who, letting=False):
             unsure = found is not None and doubtful(found)
             if found is None or found["status"] not in OPEN and not (found["status"] == run.UNKNOWN and found["kind"] in nyx.PROPOSALS) and not kept and not unsure:
                 return answer(run.REFUSED, f"no waiting item begins with {id!r}")
+            if fingerprint is not None and fingerprint != state.digest(found["content"]):
+                return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
             apps = run.applications(home)
             if (found["status"] in OPEN or unsure) and unlisted(apps, found["app"]):
                 if not who or who != owner(home):

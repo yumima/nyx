@@ -181,6 +181,7 @@ input[type=datetime-local] { padding: .45rem .75rem; border: 1px solid var(--lin
 .tasks { list-style: none; margin: 0 0 1rem; padding: 0; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow: hidden; } .tasks > li + li { border-top: 1px solid var(--line); } .tasks > li > a, .tasks > li > details > summary { display: grid; grid-template-columns: 1.1rem minmax(0, 1fr) auto; align-items: baseline; gap: 0 .6rem; padding: .65rem 1rem; color: inherit; text-decoration: none; } .tasks > li > a:hover, .tasks > li > details > summary:hover { background: var(--band); } .tasks > li > details > summary { list-style: none; } .tasks > li > details > summary::-webkit-details-marker { display: none; } .tasks details { margin: 0; } .tasks .dot { align-self: center; margin: 0; } .tasks .no { color: var(--soft); font-variant-numeric: tabular-nums; } .tasks b { font-weight: 500; } .tasks small { color: var(--soft); } .tasks > li > details > summary small, .tasks small.held { grid-column: 2; } .tasks > li > details > summary::after { content: ""; grid-column: 3; grid-row: 1; align-self: center; padding: .17rem; border: solid var(--wire); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); } .tasks .task { padding: 0 1rem 1rem 2.7rem; } .tasks > li.on > a { background: var(--band); } .tasks > li.over { color: var(--soft); }
 .task h4 { margin: .9rem 0 .15rem; font-size: var(--t-s); font-weight: 500; color: var(--soft); } .task p { margin: 0; white-space: pre-wrap; } .task ul { margin: 0; padding-left: 1.1rem; } .task code { padding: 0 .25rem; border-radius: .25rem; background: var(--band); font-size: var(--t-s); }
 .choose { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .5rem; margin: 0 0 1.25rem; } .choose details { margin: 0; } .choose details[open] { flex: 1 0 100%; } .choose summary, .way summary { padding: .45rem 1rem; min-height: 2.25rem; border-radius: var(--r-s); border: 1px solid var(--line); list-style: none; width: fit-content; } .choose button, .choose summary, .way button, .way summary { line-height: 1.5; font-size: var(--t-m); } .choose summary::-webkit-details-marker, .way summary::-webkit-details-marker { display: none; } .choose .ask textarea, .way .ask textarea { min-height: 5rem; } .choose details[open] > summary, .way details[open] > summary { margin-bottom: .6rem; background: var(--pill); }
+.tick { float: right; display: flex; align-items: center; gap: .5rem; margin: -.5rem -.5rem 0 .5rem; padding: .5rem; cursor: pointer; } .tick input { width: 1.2rem; height: 1.2rem; margin: 0; accent-color: var(--ink); } .wanted:has(.tick input:checked) { border-color: var(--ink); } .many { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: .5rem; padding: .75rem 0; background: var(--paper); } .many button:disabled { background: var(--pill); border-color: var(--line); color: var(--soft); cursor: default; } .came ul { margin: .5rem 0 0; padding: 0; list-style: none; } .came li { padding: .4rem 0; border-top: 1px solid var(--line); }
 .search { display: flex; flex-wrap: wrap; gap: .5rem; margin: .75rem 0; } .search input[type=text] { flex: 1 1 14rem; min-width: 0; padding: .45rem .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: inherit; } .found { list-style: none; margin: 1rem 0; padding: 0; } .found li { padding: .6rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .found li > a { color: inherit; text-decoration: none; font-weight: 500; } .found li > a:hover, .found li > a:focus-visible { text-decoration: underline; } .found p { margin: 0 0 .2rem; } .found small { color: var(--soft); } .found li > small { display: block; } mark { background: var(--pill); color: inherit; font-weight: 600; border-radius: .2rem; }
 .need p { margin: .1rem 0; font-size: var(--t-s); } .need code, .begin code { overflow-wrap: anywhere; } .scroll { overflow-x: auto; }
 .wanted, .came { max-width: 46rem; margin: 0 0 1rem; padding: 1rem 1.2rem; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--card); overflow-wrap: anywhere; } .more > details { margin-left: 1rem; } .more > summary { color: var(--soft); } .wanted p, .came p { margin: .3rem 0; } .wanted h3 { margin: .7rem 0 .3rem; } .closely { padding: .5rem .75rem; border-radius: var(--r-s); background: color-mix(in srgb, var(--gold) 22%, var(--card)); overflow-wrap: anywhere; }
@@ -549,9 +550,88 @@ def calls(call):
             + (fields(call["fixed"]) if call["fixed"] else "")) if call else ""
 
 
-def card(home, token, item, apps):
+def tick_key(home, token, item, apps, need=None):
+    """What shows that a post or reply stood in full on a page of this start, as it would be sent: its content, where it goes, the line its output adds and the time it goes out at. Only a page that draws all of that gives it
+    out, in the tick beside it, and it is held against how things are when the tick comes back. "" for what is not answered with others: no post or reply, a letter, or one that a yes would not send."""
+    sent = service.sending(home, item, apps) if item["status"] == run.WAITING else None
+    if sent is None or sent["subject"]:
+        return ""
+    need = need or (service.need(home, item, apps) if service.asks_something(home, item, apps) else {"yours": False, "options": []})
+    way = next((option for option in need["options"] if option["label"] in (service.NOW, service.APPROVE)), None)
+    if not need["yours"] or way is None:
+        return ""
+    seen = [item["id"], item["fingerprint"], sent, way["does"] if way["label"] == service.APPROVE else ""]   # an approval alone names a time; what else it does follows the limits of the day, which the yes meets by itself
+    return hmac.new(token.encode(), b"tick " + json.dumps(seen, sort_keys=True).encode(), hashlib.sha256).hexdigest()
+
+
+def tick(item, key):
+    """The box that has an item answered with others, never ticked beforehand, not by what a browser kept either."""
+    return f'<label class="tick"><input type="checkbox" form="many" name="tick.{e(item["id"])}" value="{key}" autocomplete="off" aria-label="{e("Tick: " + called(item))}">Tick</label>' if key else ""
+
+
+def ticked_bar(token):
+    """The two answers to all that is ticked. The page's script names their number; there is no button that ticks all of them."""
+    return (f'<form id="many" class="many" method="post" action="/approve-ticked"><input type="hidden" name="token" value="{e(token)}"><button class="go" data-says="Approve the ticked">Approve the ticked</button>'
+            '<button formaction="/reject-ticked" data-says="Reject the ticked">Reject the ticked</button></form>')
+
+
+class Many:
+    """One press that answered all that was ticked: `what` is approve or reject, `ticks` what came with it, [(id, key)], and `told` what came of each so far, in that order."""
+    def __init__(self, what, ticks):
+        self.what, self.ticks, self.at, self.told, self.over = what, ticks, time.time(), [], threading.Event()
+
+    def answer(self, home, token, who):
+        """Each by itself, one after the other, as a press on its own button answers it: whatever becomes of one, the others go on."""
+        try:
+            for id, key in self.ticks:
+                self.told.append(self.one(home, token, who, id, key))
+        finally:
+            self.over.set()
+
+    def one(self, home, token, who, id, key):
+        name, left = "", lambda why: {"tone": "bad", "done": "Left out.", "next": why, "place": ""}
+        try:
+            item = service.item(home, id)
+            if item is None or item["id"] != id:
+                return left("Nothing is known by this.") | {"id": "", "name": "An unknown item"}
+            name = entitled(home, item) or item["kind"]
+            if item["status"] != run.WAITING:
+                told = left(f"It was answered already, or no longer waits: it is {item['status']}.")
+            elif not (now := tick_key(home, token, item, run.applications(home))) or not hmac.compare_digest(now.encode(), key.encode()):
+                told = left("It is not as it was shown: its words, its account, its time or its rules changed. Look at it below.")
+            else:
+                result = service.approve(home, id, item["fingerprint"], who) if self.what == "approve" else service.reject(home, id, who, fingerprint=item["fingerprint"])
+                told = service.came(home, self.what, id, f"{result['result']}: {result['reason']}")
+        except state.Busy:
+            told = left("The record is in use on this computer. Try again in a moment.")
+        except service.ledger.Broken as error:
+            told = left(f"Refused: {error}.")
+        except Exception as error:   # said where the owner looks, and the others go on
+            told = {"tone": "bad", "done": "It is not known what came of it.", "next": f"It ended on {type(error).__name__}. Open it to see how it stands.", "place": ""}
+        return {name: told[name] for name in ("tone", "done", "next", "place")} | {"id": id, "name": name or id[:8]}
+
+
+def outcomes(many):
+    """What came of each that was ticked, what was not done first. `many` is the press, or "gone" where it is not kept any more, as after a new start of Nyx."""
+    if many == "gone":
+        return '<div class="came soon" role="status"><p><b>What came of that press is no longer kept.</b></p><p>Each was answered, or still waits: what waits stands below.</p></div>'
+    told, all_ = list(many.told), len(many.ticks)
+    if not all_:
+        return '<div class="came bad" role="status"><p><b>Nothing was ticked.</b></p><p>Nothing was changed.</p></div>'
+    under, missed, late = not many.over.is_set(), sum(one["tone"] == "bad" for one in told), sum(one["tone"] == "soon" for one in told)
+    done = "approved" if many.what == "approve" else "rejected"
+    head = f"{len(told)} of {all_} are answered so far." if under else f"{all_ - missed} of {all_} {done}" + (f", {late} of them not over yet" if late else "") + (f". {missed} not: named first." if missed else ".")
+    def row(one):
+        link = f' <a href="{e(one["place"])}"{OUT}>See it</a>' if one["place"] else ""
+        name = f'<a href="/?item={e(one["id"])}">{cut(one["name"], 80, coded)}</a>' if one["id"] else e(one["name"])
+        return f'<li>{name}<br><b>{e(one["done"])}</b> {e(one["next"])}{link}</li>'
+    rows = "".join(map(row, sorted(told, key=lambda one: ("bad", "soon", "good").index(one["tone"]))))
+    return f'<div class="came {"bad" if missed == all_ else "soon" if under or late or missed else "good"}" role="status"><p>{"<span class=" + chr(34) + "dot busy" + chr(34) + "></span>" if under else ""}<b>{e(head)}</b></p>{f"<ul>{rows}</ul>" if rows else ""}</div>'
+
+
+def card(home, token, item, apps, key=""):
     """One item that is the owner's to answer: its application, its name, the question, Nyx's warnings, what is suggested and the answers. A yes is
-    to the exact content, so all of that is there: an effect's words in full, under its question, anything else folded."""
+    to the exact content, so all of that is there: an effect's words in full, under its question, anything else folded. With `key`, it has a tick to be answered with others."""
     name, about, rest = "", "", ""
     need, one, sent, call = item["need"], item.get("suggestion"), service.sending(home, item, apps), service.calling(home, item, apps)
     if item.get("hand"):
@@ -572,7 +652,7 @@ def card(home, token, item, apps):
         rest = ("" if one and one.get("short") else two_lines(item, name)) + (f"<details><summary>All of it</summary>{task(item['content']) if item['kind'] == 'item' else fields(item['content'])}</details>" if yes or len(name) > 120 else "")
     head = f'<h2>{cut(name, 120, coded)}</h2><p>{e(need["ask"])}</p>' if name else f'<h2>{e(need["ask"])}</h2>'
     change = f' · <a href="{e(service.linked(item["ref"]) or "/?item=" + item["id"])}"{OUT if service.linked(item["ref"]) else ""}>The change</a>' if item["kind"] == "pull-request" else ""
-    return (f'<section class="wanted"><p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{"" if sent and len(sent["words"]) <= BRIEF else in_short(one)}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one, bool(sent))}{answers(token, item, need, one)}{rest}'
+    return (f'<section class="wanted">{tick(item, key)}<p class="meta">{figure("window", "app", 18)}{e(item["app"])}</p>{head}{"" if sent and len(sent["words"]) <= BRIEF else in_short(one)}{careful(one)}{noted(need)}{about}{based(item)}{suggested(one, bool(sent))}{answers(token, item, need, one)}{rest}'
             f'<p><a href="/?item={e(item["id"])}" aria-label="{e("Details: " + called(item))}">Details</a>{change}</p></section>')
 
 
@@ -588,14 +668,16 @@ def needing(home, token, items, app=""):
     """What needs the owner, as cards, the most important first, and under them how often the suggestions agreed with them and what goes on by itself. With nothing to answer, what is at work now."""
     apps = run.applications(home)
     short = [(one["app"], one["id"], one["text"]) for one in service.goals_short(home, app or None)]
-    cards = "".join(card(home, token, item, apps) for item in items if item["need"]["yours"])
+    keys_ = {item["id"]: key for item in items if item["need"]["yours"] and (key := tick_key(home, token, item, apps, item["need"]))}
+    keys_ = keys_ if len(keys_) > 1 else {}   # one is answered with its own buttons
+    cards = "".join(card(home, token, item, apps, keys_.get(item["id"], "")) for item in items if item["need"]["yours"])
     cards += "".join(f'<p><span class="dot wrong"></span><a href="{e("/?" + urllib.parse.urlencode({"only": name, "ask": id}))}">{cut(text, 120, coded)}</a><br><small>{e(name)} · Goal not reached yet</small></p>' for name, id, text in short)
     if not cards:
         work = ", ".join(f'{one["job"]} of {one["app"]} since {moment(one["since"], short=True)}' for one in service.doing(home) if not app or one["app"] == app)
         cards = "<h2>Nothing needs you</h2>" + (f'<p class="meta">At work now: {e(work)}.</p>' if work else "")   # no job is not said to be nothing: the chief may be reading, or a goal being checked
     told = "<br>".join(e(line) for line in service.suggestion_lines(service.suggestions(home, app or None)))
     if cards.count('<section class="wanted">') + len(short) > 1:   # beside each other where the window is wide
-        cards = f'<div class="cards">{cards}</div>'
+        cards = f'<div class="cards">{cards}</div>{ticked_bar(token) if keys_ else ""}'
     return cards + (f'<p class="meta"><small>{told}</small></p>' if told else "") + queue(token, [item for item in items if not item["need"]["yours"]])
 
 
@@ -2125,6 +2207,7 @@ class Beside:
         self.tab = "agents"   # the tab of the details that was open last
         self.asked = {}   # for each application, the last asking of its chief: its turn holds the answer before anything of it is written down
         self.sent = collections.OrderedDict()   # the last forms sent to a chief, each with its Press
+        self.many = collections.OrderedDict()   # the last presses that answered many at once, each a Many, by the number the page asks for it with
         self.runs = None   # the version this program runs, read when it was started: an update may put another in its place
         self.looks, self.unnoted = False, ("", 0.0)   # is a newer version being looked for, and why what the last look found was not kept, with the time of that: replaced whole, as it is read without the lock
 
@@ -2134,6 +2217,23 @@ class Beside:
         with self.starting:   # two buttons may be answered at once
             thread.start()
             self.started = [one for one in self.started if one.is_alive()] + [thread]
+
+    def answer_many(self, token, who, what, ticks):
+        """Answer all that was ticked, beside the page: the number what came of them is asked for with. The same ticks pressed twice within a minute are one press."""
+        with self.turn:
+            for name, one in self.many.items():
+                if (one.what, one.ticks) == (what, ticks) and (not one.over.is_set() or time.time() - one.at < 60):
+                    return name
+            name, press = secrets.token_hex(8), Many(what, ticks)
+            self.many[name] = press
+            while len(self.many) > 20:
+                self.many.popitem(last=False)
+        try:
+            self.go(lambda: press.answer(self.home, token, who))
+        except RuntimeError:   # this computer starts no more work now: it is answered here
+            press.answer(self.home, token, who)
+        press.over.wait(3)   # a few are answered by then, and the next page says what came of them
+        return name
 
     def look(self):
         """Look for a newer version, unless that is under way: an Event that is set once it is over, or None where nothing was begun."""
@@ -2722,7 +2822,7 @@ def settings(home, token, now, inbox, only, said, beside):
             f'<section class="part"><h3>While the window is closed</h3>{staying(home, token, "")}</section></div></html>')
 
 
-def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin="", job="", within=None, words="", kind=""):
+def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin="", job="", within=None, words="", kind="", many=None):
     """The whole page: its details, or an application's home. `words` and `kind` are what is looked for where the view is the search. `did` and `about` name the last answer given and the item it was given to, and `said` is what came of it. With `only`, an application's name, every view shows that application alone, and every link and
     form of the page carries the name on, so it stays chosen until the owner chooses another; the menu of the applications names its own. `beside` is the
     work the first steps started, `change` whether the column of the change was closed, and `begin` the number of the words the field begins with."""
@@ -2738,7 +2838,7 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
         if view in HOOD or view == "add":
             drawn = under_hood(once, token, now, inbox, said, box, view, port, out, commit, only, doing, within)
             return keep_chosen(drawn, only) if only else drawn
-        return at_home(once, token, now, inbox, chosen, said, view, ask, only, doing, did, about, change, begin, job, (words, kind))
+        return at_home(once, token, now, inbox, chosen, said, view, ask, only, doing, did, about, change, begin, job, (words, kind), many)
 
 
 def keep_chosen(drawn, only):
@@ -2822,7 +2922,7 @@ def first_steps(home, token, now, inbox, doing, named, shown, current=False):
             + f'{FIGURES}{header_bar(token, now, inbox)}{begin(home, token, doing)}{shown}</html>')
 
 
-def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, about, shut, begun, job="", looks=("", "")):
+def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, about, shut, begun, job="", looks=("", ""), many=None):
     """An application's home: its work on the left, what was chosen in the middle with the field under it, and a third column for a change
     where there is one. `job` is one that was at work when its entry was pressed. With nothing chosen it is the conversation with the chief. What was chosen says which application it is; else the one named, and with none the first listed."""
     item, found = service.item(home, chosen, shares=True) if chosen else None, in_order(home, now, inbox)
@@ -2862,7 +2962,8 @@ def at_home(home, token, now, inbox, chosen, said, view, ask, only, doing, did, 
     elif job:
         middle, named = note + not_at_work(job, work), (job, app)
     elif view == "needs":   # what came of the last answer stands on top, then what needs the owner next: of every application, where none is chosen
-        middle, named = (outcome(token, service.came(home, did, about, said), did) if said else "") + needing(home, token, [one for one in inbox if not only or one["app"] == only], only), ("Needs you", only)
+        moving = moving or isinstance(many, Many) and not many.over.is_set()
+        middle, named = (outcomes(many) if many else outcome(token, service.came(home, did, about, said), did) if said else "") + needing(home, token, [one for one in inbox if not only or one["app"] == only], only), ("Needs you", only)
     elif view == "launch":
         middle, named, on = launch(home, token, app, said), ("Launch", app), "launch"
         moving = moving or 'class="dot busy"' in middle
@@ -3151,8 +3252,15 @@ addEventListener("keydown", event => {
   if (event.key === "s" && revise()) { event.preventDefault(); revise().open = true; revise().querySelector("textarea").focus(); }
 });
 let listens = false;   // whether what the chief says in short can be heard
+const count = () => {   // the two answers to what is ticked name its number, and wait until something is
+  const all = document.querySelectorAll('input[form="many"]:checked').length;
+  for (const one of document.querySelectorAll("#many button")) { one.textContent = one.dataset.says + (all ? ` (${all})` : ""); one.disabled = !all; }
+};
+document.addEventListener("change", event => { if (event.target.matches('input[form="many"]')) count(); });
+addEventListener("pageshow", () => count());
 const dress = () => {   // what this script adds to a page, and adds again to a part of it that was changed
   if (listens) for (const one of document.querySelectorAll(".in-short")) { if (one.querySelector(".hear")) continue; const press = document.createElement("button"); press.type = "button"; press.className = "hear"; press.textContent = "Listen"; press.addEventListener("click", () => plays ? hush() : aloud(one.dataset.says)); one.append(press); }
+  count();
   if (yes()) yes().title = "a";
   if (revise()) revise().querySelector("summary").title = "s";
   for (const code of document.querySelectorAll(".typed-in code")) {   // a command the owner carries out: it is copied with a press; a click in it marks all of it, where a window has no clipboard
@@ -3666,7 +3774,7 @@ def handler(home, token, port, beside, window=None, door="", base=""):
                 if query.get("view") == ["closing"]:
                     return self.send(200, closing(token, window.work()))
             try:
-                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80], query.get("change", [""])[0][:10], query.get("begin", [""])[0][:10], query.get("job", [""])[0][:200], query["in"][0][:1000] if "in" in query else None, query.get("words", [""])[0][:200], query.get("kind", [""])[0][:10])
+                whole = page(home, token, query.get("item", [""])[0], query.get("said", [""])[0][:300], (query.get("app", [""])[0][:200], query.get("box", [""])[0][:200]), query.get("view", [""])[0], port, query.get("out", [""])[0][:200], query.get("commit", [""])[0][:40], query.get("ask", [""])[0][:40], query.get("only", [""])[0][:200], beside, query.get("did", [""])[0][:20], query.get("about", [""])[0][:80], query.get("change", [""])[0][:10], query.get("begin", [""])[0][:10], query.get("job", [""])[0][:200], query["in"][0][:1000] if "in" in query else None, query.get("words", [""])[0][:200], query.get("kind", [""])[0][:10], beside.many.get(query["many"][0], "gone") if "many" in query else None)
                 self.send(200, whole.replace("</header>", f'</header><p class="said">{NEWER}</p>', 1) if window and window.changed() else whole)
             except service.Unlisted as error:
                 self.unlisted(error)
@@ -4085,6 +4193,10 @@ def handler(home, token, port, beside, window=None, door="", base=""):
                 beside.forget()
                 self.take_up(done["app"], *(one for one, _ in done["asks"]))
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": done["app"], **({"ask": done["ask"]} if done["ask"] else {}), **({"said": " ".join(done["lines"])[:300]} if done["lines"] else {})}))
+            elif self.path in ("/approve-ticked", "/reject-ticked"):   # the posts and replies that were shown in full and ticked, each answered by itself
+                ticks = [(name.removeprefix("tick."), key) for name, key in form.items() if name.startswith("tick.")]
+                name = beside.answer_many(token, who, self.path[1:].removesuffix("-ticked"), ticks)
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({"view": "needs", "many": name}))
             elif self.path == "/approve-all":   # one yes to each plan that stood on the page, to its exact content, as `nyx approve <id>` gives one; to the plans of one asking and to nothing else
                 said, id = [], form.get("about", "")
                 self.only = app = self.only or service.whose(home, id)   # the home of the first application names none
