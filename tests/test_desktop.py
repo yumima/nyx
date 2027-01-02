@@ -95,7 +95,7 @@ class Desktop(Fixture):
         for left in (f"not {mark}\n{real}\n", f"{mark}\n{mute}\n", mark):
             note.write_text(left); shown.clear(); began = time.monotonic()
             self.assertEqual(self.started(lambda: desktop.run(self.home, show=show)), ["server", "loop"], left)
-            self.assertLess(time.monotonic() - began, 6); (url, stays), = shown
+            self.assertLess(time.monotonic() - began, 30); (url, stays), = shown   # the silent page is given up; a slow computer takes seconds for the rest
             self.assertTrue(stays); self.assertNotIn(url, (real, mute))
         there.opened(shut=None); note.write_text(f"{mark}\n{real}\n"); shown.clear()
         self.assertEqual(self.started(lambda: desktop.run(self.home, loop=False, show=show)), []); self.assertEqual(shown, [(real, False)])

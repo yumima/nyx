@@ -13,7 +13,10 @@ only this account can read: what it answers holds what the page shows, customers
     GET /log?limit=50     GET /report?days=7
     GET /ready       of each application, whether it can be built, marketed and operated, and what is missing, each with its next step
     GET /measures    six measures counted from Nyx's own record, of the last 30 days ("now") and the 30 before ("before")
-    /status, /ready, /measures, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
+    GET /search?words=late+invoice     what of the record holds these words, the newest first, at most 50; kind= is one of task, change, post, report and asked. What the chief and its owner said is not searched here, as no path gives it: that is at the page and in the terminal alone
+    /status, /ready, /measures, /search, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
+    in /search, "found" is how many there are, and each of "shown" has its "kind", "id", "title", "at", how it "stands", the "line" where the words are, "by", who wrote that line where it was somebody outside, and "outside", whether the thing was made from such words;
+    "gone" is how many items hold no words any more, since those are kept for "days" days alone, "unread" what could not be looked through, and "cut" what is said where only the first of the words typed are looked for; "said" is always empty here
     /status holds, for each job, its engine and whether it was named or follows from the order
     /inbox holds everything that is open, what is the owner's to answer first. Each item has "need": whether it is theirs, the question, the answers offered with what each does, and where it is answered;
     and "suggestion": the answer a strong engine suggests, why, what would make it wrong, the line that gives it and Nyx's own sentences beside it, or why there is none; null for what goes on by itself
@@ -33,6 +36,11 @@ only this account can read: what it answers holds what the page shows, customers
     in /items/<id>, an open pull request has "shares" where others not yet closed change the same files: of each its "id", "ref", "status" and "paths", those both change, null where that can't be told; and "shares_told", the same in words
     /lessons takes app=<name> too, and is empty for a name no lesson is kept of; /log takes refused=yes and then holds the refusals alone
     in /lessons, each lesson has "engine", the one its job uses now, or empty; "local", whether that one runs on this computer, null when not known; "unknown", why none can be told or used now; "reviews", whether another one may do it when it reads a change; and "reach", the same in words;
+    "readers", the engines that do its job where it reads a change, as things stand, never the one that made the change;
+    "open", the jobs in whose changes what its job finds can leave this computer, so that an engine here is told no lesson that stays here as it reads those; "let", the engines outside this computer that the owner lets be told the application's lessons, by `lessons` in host.toml; "reaches", the engines that are told this lesson as things stand, of the one that does its job now, the one that stands behind it and the "readers"; "stays", why it goes to no engine outside this computer, whomever the owner named, or empty;
+    "about", for which fault that came back a study proposed it, with the changes that had it, or empty for a person's own reason;
+    "before" and "since", of how many reviewed changes its kind of fault was counted, each as [had it, of how many]: those made before it was first told, and those whose maker was told it; "unclear", how many are in neither, since they are not known to be reviewed in whole; "retire", whether that count asks the owner to take it away; and "watched", the same in words, empty for one that is not told;
+    "told_at", when it was first told, 0 where that is not known;
     "learned_engine" and "learned_model", those whose work it was learned from, empty where not known; "tried", what came of its last comparison, with "tried_engine", "tried_model" and "tried_at", empty and 0 where there was none;
     "untried", whether it was neither learned from nor tried with the engine and model its job uses now, null when that can't be told; and "needed", the same in words
     in /agents, "lessons_untried" holds the first 8 letters of the ids of the lessons a job is told that are untried
@@ -45,9 +53,10 @@ import urllib.parse
 
 import measures
 import ready
+import search
 import service
 
-PATHS = ("/status", "/ready", "/measures", "/inbox", "/drafts", "/jobs", "/agents", "/asks", "/lessons", "/commits", "/records", "/items/<id>", "/log?limit=50", "/report?days=7")
+PATHS = ("/status", "/ready", "/measures", "/inbox", "/drafts", "/jobs", "/agents", "/asks", "/lessons", "/commits", "/records", "/items/<id>", "/search?words=", "/log?limit=50", "/report?days=7")
 MOST = 1000   # ledger lines in one answer
 
 
@@ -94,6 +103,8 @@ def answer(home, path, query):
         return ready.found(home, app)
     if path == "/measures":
         return measures.found(home, app)
+    if path == "/search":
+        return search.found(home, query.get("words", [""])[0], app, query.get("kind", [""])[0], talk=False)
     if path in plain:
         return plain[path](home)
     if path == "/log":

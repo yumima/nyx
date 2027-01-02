@@ -67,7 +67,7 @@ class Kept(Fixture):
         self.assertEqual(self.command("remember")[1].splitlines()[0], 'no notes: nyx remember "<words>" keeps one for every application on this computer')
         self.assertEqual(self.command("remember", "answer in", "plain words"), (0, f"remembered: note 1 kept in {notes}\n"))
         self.assertEqual(self.command("remember")[1].splitlines()[0], "  1  answer in plain words")
-        self.assertEqual(self.command("remember")[1].splitlines(), ["  1  answer in plain words", "told to every job that plain does"])
+        self.assertEqual(self.command("remember")[1].splitlines(), ["  1  answer in plain words", "told to every job that plain does, but to none that reads a change whose findings can leave this computer"])
         self.assertEqual(self.command("remember", KEY)[0], 4)
         self.assertEqual(self.command("forget", "7")[0], 4)
         self.assertEqual(self.command("forget", "1"), (0, "forgot: note 1 removed: answer in plain words\n"))
@@ -102,7 +102,7 @@ class Told(Fixture):
     def test_the_status_says_who_is_told_and_notes_that_hold_a_key_are_told_to_no_job(self):
         self.assertEqual(service.notes(self.home)["told"], [])
         service.remember(self.home, "answer in plain words", "the-owner")
-        self.assertEqual(service.notes(self.home)["told"], ["told to every job that plain does"])
+        self.assertEqual(service.notes(self.home)["told"], ["told to every job that plain does, but to none that reads a change whose findings can leave this computer"])
         (self.home.config / "notes.md").write_text(f"the key is {KEY}\n")
         self.assertEqual(service.notes(self.home)["told"], ["told to no job: note 1 holds a key: nyx forget 1 removes it"])
         told = self.cycle()["notes"]

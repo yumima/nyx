@@ -9,7 +9,7 @@
   nyx cases <checkout> --lesson <id>   the job's cases with and without that one lesson, the rest the same, and how many tries passed on each side; it tells and retires nothing
   nyx compare <checkout> <job> <file> [--hidden]   the job as it is against the job with the instructions in <file>, on its cases
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
-  nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
+  nyx study <application> <job>         a model on this computer names the faults that came back in three or more of its changes and proposes one lesson; it and every lesson told are tested on the job's cases where that can be done here
   nyx survey <application>  a model reads the main branch's files and one report is kept: what the application is, how it is built and tested, who uses it, what is automated, and what is not known; a checkout's path does for one whose .nyx is not usable yet
   nyx survey <folder> --outside <engine>   the same for a project with no .nyx, by that one model outside this computer: it says what is sent and where, and goes on only when you type the engine's name, each time
   nyx new <folder> "<what it is to be>"   a new application: a git repository there with one commit, your words in its notes, four short questions with a suggested answer each, and a .nyx at rest; nothing is opened at a code host
@@ -29,6 +29,7 @@
   nyx status [application]  the stop, the ledger and the applications grouped by how they stand (needs you, working, halted, not usable, idle); with a name, that application alone
   nyx ready [application]   for building, marketing and operating: works, not yet or not asked for, and under not yet what is missing, each with its one next step; it starts no engine and changes nothing
   nyx inbox [application]   what needs you, the most important first, with what each answer does, then what goes on by itself; with a name, for that application alone
+  nyx search <words> [--in <application>] [--kind <kind>]   find words again in what was made, asked and said, the newest first, each with the line where they are; a kind is task, change, post, report, asked or talk. With no words it says what can be searched
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx suggest <id>          ask an engine you called strong which answer it would give to one item that needs you, and why; you decide, and nothing is answered, approved or sent
   nyx suggest --past <application> [kind] [number]   the same engine is asked about items people answered already, each shown as it was then, 10 when no number is given and 50 at most, and it is said how often it was right; for an engine outside this computer it goes on only when you type its name
@@ -60,7 +61,7 @@
   nyx goal <id> "<words>" | --leave   answer for a goal that was not reached: what is still to be done, or leave it as it is
   nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
   nyx report --measures [application] [--of <figure>]   six measures counted from Nyx's own record, of the last 30 days and the 30 before; with --of, what that one figure was counted from
-  --json                    after the name of inbox, show, status, ready, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
+  --json                    after the name of inbox, show, search, status, ready, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
   nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
@@ -112,6 +113,7 @@ import sys
 import threading
 import time
 import tomllib
+import types
 import urllib.parse
 
 from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, AUTO_A_DAY, AUTO_AFTER, AUTO_CONNECTORS, BUILDS_AT_ONCE, DELICATE, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
@@ -660,11 +662,12 @@ def host_problems(host):
     # alarm_to = "<address>": the owner's own address. Nyx's monitor may write to it by itself, and to no other, when an address is down or back.
     # deploy = "<command>", address = "<address>": how the owner puts it live, and where it then is. Only their own press runs it.
     # watch = "<address>": the monitor asks it beside the addresses the application names itself; written once it was put live there.
+    # lessons = ["<engine>"]: the engines outside this computer that may be told this application's lessons as they do its jobs; absent, none is. Only the shape is checked here too. A lesson that run.stays holds goes to none of them.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch", "autopost", "networks"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch", "autopost", "networks"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch", "autopost", "networks", "lessons"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch", "autopost", "networks", "lessons"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, autopost, networks, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, autopost, networks, lessons, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
@@ -682,6 +685,8 @@ def host_problems(host):
             return [f"applications.{name}.autopost{wrong}"]
         if "networks" in grant and not (isinstance(grant["networks"], list) and all(isinstance(one, str) and re.fullmatch("[a-z]{1,20}", one) for one in grant["networks"])):
             return [f"applications.{name}.networks must be a list of the networks its page offers"]
+        if "lessons" in grant and not (isinstance(grant["lessons"], list) and all(isinstance(one, str) and one for one in grant["lessons"]) and len(set(grant["lessons"])) == len(grant["lessons"])):
+            return [f"applications.{name}.lessons must be a list of engines outside this computer that may be told its lessons"]
         if "alarm_to" in grant and not (isinstance(grant["alarm_to"], str) and re.fullmatch(r"[^\s@<>,;\"]+@[^\s@<>,;\"]+", grant["alarm_to"])):
             return [f"applications.{name}.alarm_to must be the one mail address an alarm goes to, and nothing beside it"]   # what stands there is not repeated: it is the owner's own
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
@@ -901,7 +906,8 @@ def compare(home, args):
             engine, chosen = (engine, chosen) if make else (None, why)
         application = next((one for one in run.applications(home).values() if one.path == app and getattr(one, "config", None) and one.config["name"] == config["name"]), None)
         instructions, taught, lesson = None, ("", ""), None
-        now = run.lessons(st, application, job) if application and job in application.config["jobs"] else []   # a job the main branch doesn't have yet has no lessons
+        free = run.never_told(host, application if application and job in application.config["jobs"] else types.SimpleNamespace(config=config), job)   # as it works: see there
+        now = run.lessons(st, application, job, free) if application and job in application.config["jobs"] else []   # a job the main branch doesn't have yet has no lessons
         local = (host or {}).get("engines", {}).get(chosen, {}).get("runs") == "local"   # a lesson goes to no engine outside this computer, in a comparison as in a run
         if len(args) == 4:
             if application is None:
@@ -916,6 +922,8 @@ def compare(home, args):
             taught = (run.taught(others), run.taught([(lesson["verdict"], lesson["text"]), *others][:run.LESSONS]))
             if engine and not local:
                 engine, chosen = None, f"engine {chosen!r} runs outside this computer, and a lesson goes to no such engine"
+            elif engine and free and (held := run.stays(st, lesson, application)):
+                engine, chosen = None, f"{run.NEVER_TOLD}: {held}"
         else:
             try:
                 instructions = pathlib.Path(args[2]).read_text(encoding="utf-8")
@@ -923,7 +931,7 @@ def compare(home, args):
                 print(f"nyx: {args[2]} can't be read: {type(error).__name__}")
                 return 4
             taught = (run.taught(now),) * 2 if local else ("", "")
-        taught = tuple(run.own_notes(files) + run.remembered(home, host, chosen) + one for one in taught)   # compared as it runs: both sides are told the application's notes and the owner's
+        taught = tuple(run.own_notes(files) + ("" if free else run.remembered(home, host, chosen)) + one for one in taught)   # compared as it runs: both sides are told the application's notes and the owner's
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, config["name"]))
@@ -992,6 +1000,9 @@ def lesson_cases(home, args):
             return skipped(chosen)
         if not run.near(host, chosen):
             return skipped(f"engine {chosen!r} runs outside this computer, and a lesson goes to no such engine")
+        free = run.never_told(host, application, job)
+        if free and (held := run.stays(st, lesson, application)):
+            return skipped(f"{run.NEVER_TOLD}: {held}")
         make = None
         if "pull-request" in config["jobs"][job]["makes"]:   # graded on the change it makes, on a copy of the main branch
             make, why = changing(home, app, config, files, job, engine, host)
@@ -1011,9 +1022,9 @@ def lesson_cases(home, args):
                 safe.setdefault(json.dumps(case, sort_keys=True, default=str), {}).setdefault(text, []).append(passed)
             side[1] += 1
             return things
-        now = run.lessons(st, application, job)
+        now = run.lessons(st, application, job, free)
         told = now if pair in now else [pair, *now[:run.LESSONS - 1]]
-        same = run.own_notes(files) + run.remembered(home, host, chosen)
+        same = run.own_notes(files) + ("" if free else run.remembered(home, host, chosen))
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, name))
@@ -1067,11 +1078,13 @@ def grade(home, args):
             engine, chosen = (engine, chosen) if make else (None, why)
         told = run.own_notes(files)   # graded as it runs: with its application's notes, and with the owner's notes and the lessons it has on this computer, where the checkout is one of its applications
         application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
-        if engine:
+        free = run.never_told(host, application if application and job in application.config["jobs"] else types.SimpleNamespace(config=config), job)   # a job that is told neither notes nor what stays here as it reads changes is graded without them
+        if engine and not free:
             told += run.remembered(home, host, chosen)
         if application and engine and job in application.config["jobs"]:
-            told += run.told(st, application, job, host, chosen)
+            told += run.told(st, application, job, host, chosen, free)
         mark = run.marked(home, st, application, job, run.near(host, chosen)) if application and engine and job in application.config["jobs"] else ""   # of what it was told now: a lesson or a note that changes meanwhile was not
+        unsent = len(run.heard(st, application, job, host, chosen)) if mark and not run.near(host, chosen) else 0
         unkept = ""
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
@@ -1098,6 +1111,8 @@ def grade(home, args):
         print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else "") + (", on its hidden cases" if hidden and result["result"] != "skipped" else ""))
         for text, found in () if hidden else result["failures"]:   # of a hidden case nothing is said but that it counted
             print(f"  FAIL {text!r}: {'; '.join(found)}")
+        if unsent and result["result"] != "skipped":
+            print(f"graded without the {unsent} lesson(s) its engine is told as it works: a grading sends none outside this computer")
         if unkept:   # after the job's own result, which comes first
             print(unkept)
     st.db.close()
@@ -1333,7 +1348,7 @@ def show(home, item):
     print(f"  fingerprint {item['fingerprint'][:16]}")
 
 
-QUERIES = ("inbox", "show", "status", "ready", "log", "report", "lessons", "check")   # the commands that take --json
+QUERIES = ("inbox", "show", "search", "status", "ready", "log", "report", "lessons", "check")   # the commands that take --json
 
 
 def report_asked(home, rest, run):
@@ -1371,6 +1386,15 @@ def log_asked(rest):
     return (rest[0] if rest and rest[0] != "--refused" else None), "--refused" in rest
 
 
+def search_asked(rest):
+    """<words> [--in <application>] [--kind <kind>] as `nyx search` takes them: (the words, the application or None, the kind or ""), or None when it is not written so."""
+    words, more = list(rest), {}
+    while words[-2:-1] in (["--in"], ["--kind"]) and words[-2] not in more:
+        value = words.pop()
+        more[words.pop()] = value
+    return None if any(one.startswith("--") for one in words) else (" ".join(words), more.get("--in"), more.get("--kind", ""))
+
+
 def queried(home, name, rest):
     """What a query answers with --json, and the code it exits with: (found, code). Made by the function that answers `nyx api`, but for check, which that has no path for."""
     import api, run, service   # here, not at the top: they import this module
@@ -1381,6 +1405,10 @@ def queried(home, name, rest):
         return found, check_code(found)
     if name in ("inbox", "status", "ready", "lessons") and len(rest) <= 1:
         return api.answer(home, f"/{name}", {"app": rest} if rest else {}), 0
+    if name == "search" and (asked := search_asked(rest)):
+        words, app, kind = asked
+        import search
+        return search.found(home, words, app, kind), 0   # with the talk, which the interface for a program leaves out: this is the owner's own terminal
     if name == "show" and len(rest) == 1:
         found = api.answer(home, f"/items/{rest[0]}", {})
         return (found, 0) if found is not None else ({"refused": f"no single item begins with {rest[0]!r}"}, CODES["refused"])
@@ -1643,7 +1671,7 @@ def command(home, name, rest, run, service):
             for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=True, app=rest[1]):
                 print(f"{app:<16} {job:<14} {what}", flush=True)
             try:
-                for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
+                for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people or reviews said something of since is studied
                     print(line, flush=True)
             except (state.Busy, ledger.Broken):
                 raise
@@ -1901,7 +1929,7 @@ def command(home, name, rest, run, service):
     if name == "lessons" and len(rest) <= 1:
         found = service.lessons(home, rest[0] if rest else None)
         for one in found:
-            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + (f"\n          {one['without']}" if one["without"] else "") + f"\n          {one['reach']}\n          {one['needed']}")
+            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + "".join(f"\n          {words}" for words in (one["about"], one["without"], one["watched"]) if words) + f"\n          {one['reach']}\n          {one['needed']}")
         if not found:
             print("no lessons: a verdict with a reason makes one (nyx judge <id> right|wrong <why>)")
         return 0
@@ -1913,6 +1941,10 @@ def command(home, name, rest, run, service):
             print('no notes: nyx remember "<words>" keeps one for every application on this computer')
         for line in found["told"]:
             print(line)
+        return 0
+    if name == "search" and (asked := search_asked(rest)):
+        import search
+        print("\n".join(search.lines(search.found(home, *asked))))
         return 0
     if name == "show" and len(rest) == 1:
         item = service.item(home, rest[0], shares=True)

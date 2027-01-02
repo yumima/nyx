@@ -118,7 +118,7 @@ LARGEST_KEY = 16_000   # bytes of a private key; one much longer is no key
 
 
 def app_name(config): return config["name"]
-FRESH = 45 * 60   # seconds a made token is used for; the code host lets it stand for an hour
+TOKEN_FOR = 45 * 60   # seconds a made token is used for; the code host lets it stand for an hour
 
 
 def signed(app, pem):
@@ -146,7 +146,7 @@ def signed(app, pem):
 def minted(table, config, pem):
     """A token for this application's one repository, made by its GitHub App; "" when the code host made none."""
     repo, known = config["repo"], MINTED.get((config["repo"], table["app"]))
-    if known and time.time() - known[1] < FRESH:
+    if known and time.time() - known[1] < TOKEN_FOR:
         return known[0]
     said = signed(table["app"], pem)
     status, where = ask(table, said, "GET", f"/repos/{repo}/installation") if said else (0, None)
