@@ -112,6 +112,21 @@ class InBrowser(Kept):
             with unittest.mock.patch.object(service, "status", lambda *given, more=more, **named: real(*given, **named) | more): measured(state, says)
         for _ in range(2): service.stop(self.home, "the-owner")   # a second stop changes nothing
         measured("stopped", "Resume from the terminal: nyx resume")
+    def test_the_cards_of_what_needs_you_stand_in_two_columns_from_1100(self):
+        """Beside the left column: the first at the top left, the second next to it, and nothing seen of a card is cut; in a narrower window one under the other."""
+        for n in range(3): self.keep(f"wide-{n}", f"a plan that waits {n}")
+        tab = self.tab
+        def measured(width, columns):
+            with self.subTest(width=width, columns=columns):
+                tab.say("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False); tab.js("window.old = 1")
+                tab.say("Page.navigate", url=self.at + "/?view=needs"); tab.until("!window.old && document.readyState === 'complete' && document.querySelectorAll('.cards > .wanted').length > 2")   # the same address again: not the page that was there before
+                (left, top, right), (left2, top2, _) = tab.js("[...document.querySelectorAll('.cards > .wanted')].slice(0, 2).map(one => one.getBoundingClientRect()).map(at => [at.left, at.top, at.right])")
+                if columns == 2: self.assertEqual(top2, top); self.assertGreaterEqual(left2, right)
+                else: self.assertEqual(left2, left); self.assertGreater(top2, top)
+                self.assertEqual(tab.js("[...document.querySelectorAll('.wanted, .wanted *')].filter(one => one.checkVisibility() && one.clientWidth > 0 && one.scrollWidth > one.clientWidth + 1).map(one => one.outerHTML.slice(0, 200))"), [])
+                self.assertLessEqual(tab.js("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
+        for width, columns in ((1099, 1), (1100, 2), (1280, 2)): measured(width, columns)
+        service.stop(self.home, "the-owner"); measured(1100, 2)
     def test_a_page_that_asks_for_itself_is_not_the_tab_that_was_opened_last(self):
         import urllib.request
         def at(path, **more):

@@ -207,7 +207,7 @@ html:has(> body.talk) { height: 100%; } body.talk { display: flex; flex-directio
 .proposal textarea { display: block; box-sizing: border-box; width: 100%; margin: .4rem 0; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); color: var(--ink); resize: vertical; field-sizing: content; } .proposal .choices { display: flex; flex-wrap: wrap; gap: .5rem; }
 .project { margin-top: 1rem; } .wide > a.chip + a.chip { margin-left: .5rem; } .project > section, .cards > * { min-width: 0; } .project > section { overflow-x: auto; }
 @media (min-width: 1100px) { .project { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2.5rem; align-items: start; } }
-@media (min-width: 1280px) { .work article:has(> .cards) { max-width: 96rem; } .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; align-items: start; } }
+@media (min-width: 1100px) { .work article:has(> .cards) { max-width: 96rem; } .cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.25rem; align-items: start; } }
 @media (max-width: 1099px) { header form { margin-left: auto; } header .hood { order: 1; flex: 0 0 100%; margin: 0; } main { grid-template-columns: minmax(14rem, 30%) minmax(0, 1fr); }
   .desk.three { grid-template-columns: 264px minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); } .desk.three .side { grid-row: 1 / -1; } .desk aside { grid-column: 2; border-left: 0; border-top: 1px solid var(--line); }
   .desk.three:has(> aside.shut) { grid-template-columns: 264px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; } .desk aside.shut { padding: .75rem 1.25rem; } .desk aside.shut h3 { margin: 0; } aside.shut h3 span { display: inline; } }
