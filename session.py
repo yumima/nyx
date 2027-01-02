@@ -147,6 +147,14 @@ def cycled(home):
     return work
 
 
+def begun(home):
+    """What was just asked of a job done now, as `nyx ask` has it done: (app, job) -> the lines of what happened."""
+    def begin(app, job):
+        import engines, run   # here, not at the top: a session that only looks starts no engine
+        return [f"{name:<16} {one:<14} {what}" for name, one, what in run.asked_now(home, app, job, engines.available(home.host(), home))]
+    return begin
+
+
 def completing(ask):
     """Tab fills in a command's name, where the terminal's own line editing is there."""
     if ask is not input:
@@ -169,6 +177,7 @@ class Session:
         if app is not None:
             service.chosen(home, app)   # a name nothing is known by is refused here, before anything is shown
         self.home, self.ask, self.say, self.work, self.app = home, ask, say, work or cycled(home), app
+        self.begin = work or begun(home)
         self.who, self.waiting, self.asked = service.owner(home), [], []
         takes = service.askable(home, app=app)
         self.agent = next((one for one in takes if "pull-request" in one["makes"]), takes[0] if takes else None)
@@ -217,7 +226,7 @@ class Session:
             return self.answer(result)
         self.say(f"  ● {agent['app']} · {agent['job']} takes it up. Its work shows at /asks, and what it makes waits for a decision.")
         try:
-            for line in self.work(agent["app"], agent["job"]):
+            for line in self.begin(agent["app"], agent["job"]):
                 self.say(f"  {line}")
         except state.Busy:
             self.say("  kept: a cycle is running on this computer, and your asking is taken up next")
@@ -232,7 +241,7 @@ class Session:
         if result["result"] not in ("asked", "asked already"):   # the same words again have it asked too: it may have failed on them, or never have begun
             return
         try:
-            for line in self.work(chosen["app"], chosen["job"]):
+            for line in self.begin(chosen["app"], chosen["job"]):
                 self.say(f"  {line}")
         except state.Busy:
             self.say("  kept: a cycle is running on this computer, and your words are taken up next")

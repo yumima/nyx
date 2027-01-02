@@ -3902,11 +3902,11 @@ def handler(home, token, port, beside, window=None, door="", base=""):
             """Have the jobs that were asked begin now, one after the other, and finish on their own."""
             def later():
                 import decide, goal   # here, not at the top: they read the modules this one does
-                def cycle(*jobs):
+                def cycle(*jobs, how=lambda job, made: run.cycle(home, made, only=(app, job))):
                     for job in jobs:
                         with contextlib.suppress(Exception):   # a cycle is running, or the job failed: the asking is kept, and the loop takes it up
-                            run.cycle(home, engines.available(home.host(), home), only=(app, job))
-                cycle(*jobs)
+                            how(job, engines.available(home.host(), home))
+                cycle(*jobs, how=lambda job, made: run.asked_now(home, app, job, made))   # a builder that is at work keeps no asking waiting
                 with contextlib.suppress(Exception):   # the same: what waits for the chief is taken up by the loop
                     for _ in range(50):   # it was asked, or said yes: what that let go on is done, until nothing more comes of it
                         if not decide.chief_of(home.host(), app) or run.stopped(home, app) is not None or not (decide.look(home, app) or goal.look(home, app)):

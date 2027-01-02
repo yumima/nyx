@@ -21,7 +21,7 @@
   nyx suggest --due <app>   what the loop starts beside these: the application's chief is asked about each plan and change that waits, and its yes is carried out; for the rest, and with no chief, a strong engine is asked for a suggestion
   nyx suggest --goals <app>   and beside them: a goal whose tasks are all over is checked, with the tests run and the project read by the chief; and a change that waits for the main branch's own tests is tested again once those pass
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
-  nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
+  nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now, where Nyx is running beside what is being built, and what it makes waits like any proposal
   nyx chief <application>   how the chief you named for it in host.toml stands, what mends it where it can't be asked, and what was said in the last 90 days
   nyx chief <application> "<words>"   ask that chief, in a terminal: it reads a copy of the main branch and answers; it changes nothing. Ctrl-C stops it
   nyx chief <application> --again   ask once more what it did not answer
@@ -1809,18 +1809,25 @@ def command(home, name, rest, run, service):
                 print(f"kept: a cycle is at work, and {job} is next")
         print(f"Next: nyx inbox {done['app']}, or nyx desktop, where the work goes on and you see what needs you")
         return 0
-    if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would
+    if name == "ask" and len(rest) >= 3:   # kept, and its job run now, as `nyx run <app> <job>` would; beside what is being built where Nyx is running
         import engines
         result = service.ask(home, rest[0], rest[1], " ".join(rest[2:]), service.owner(home))
         if result["result"] != "asked":
             print(f"{result['result']}: {result['reason']}")
             return CODES.get(result["result"], 4)
+        beside = run.goes_beside(home, rest[0], rest[1])
         try:
-            for app, job, what in run.cycle(home, engines.available(home.host(), home), only=(rest[0], rest[1])):
+            for app, job, what in run.asked_now(home, rest[0], rest[1], engines.available(home.host(), home), beside=beside):
                 print(f"{app:<16} {job:<14} {what}")
         except state.Busy:   # the asking is kept, whoever is at work
             print("kept: a cycle is working on this application, and your asking is taken up next")
             return CODES["held"]
+        if beside:   # the loop's own program may have done it: what came of it is read from the record
+            came = next((one for one in service.asks(home, app=rest[0]) if one["id"] == result["reason"]), None)
+            if came is None or came["state"] != "done":
+                print("kept: your asking is taken up at the job's next run")
+                return CODES["held"]
+            print("\n".join(f"{item['id'][:8]}  {service.plain_line(service.title(item))}" for item in came["items"]) or "nothing was made of it")
         return 0
     if name in ("demo", "init", "add", "backup", "recover", "ledger", "update", "uninstall", "key", "connect"):
         return operate(home, name, rest)
@@ -2055,7 +2062,7 @@ def command(home, name, rest, run, service):
             print(f"{result['result']}: {result['reason']}")
             plan = service.item(home, rest[0])
             try:
-                for app, job, what in run.cycle(home, engines.available(home.host(), home), only=(plan["app"], plan["job"])):
+                for app, job, what in run.asked_now(home, plan["app"], plan["job"], engines.available(home.host(), home)):
                     print(f"{app:<16} {job:<14} {what}")
             except state.Busy:   # the words are kept, whoever is at work
                 print("kept: a cycle is working on this application, and your words are taken up next")

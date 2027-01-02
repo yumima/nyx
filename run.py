@@ -1854,6 +1854,8 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
                   *([one] for one in before)]:   # one that ran out of time before stands behind all else, so that it keeps nothing waiting
         if slow > 1 and "asked" in batch[0] or broken and "asked" not in batch[0]:   # two out of time in one run point at the engine: the other askings are not given its whole time each, and stay for the next look
             continue
+        if just is not None and stopped(home, app) is not None:   # it came while the engine was at the asking before: the others stay for when Nyx may run again
+            break
         again = any(batch[0] is one for one in before)
         batch = taking(st, app, job_name, batch)
         if not batch:
@@ -3597,15 +3599,15 @@ def waiting_words(st, application, job_name):
 
 
 @marked
-def at_once(home, app, engines=None):
+def at_once(home, app, engines=None, job=None):
     """Give what a person asked of one application's jobs to those jobs now, beside a cycle that may work on something else for
     hours, and nothing else. What they make goes the way of everything a job makes. Each asking is tried here once: one
     that came to nothing stays for the job's own time, so an engine that fails is not asked each minute. One the
     engine never came to, because it failed on the one before, is given on the next look. A job that is at work is left to
-    it, and reads what was asked itself or is asked on the next look. Returns lines as `cycle` does."""
+    it, and reads what was asked itself or is asked on the next look. With `job`, that one alone. Returns lines as `cycle` does."""
     anew(home)
     def due_now(application, st):
-        return [job for job in application.config["jobs"] if waiting_words(st, application, job)] if application and application.config else []
+        return [name for name in application.config["jobs"] if job in (None, name) and waiting_words(st, application, name)] if application and application.config else []
     st = home.state()
     try:
         if stopped(home, app) or not due_now(applications(home).get(app), st):   # looked at each minute, so nothing is fetched before there is something to do
@@ -3634,10 +3636,43 @@ def at_once(home, app, engines=None):
                         continue
                     reached = []
                     happened.append((app, job_name, turn(home, st, application, job_name, engines, host, time.time(), just=just, reached=reached)))
+                    reached = reached or ([] if stopped(home, app) else just)   # where nothing was reached all count as tried, so that nothing is tried each minute; what a stop kept from the engine does not
                     key = f"at once/{app}/{job_name}"
-                    st.say(key, json.dumps(st.unseen(app, job_name, list(dict.fromkeys([*json.loads(st.said_of(key) or "[]"), *(reached or just)])))))   # where nothing was reached all count as tried, so that nothing is tried each minute
+                    st.say(key, json.dumps(st.unseen(app, job_name, list(dict.fromkeys([*json.loads(st.said_of(key) or "[]"), *reached])))))
         finally:
             st.db.close()
+    return happened
+
+
+def goes_beside(home, app, job):
+    """Is what a person asks of this job done beside what Nyx is working on? Where the loop or a cycle runs, and the job is one whose askings don't wait for its turn."""
+    application = applications(home).get(app)
+    jobs = application.config["jobs"] if application and application.config else {}
+    return job in jobs and jobs[job]["enabled"] and "pull-request" not in jobs[job]["makes"] and state.marks(home.data, "loop")
+
+
+def asked_now(home, app, job, engines=None, look=2.0, beside=None):
+    """Have a job do what a person just asked of it, and wait until it did. Where the loop or a cycle runs it is done as the loop would, by
+    `at_once`, so that a builder at work keeps its right to the application and the asking waits for nothing; else by a cycle of that
+    one job, which reads all the job reads. The loop may take the same asking up at the same moment: whoever has the job does it, and the
+    other waits for it here, asking no remote meanwhile. It ends once every asking was done or tried, under a stop, and where nobody
+    can take them up. `beside` is what `goes_beside` said, where the caller has asked already. Returns lines as `cycle` does; state.Busy as from there."""
+    if not (goes_beside(home, app, job) if beside is None else beside):   # asked before anything here leaves that mark itself
+        return cycle(home, engines, only=(app, job))
+    happened, idle = [], 0
+    while idle < 2 and stopped(home, app) is None:
+        application, st = applications(home).get(app), home.state()
+        try:
+            if application is None or application.config is None or job not in application.config["jobs"] or not waiting_words(st, application, job):
+                break
+        finally:
+            st.db.close()
+        if state.worked_on(home.data / "jobs", job_lock(app, job)):   # another has it: it may be doing this very asking
+            idle = 0
+            time.sleep(look)
+            continue
+        did = at_once(home, app, engines, job=job)
+        happened, idle = happened + did, 0 if did else idle + 1   # twice in a row with nothing taken up: nobody can
     return happened
 
 
