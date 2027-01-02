@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An engine outside this computer that the owner names is told the lessons they had told, and no other is: each asking by the settings of that moment, and noted in the ledger before it."""
-import contextlib, io, os, pathlib, re, sys, unittest, unittest.mock
+import contextlib, io, json, os, pathlib, re, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import cases, ledger, nyx, run, service
+import cases, engines, ledger, nyx, run, service
 import test_flow, test_staff
 from test_reviewed_before import CRITIC, FINDING, found
 
@@ -147,6 +147,52 @@ class LessonSent(test_staff.Fixture):
             with self.subTest(told):
                 self.setUp(); self.settings('purpose = "note what changed"\n', 'purpose = "note what changed"\nverify = true\n'); self.noting(look)()
                 self.assertEqual(self.heard("plain"), told); self.assertEqual(len(self.lines()), sum(told))
+    def model(self, *does):
+        """A model outside this computer: it keeps the instructions of each request, and by turn does what is given and then answers, or fails."""
+        def once(system, turns):
+            self.given["coder"].append(system); act, answer = does[len(self.given["coder"]) - 1]; act()
+            if isinstance(answer, Exception): raise answer
+            return json.dumps(answer)
+        engine = engines.asking(engines.patient(once), engines.ROOM); engine.once = once; return engine
+    def modelled(self, job, more=""):
+        """That model is named for the lessons and does this job, if any. Returns what the owner may do between two requests: (the act, are later ones told?)."""
+        path = self.home.config / "host.toml"
+        self.host("coder", text=NEAR + FAR.format("coder", "model", more) + '[applications.example]\ntests = "open"\n' + (f'engines = {{{job} = "coder"}}\n' if job else "")); text = path.read_text()
+        def retires(): st = self.home.state(); st.lesson_decided("first", "retired", "the-owner"); st.db.close()
+        return {"nothing": (lambda: None, True), "taken back": (lambda: path.write_text(text.replace(naming("coder"), "")), False), "not readable": (lambda: path.write_text("owner = "), False), "retired": (retires, False)}
+    def test_each_request_of_one_task_goes_by_the_settings_of_its_own_moment(self):
+        read, write, still = {"read": [{"path": "fixed.txt"}]}, {"write": [{"path": "fixed.txt", "content": "x\n"}], "summary": "made it"}, lambda: None
+        for name in ("nothing", "taken back", "not readable", "retired"):
+            for first in (read, engines.Busy("busy"), engines.CutOff(engines.CUT)):   # a step of the hand, and a request made once more beneath it
+                with self.subTest(name, first=first), unittest.mock.patch.object(engines, "WAIT", 0):
+                    self.setUp(); act, told = self.modelled("fix")[name]; self.lesson()
+                    self.happened({"plain": test_flow.analyst, "coder": self.model((act, first), (still, read), (still, write))})
+                    self.assertEqual(self.heard("coder"), [True, told, told]); self.assertEqual(self.lines(), [("coder", "first", 1)] * (3 if told else 1))
+                    self.assertEqual(len([one for one in self.state_items() if one["kind"] == "pull-request"]), 1)   # the work itself goes on
+    def test_where_a_later_line_can_not_be_written_that_request_is_not_made(self):
+        self.modelled("fix"); self.lesson(); real, full = ledger.append, []
+        def append(path, entry):
+            if full and entry.get("stage") == "lessons": raise OSError("the disk is full")
+            return real(path, entry)
+        with unittest.mock.patch.object(ledger, "append", append): self.happened({"plain": test_flow.analyst, "coder": self.model((lambda: full.append(1), {"read": [{"path": "fixed.txt"}]}))})
+        self.assertEqual((self.heard("coder"), self.lines()), ([True], [("coder", "first", 1)]))
+    def test_each_request_of_a_job_that_reads_files_goes_by_the_settings_of_its_own_moment(self):
+        for name in ("nothing", "taken back", "not readable", "retired"):
+            with self.subTest(name):
+                self.setUp(); self.settings('reads = ["tests"]', 'reads = ["tests", "files"]'); act, told = self.modelled("finder")[name]; self.lesson(job="finder")
+                self.happened({"plain": lambda *any: [], "coder": self.model((act,{"read": [{"path": "fixed.txt"}]}), (lambda: None, {"proposals": []}))})
+                self.assertEqual(self.heard("coder"), [True, told]); self.assertEqual(self.lines(), [("coder", "first", 1)] * (2 if told else 1))
+    def test_each_request_of_a_review_goes_by_the_settings_of_its_own_moment(self):
+        for name in ("nothing", "taken back", "not readable", "retired"):
+            with self.subTest(name):
+                self.setUp(); settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('reads = ["finder"]\nmakes = ["pull-request"]\n', 'reads = ["finder"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC)
+                (self.app / ".nyx/jobs/critic.md").write_text("look closely\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.commit("a critic")
+                act, told = self.modelled("", "strong = true\n")[name]; self.lesson(job="critic")
+                application, st = run.applications(self.home)["example"], self.home.state(); self.addCleanup(st.db.close)
+                outcome = {"commit": run.git(application.path, "rev-parse", application.ref), "checked": "", "ran": ""}
+                reads = self.model((act, {"read": [{"path": "fixed.txt"}]}), (lambda: None, {"proposals": found()}))
+                findings, _, why = run.asked_to_review(self.home, st, application, "fix", {"id": "t", "text": "a task"}, outcome, {"coder": reads}, self.home.host(), "another")
+                self.assertEqual((findings, self.heard("coder")), ([], [True, told]), why); self.assertEqual(self.lines(), [("coder", "first", 1)] * (2 if told else 1))
     def test_the_five_newest_go_and_the_sixth_is_said_not_to(self):
         self.host("coder"); [self.lesson(f"n{n}", f"number {n}") for n in range(6)]; self.go(); (brief,) = self.given["coder"]
         self.assertEqual([f"number {n}" in brief for n in range(6)], [False] + [True] * 5); self.assertEqual(self.lines(), [("coder", "n5, n4, n3, n2, n1", 5)])
