@@ -62,6 +62,8 @@ class Voice(Fixture):
         rest = " The rest is on the page."
         for said, kept in (("他说：“今天有两个任务在等！”" * 80, "他说：“今天有两个任务在等！”" * 46), ("好" * 800, "好" * 700 + "."), ("Look: " + "好" * 800, "Look: " + "好" * 694 + "."), ("word " * 200, ("word " * 140).strip() + "."), ("Version 1.5 is out. " + "word " * 200, "Version 1.5 is out.")): self.assertEqual(voice.aloud(said), kept + rest)
         for said, kept in (("好。“" + "好" * 696 + "。”好。", "好。"), ("好。【" + "好" * 695 + "。】好。", "好。【" + "好" * 695 + "。】"), ("One. " + "a" * 694 + ". Two.", "One. " + "a" * 694 + ".")): self.assertEqual(voice.aloud(said), kept + rest)   # a sentence that ends right at the limit, or whose closing mark is past it
+        for said, kept in (('他说:"今天有两个任务在等。"' * 80, '他说:"今天有两个任务在等。"' * 46), ("It's 他说:'好。'" + "好" * 800, "It's 他说:'好。'"), ("他说:\"'好。'\"" + "好" * 800, "他说:\"'好。'\""), ("[好。]" + "好" * 800, "[好。]"),
+                           ('好。"' + "好" * 800 + '"', "好。"), ('"好。""' + "好" * 800 + '"', '"好。"')): self.assertEqual(voice.aloud(said), kept + rest)   # a straight mark is read with the sentence it closes, not with the one before it
         for drawn in ("---", "- - -", "* * *", "===", "-"): self.assertEqual(voice.aloud(f"One is done.\n\n{drawn}\n\n- 5\n- 是的"), "One is done. 5. 是的.", drawn)
         self.assertEqual(voice.aloud("The missing sign is:\n\n`+`\n\n- `-`\n\nAdd it."), "The missing sign is: +. -. Add it."); self.assertEqual(voice.aloud("\U0001F44D"), "\U0001F44D.")   # a sign that is the answer is no line between two parts
         voice.switch(self.home, "near", "the-owner")
