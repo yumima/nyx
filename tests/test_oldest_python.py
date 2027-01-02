@@ -3,8 +3,8 @@
 import io, pathlib, sys, tokenize, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-STRICT = (r"""f'{a['b']}'""", r"""f'{f'x'}'""", r'''f"{f'\n'}"''', "f'''{\na # b\n}'''")
-READ = (r"""f'{a["b"]}\n'""", r"""f'''{f'{b}'}'''""", r"""'\n' + f'{a}'""")
+STRICT = (r"""f'{a['b']}'""", r"""f'{f'x'}'""", r'''f"{f'\n'}"''', "f'''{\na # b\n}'''", r"""f'{x["a"]}{y['b']}'""", r'''f"{'a' if x else f"b"}"''', r"""f'{"\n".join(x)}'""", r"""f'{f"{'a'}"}'""")
+READ = (r"""f'{a["b"]}\n'""", r"""f'''{f'{b}'}'''""", r"""'\n' + f'{a}'""", r"""f'{x["a"]}' 'b'""", r"""f'''{x['a']}'''""", r"""f'{x:>{y}}' + f'{z}'""")
 
 
 def strict(text):
