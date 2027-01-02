@@ -58,7 +58,14 @@ class NotRunning(test_ops.Fixture):
             if (more := next(slept, None)) is None: raise KeyboardInterrupt
             now[0] += more
         with unittest.mock.patch.object(time, "time", lambda: now[0]), self.assertRaises(KeyboardInterrupt): ops.loop(self.home, lambda line: None, start=lambda *given: types.SimpleNamespace(poll=lambda: 0, wait=lambda timeout: 0), sleep=sleep)
-        since, until, why = json.loads(self.said("away")); self.assertEqual((round(until - since), why), (7200, ops.SLEPT))
+        since, until, why = json.loads(self.said("slept")); self.assertEqual((round(until - since), why), (7200, ops.SLEPT)); self.assertIsNone(self.said("away"))
+    def test_sleep_is_told_under_the_details_and_never_in_the_place_of_an_end(self):
+        self.killed(-9000); self.loop(-7200); st = self.home.state(); st.say("alive", json.dumps(time.time() - 3600)); st.db.close(); ops.alive(self.home); now, lines = service.status(self.home), []
+        self.assertEqual(now["not_running"]["why"], ""); slept = service.not_running_words(now["slept"]); self.assertIn(ops.SLEPT, slept)
+        for view, there in (("", False), ("needs", False), ("system", True)): page = ui.page(self.home, "token", view=view); self.assertEqual(slept in page, there, view); self.assertIn(self.words(), page)
+        said = self.command("status")[1]; self.assertIn(slept, said); self.assertIn(self.words(), said); session.overview(self.home, lines.append); self.assertNotIn(ops.SLEPT, "\n".join(lines)); self.assertEqual(service.status(self.home)["slept"], api.answer(self.home, "/status", {}).get("status", api.answer(self.home, "/status", {}))["slept"])
+    def test_what_the_loop_does_not_know_takes_no_place_of_what_its_window_said_before(self):
+        ops.alive(self.home); ops.ended(self.home, "owner"); ops.ended(self.home, ""); self.assertEqual(json.loads(self.said("loop ended"))[1], "owner"); time.sleep(0.01); ops.alive(self.home); ops.ended(self.home, ""); self.assertEqual(json.loads(self.said("loop ended"))[1], "")
     def test_the_words_are_gone_after_a_day(self):
         self.killed(-7200); self.loop(); self.assertIsNotNone(self.words(23 * 3600)); self.assertIsNone(self.words(24 * 3600 + 60))
     def test_a_record_that_cant_be_read_ends_no_loop_and_none_is_made(self):

@@ -465,10 +465,13 @@ def run(home, loop=True, show=show):
         shown.ready.set()
         made.shutdown()
         made.server_close()
+        def told():
+            if shown.cycles is not None and (shown.outside or closed):
+                ops.ended(home, "it was told to end from outside" if shown.outside else "owner")
+        told()   # before what works for it is ended, which hears only a signal and asks there whose it was
         made.beside.end()
         shown.end()
-        if shown.cycles is not None and (shown.outside or closed):   # after the loop's own word, which knows only that it was ended
-            ops.ended(home, "it was told to end from outside" if shown.outside else "owner")
+        told()   # and when the loop was over: it may have noted one more minute in between
         shown.heard.wait(ANSWERS)   # a page in the default browser still hears that Nyx is closing
     return 0
 

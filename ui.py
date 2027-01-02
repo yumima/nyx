@@ -2894,7 +2894,8 @@ def under_hood(home, token, now, inbox, said, box, view, port, out, commit, only
         ways = "" if tabs else LEAVE + ADD.replace("/?", "/?only=&amp;")   # both leave the choice, as the menu's All does where there is a menu
         return top + f'<div class="wide">{ways}{project(about, needs, service.drafts(home, app), service.made(home, app), service.start(home, app), kinds, inbox)}</div></html>'
     if view == "system":   # these two are asked for again and again, so of the pipeline only what is counted above is read for them
-        return top + f'<div class="wide">{system(service.topology(home, port, app), found)}</div></html>'
+        slept = f'<p class="meta">{e(service.not_running_words(now["slept"]))}</p>' if now["slept"] else ""
+        return top + f'<div class="wide">{slept}{system(service.topology(home, port, app), found)}</div></html>'
     if view == "agents":
         lines = service.log(home, limit=None)
         ran = [(place, line) for place, line in enumerate(lines) if line.get("job")]

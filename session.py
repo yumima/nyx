@@ -397,8 +397,8 @@ class Session:
             self.answer(getattr(service, name)(home, self.who, self.app))   # in a session of one application, that application alone
         elif name == "status" and not rest:
             now = service.status(home, self.app)
-            if now["not_running"]:
-                say(f"  {service.not_running_words(now['not_running'])}")
+            for gone in filter(None, (now["not_running"], now["slept"])):
+                say(f"  {service.not_running_words(gone)}")
             for app, about in now["applications"].items():
                 say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
                 for line in [*service.waits_lines(about), *service.ended_lines(about)]:

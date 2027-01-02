@@ -2,7 +2,7 @@
 """What a coding engine finished outlives the end of Nyx: the next run goes on from it and asks no engine again, builds anew what it can't go on from, and never proposes one task's work twice or without its tests."""
 import contextlib, copy, json, os, pathlib, shutil, signal, sqlite3, subprocess, sys, threading, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import codehost, engines, ledger, nyx, run, service, state
+import codehost, engines, ledger, nyx, ops, run, service, state
 import test_flow, test_not_run, test_place_free
 from test_cut_short_anywhere import killed_at
 from test_reviewed_before import CRITIC, FINDING, WISE
@@ -152,12 +152,27 @@ class KeptWork(test_not_run.Base):
         self.assertEqual(self.no(aside["id"])["result"], "rejected"); self.build(self.does()); self.assertEqual((self.notes(), len(self.branches())), ([], 1))
     def test_an_end_somebody_asked_for_counts_for_nothing(self):
         def stopped(): service.stop(self.home, "the-owner"); raise run.because(run.HALTED, "stopped")
+        def loops(): ops.ended(self.home, "owner"); raise SystemExit(143)   # the loop was ended by Ctrl-C or with its window, and took its programs along
+        self.cut()
+        for how in (lambda: (_ for _ in ()).throw(KeyboardInterrupt()), stopped, loops) * 4:
+            with contextlib.suppress(SystemExit, KeyboardInterrupt), self.ending(how): self.build(self.does())
+            service.resume(self.home, "the-owner"); (note,) = self.notes(); self.assertEqual((note["resumed"], note["signalled"]), (0, 0))
+        self.assertEqual(len(self.decided("gone on with")), 12); self.build(self.does()); self.one_change()
+    def test_ended_by_a_signal_ten_times_it_is_set_aside_too_and_asked_for_again_it_has_one_more_try(self):
         def over(): engines.OVER.set(); raise engines.NotAsked("Nyx is being ended")
         self.addCleanup(engines.OVER.clear); self.cut()
-        for how in (lambda: (_ for _ in ()).throw(SystemExit(143)), lambda: (_ for _ in ()).throw(KeyboardInterrupt()), stopped, over) * 2:
-            with contextlib.suppress(SystemExit, KeyboardInterrupt, engines.NotAsked), self.ending(how): self.build(self.does())
-            engines.OVER.clear(); service.resume(self.home, "the-owner"); (note,) = self.notes(); self.assertEqual(note["resumed"], 0)
-        self.assertEqual(len(self.decided("gone on with")), 8); self.build(self.does()); self.one_change()
+        for number in range(1, 11):
+            with contextlib.suppress(SystemExit, engines.NotAsked), self.ending(over if number % 2 else lambda: (_ for _ in ()).throw(SystemExit(143))): self.build(self.does())
+            engines.OVER.clear(); (note,) = self.notes(); self.assertEqual((note["resumed"], note["signalled"]), (0, number)); self.assertEqual(self.decided("set aside"), [])
+        (branch,) = self.branches(); self.build(self.does()); self.assertEqual((self.decided("set aside"), len(self.asked), self.pulls(), self.branches()), ([run.SIGNALLED], 1, [], [branch])); self.assertIn("10 times in a row Nyx was ended by a signal", self.ask_of(self.plan))
+        service.again(self.home, self.plan, "the-owner"); self.cut(); self.cut(); self.build(self.does()); self.assertEqual((len(self.decided("set aside")), len(self.asked)), (2, 2))
+    def test_a_signal_right_behind_ctrl_c_leaves_it_the_owners(self):
+        self.cut(); real, came = run.noted_built, []
+        def noted(home, st, about, note):
+            if not came and sys.exc_info()[0] is KeyboardInterrupt: came.append(1); raise SystemExit(143)
+            return real(home, st, about, note)
+        with unittest.mock.patch.object(run, "noted_built", noted), self.ending(lambda: (_ for _ in ()).throw(KeyboardInterrupt())), self.assertRaises(SystemExit): self.build(self.does())
+        (note,) = self.notes(); self.assertEqual((came, note["resumed"], note["signalled"]), ([1], 0, 0))
     def test_a_job_that_is_switched_off_keeps_it_and_goes_on_once_it_is_on(self):
         self.cut(); self.settings("[jobs.build]\nenabled = true", "[jobs.build]\nenabled = false"); run.cycle(self.home, {}); self.assertEqual((len(self.notes()), len(self.branches())), (1, 1))
         self.settings("[jobs.build]\nenabled = false", "[jobs.build]\nenabled = true"); self.build(self.does()); self.one_change()

@@ -1693,23 +1693,35 @@ def put_aside(home, st, app, job_name, one, host, chosen, why, measured, cause):
 
 
 ENDED = "Nyx itself ended while it worked on with the finished change"   # the cause such a task is counted under
+SIGNALLED = "Nyx was ended by a signal while it worked on with the finished change"   # the same where something told it to end: it may have been the system, and may have been the change's own tests
+SIGNALS = 10   # how often in a row that may be, before the task is set aside too
 
 
 def ended_aside(home, st, application, job_name, one, host, note, first):
-    """A finished change with which Nyx ended IN_A_ROW times is gone on with no more: its tests may be what ends it, and nothing behind it would ever have its turn. Its branch stays until the owner answered: so it is
+    """A finished change with which Nyx ended IN_A_ROW times by itself, or SIGNALS times by a signal, is gone on with no more: its tests may be what ends it, and nothing behind it would ever have its turn. Its branch stays until the owner answered: so it is
     counted for the engine that would have it from now on, the one behind the `first` for a plan that came to nothing, or `looked_over` would take it for changed."""
     app, chosen = application.config["name"], note["engine"]
     engine, told = taker_mark(home, st, application, job_name, host, isinstance(one.get("item"), str) and spare_engine(host, app, job_name) or first)
-    why = f"its change was finished, and {IN_A_ROW} times in a row Nyx ended or failed while it went on with its tests and its review, without being told to end. Its tests may be what ends Nyx. The change is kept on branch {branch_of(job_name, one['id'])}"
+    cause = ENDED if note["resumed"] >= IN_A_ROW else SIGNALLED
+    how = f"{IN_A_ROW} times in a row Nyx ended or failed while it went on with its tests and its review, without being told to end" if cause == ENDED else f"{SIGNALS} times in a row Nyx was ended by a signal while it went on with its tests and its review"
+    why = f"its change was finished, and {how}. Its tests may be what ends Nyx. The change is kept on branch {branch_of(job_name, one['id'])}"
     with st.whole():
-        st.got_nowhere(app, job_name, one["id"], engine, told, task_mark(one), ENDED)
-        put_aside(home, st, app, job_name, one, host, chosen, why, why, ENDED)
+        st.got_nowhere(app, job_name, one["id"], engine, told, task_mark(one), cause)
+        put_aside(home, st, app, job_name, one, host, chosen, why, why, cause)
         st.say(built_key(app, job_name, one["id"]), json.dumps({**note, "aside": True}))
 
 
-def told_to_end(error):
-    """Did this work end because Nyx was ended, by its owner or the system, or stopped? That says nothing of what it was at."""
-    return isinstance(error, (KeyboardInterrupt, SystemExit)) or engines_module.OVER.is_set() or end_of(error) == HALTED
+def told_to_end(st, error, since):
+    """Did this work end because Nyx was told to end or to stop: "owner" where its owner did, "signal" where a signal from outside came, "" where neither did. An end of the loop takes its programs along by a signal, so the loop's own word on who ended it, where it is newer than `since`, comes first."""
+    if isinstance(error, KeyboardInterrupt):
+        return "owner"
+    if isinstance(error, SystemExit) or engines_module.OVER.is_set():
+        try:
+            at, by = json.loads(st.said_of("loop ended") or "null")
+            return "owner" if by == "owner" and at >= since else "signal"
+        except (ValueError, TypeError):
+            return "signal"
+    return "owner" if end_of(error) == HALTED else ""
 
 
 def looked_over(home, st, application, job_name, host, chosen, inputs, whole, behind=None):
@@ -3001,7 +3013,7 @@ def finished_before(st, application, job_name, one, host, names):
         return None, ""
     note = built_note(what)
     if not all(isinstance(note.get(name), str) for name in ("commit", "base", "said", "engine", "entry", "plan", "settings")) or type(note.get("attempt")) is not int or not 0 <= note["attempt"] < TRIES \
-            or any(type(note.get(name)) is not int or note[name] < 0 for name in ("resumed", "revisions")) or not isinstance(note.get("found"), str) \
+            or any(type(note.get(name)) is not int or note[name] < 0 for name in ("resumed", "signalled", "revisions")) or not isinstance(note.get("found"), str) \
             or not all(re.fullmatch(r"[0-9a-f]{40,64}", note[name]) for name in ("commit", "base")):
         return None, "what was noted of it can't be read"
     if note.get("aside"):   # it was not given to its job while it stood so
@@ -3108,7 +3120,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     resumed = {}   # the id of a task -> what its engine had finished of it when Nyx ended, until the task is at that
     for one in new if revising is None and not proof else ():
         note, why = finished_before(st, application, job_name, one, host, {given_to[one["id"]][1], *([behind[1]] if behind[0] is not None else [])})
-        if note and note["resumed"] >= IN_A_ROW:
+        if note and (note["resumed"] >= IN_A_ROW or note["signalled"] >= SIGNALS):
             ended_aside(home, st, application, job_name, one, host, note, given_to[one["id"]][1])
             new = [each for each in new if each is not one]
             made.append("set aside")
@@ -3130,9 +3142,18 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         with contextlib.suppress(state.Busy, sqlite3.Error):
             keep(do)
 
-    def uncounted(one):
-        """Nyx was told to end or to stop while it went on with this one: that is no end of its own."""
-        noted_built(home, st, built_key(app, job_name, one["id"]), lambda note: {**note, "resumed": max(note["resumed"] - 1, 0)})
+    def ended_by(one, error, since):
+        """Nyx went on with this one, and that was counted as an end of its own before it began. Where Nyx was told to end or to stop it is none: a signal has a number of its own, and the owner's word counts for nothing."""
+        by_whom, came = [], {}   # came: the numbers as they are to be, so that a second time writes the same
+        def counted():
+            noting(lambda st: by_whom.append(told_to_end(st, error, since)))   # where the record can't be had nothing can be written either
+            if by_whom and (by := by_whom[0]):
+                noted_built(home, st, built_key(app, job_name, one["id"]), lambda note: {**note, "resumed": came.setdefault("resumed", max(note["resumed"] - 1, 0)), "signalled": came.setdefault("signalled", note["signalled"] + (by == "signal"))})
+        try:
+            counted()
+        except SystemExit:   # Ctrl-C reaches every program of a terminal, and the loop's signal comes right behind it: it comes once, so this is done again and whole
+            counted()
+            raise
 
     def begun(one):
         """A coding engine is given a task: counted when it starts, since a run that fails or changes nothing was still a run. Returns the id its asking is kept under."""
@@ -3210,7 +3231,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             pathlib.Path(str(folder) + ".log").unlink()   # what an earlier task of this name left: this one's words start clean
         wanted = (keep(lambda st: st.item(one["item"])) or {}).get("content", {}) if isinstance(one.get("item"), str) else {}
         stuck = keep(lambda st: st.stuck(app, job_name, one["id"])) or {}
-        ends_before = stuck["times"] if stuck.get("cause") == ENDED else 0   # asked for again by its owner it is one more try: ended the same way, it is set aside at once
+        ends_before = stuck["times"] if stuck.get("cause") == ENDED else 0
+        signals_before = SIGNALS - 1 if stuck.get("cause") == SIGNALLED else 0   # asked for again by its owner it is one more try: ended the same way, it is set aside at once
         mark = keep(lambda st: plan_mark(st, one))   # as it is read here, before an engine is given it
         plan = {} if proof else wanted   # a proof is new test files, whatever files its task names
         files = plan["files"] if plain_files(plan.get("files")) else None
@@ -3268,7 +3290,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 if changed and revising is None and not proof and not going_on and codehost.tip(application, branch) == git(folder, "rev-parse", "HEAD"):   # its engine is done: what comes now is Nyx's own work, and an end in it costs no second asking
                     finished = noted_built(home, st, about, {"commit": git(folder, "rev-parse", "HEAD"), "base": git(folder, "merge-base", application.ref, "HEAD"), "attempt": attempt, "said": ended_with(str(said)),
                                                              "engine": chosen or "", "entry": entry_of(host, chosen), "item": one.get("item"), "plan": mark, "settings": settings_mark(application),
-                                                             "resumed": ends_before, "revisions": revisions, "found": found, "turned": turned})
+                                                             "resumed": ends_before, "signalled": signals_before, "revisions": revisions, "found": found, "turned": turned})
                 checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
                 waits_main = False   # do just the tests fail with it that fail on the main branch: nothing its engine could put right
                 unfit, elsewhere = "", False   # why its tests can't be run where the main branch's can; whether it is this computer that can't run them
@@ -3367,8 +3389,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             commit = git(folder, "rev-parse", "HEAD") if revising is not None and changed else ""
             built = git(folder, "merge-base", application.ref, "HEAD") if changed else ""   # where the change began: the main branch may have moved since
         except BaseException as error:   # nothing was proposed, so nothing of the attempt stays but what the engine said and, where it had finished, its branch: the next run goes on from there
-            if counted and told_to_end(error):
-                uncounted(one)
+            if counted:
+                ended_by(one, error, since)
             said_kept(home, app, folder)
             with checkout:
                 git(application.path, "worktree", "remove", "--force", str(folder))
@@ -3446,7 +3468,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             break
         wave = side_by_side(st, host, ready or left, width if most is None or ready else min(width, most - started), lambda one: given_to[one["id"]])
         left = [one for one in left if not any(one is each for each in wave)]
-        wave = taking(st, app, job_name, wave)
+        wave, wave_began = taking(st, app, job_name, wave), time.time()
         if not wave:
             continue
         if len(wave) == 1:
@@ -3487,8 +3509,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 try:
                     outcome, lead, listed_last, answers = read_over(home, st, application, job_name, engine, brief, one, {**outcome, "commit": outcome["commit"] or git(application.path, "rev-parse", branch)}, engines or {}, host, chosen, behind, learned)
                 except BaseException as error:
-                    if counted and told_to_end(error):
-                        uncounted(one)
+                    if counted:
+                        ended_by(one, error, wave_began)
                     raise
                 chosen = outcome.get("hand", chosen)   # it may have been handed over to the engine behind the first
                 branch, changed, said, checked, shown, alone = (outcome[name] for name in ("branch", "changed", "said", "checked", "shown", "alone"))

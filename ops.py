@@ -163,18 +163,22 @@ SLEPT = "this computer slept, stood still or had its clock set"
 
 
 def alive(home):
-    """The loop runs at this moment. Where longer than GAP went by since it last said so, though it is the same loop, the computer slept, and that is kept as `came_back` keeps an end."""
+    """The loop runs at this moment. Where longer than GAP went by since it last said so, though it is the same loop, the computer slept. That is kept apart, as `slept`: it is no news, and takes no place from words about an end."""
     def told(st):
         last, now = noted_time(st, "alive"), time.time()
         if isinstance(last, float) and now - last > GAP:
-            st.say("away", json.dumps([last, now, SLEPT]))
+            st.say("slept", json.dumps([last, now, SLEPT]))
         st.say("alive", json.dumps(now))
     loop_said(home, told)
 
 
 def ended(home, by):
-    """The loop ended: `by` is "owner", or why as far as that is known, or "". Said by whoever knows more, it takes the place of what the loop itself said."""
-    loop_said(home, lambda st: st.say("loop ended", json.dumps([time.time(), by])))
+    """The loop ended: `by` is "owner", or why as far as that is known, or "". Said by whoever knows more, it takes the place of what the loop itself said; "" takes nothing's place that was said since the loop last ran."""
+    def told(st):
+        end, last = noted_time(st, "loop ended"), noted_time(st, "alive")
+        if by or not (isinstance(end, list) and len(end) == 2 and end[1] and isinstance(last, float) and end[0] >= last):
+            st.say("loop ended", json.dumps([time.time(), by]))
+    loop_said(home, told)
 
 
 def came_back(home):

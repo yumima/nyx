@@ -220,7 +220,7 @@ def waiting_on_main(st, name, config):
 def status(home, app=None):
     """Where things stand: the stop, the ledger, the owner, how many items are in each state, the addresses that are
     down, and each application's jobs, with the engine of each as `engine_of` tells it and, as `review`, how much review
-    changed of what each had merged, where it had something merged. `waits` is why a job with `proof` waits while the main branch's own tests fail, {job: words}. `not_running` is what the function of that name tells. `goals` names the application of each goal that fell short and waits for its owner's word. `ends` is how the work of its last days ended, as `ends`
+    changed of what each had merged, where it had something merged. `waits` is why a job with `proof` waits while the main branch's own tests fail, {job: words}. `not_running` is what the function of that name tells, and `slept` the same of a computer that slept, which is no news and stands under the details alone. `goals` names the application of each goal that fell short and waits for its owner's word. `ends` is how the work of its last days ended, as `ends`
     tells it, by job and under "" for the application itself; it stands also where its settings can't be used. With `app`, the items and the applications are that application's alone."""
     apps = chosen(home, app)
     st = home.state()
@@ -232,10 +232,10 @@ def status(home, app=None):
     demoted = {name: st.demoted(name) for name in apps}
     does = {name: {job: engine_of(ready, job, one.config, host, st, name) for job, values in one.config["jobs"].items() if values["enabled"]} if one.config else {} for name, one in apps.items()}
     waits = {name: waiting_on_main(st, name, one.config) for name, one in apps.items()}
-    gone = not_running(st)
+    gone, slept = not_running(st), not_running(st, "slept")
     st.db.close()
     reviewed, ended = reviews(home, app), ends(home, WEEK_OF_ENDS, app)
-    return {"goals": short, "down": fallen, "not_running": gone, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": verified(home), "owner": owner(home), "items": counts,
+    return {"goals": short, "down": fallen, "not_running": gone, "slept": slept, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": verified(home), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: nyx.mode_now(values["mode"], demoted[name].get(job)) for job, values in config["jobs"].items() if values["enabled"]} if config else {},
                                     "engines": does[name],
@@ -245,10 +245,10 @@ def status(home, app=None):
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
 
 
-def not_running(st):
-    """When Nyx had not been running though its owner had not ended it, for a day after it came back: {"since", "until", "why"}, `since` None and `why` "" where that is not known; else None."""
+def not_running(st, about="away"):
+    """When Nyx had not been running though its owner had not ended it, for a day after it came back: {"since", "until", "why"}, `since` None and `why` "" where that is not known; else None. With `about` "slept", when the loop lived on and its computer slept."""
     try:
-        since, until, why = json.loads(st.said_of("away") or "null")
+        since, until, why = json.loads(st.said_of(about) or "null")
         return {"since": since, "until": until, "why": why} if abs(time.time() - until) < 24 * 3600 and (since is None or since <= until) and isinstance(why, str) else None   # until can lie ahead, where the clock was set back since
     except (ValueError, TypeError):
         return None
