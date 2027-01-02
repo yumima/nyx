@@ -20,6 +20,7 @@ of the main branch that is removed afterwards; nothing is proposed. Such a case 
     changes = ["src/**"]               # each must match a path the change touches
     leaves = ["tests/**"]              # none may match a path the change touches
     passes = true                      # the application's tests pass with the change; false: they fail with it, as a proof's must
+                                       # where no change was made none ran, so the case is not passed
 
 and `contains` and `never` look at the change itself, as git shows it.
 
@@ -124,7 +125,9 @@ def problems(case, things):
     paths = [path for one in things if isinstance(one["content"].get("paths"), list) for path in one["content"]["paths"] if isinstance(path, str)]   # of a change: what it touches, read with git
     found += [f"changes nothing like {pattern!r}" for pattern in case.get("changes", []) if not any(guard.matches(path, [pattern]) for path in paths)]
     found += [f"changes {path}" for path in paths if guard.matches(path, case.get("leaves", []))]
-    if things and isinstance(case.get("passes"), bool) and things[0]["content"].get("tests") != ("passed" if case["passes"] else "failed"):
+    if isinstance(case.get("passes"), bool) and not things and case.get("makes") != 0:
+        found.append("no change was made, so the application's tests did not run with one")   # a case that wants none says makes = 0
+    elif isinstance(case.get("passes"), bool) and things and things[0]["content"].get("tests") != ("passed" if case["passes"] else "failed"):
         found.append(f"with it the application's tests {things[0]['content'].get('tests', 'were not run')}")   # didn't finish is neither passed nor failed
     return found
 
