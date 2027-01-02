@@ -833,9 +833,12 @@ def still_asked(st, item, base):
     return now["status"] == HELD and now["content"] == item["content"] and last is not None and (last["base"], last["stands"]) == (base, "asked") and st.said_of(f"no/{item['id']}") is None
 
 
+UNREVISED = "; not revised yet: "   # what stands between what was asked for and why it is not done
+
+
 def not_revised(st, item, who, why):
     """Say why what was asked for is not done yet. The item and what was asked stay as they are, to be taken up again."""
-    reason = f"open for the authority at {item['ref']}: {who} asked for changes; not revised yet: {why}"
+    reason = f"open for the authority at {item['ref']}: {who} asked for changes{UNREVISED}{why}"
     if item["reason"] != reason:
         st.set_item(item["id"], HELD, reason)
 
@@ -2820,6 +2823,16 @@ def red(home, st, application, job_name):
     return why if mark == red_mark(home, application) and set(red_asked(st, application, job_name)) <= set(asked) and 0 <= time.time() - at < RED_FOR else ""
 
 
+def red_revisions(st, app, job_name):
+    """The open pull requests of a job whose revision waits while the main branch's own tests fail, and why: (ids, words); ([], "") where none does."""
+    found = json.loads(st.said_of(f"red/{app}/{job_name}") or "null")
+    if found is None:
+        return [], ""
+    why = found[-1]
+    ids = [one["id"] for one in st.items(HELD, app=app) if one["job"] == job_name and one["kind"] == "pull-request" and one["reason"].endswith(UNREVISED + why)]   # as `not_revised` says it: one that waits for another reason says that one
+    return ids, why if ids else ""
+
+
 def coded(home, st, application, job_name, engine, brief, new, host, chosen=None, revising=None, engines=None, whose=None, behind=(None, ""), learned=None):
     """One coding task for each input: the engine changes a copy of the main branch, and what it changed becomes a proposed pull request.
     Where the job names one in `reviewed_by`, another job reads the change first, with one of `engines`: see `read_over`.
@@ -3576,7 +3589,9 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             continue
         if not job["enabled"]:
             continue
-        if only:   # a person runs it: the main branch's own tests are looked at anew
+        if only:   # a person runs it: the main branch's own tests are looked at anew, also for a revision that waits for them and would be tried again only in a while
+            for id in red_revisions(st, name, job_name)[0]:
+                st.unsay(f"revise/{id}")
             st.unsay(f"red/{name}/{job_name}")
         bad = turned_bad(st, name, job_name)   # looked at every cycle, due or not: a record that turned bad takes its freedom at once
         if bad and st.demoted(name).get(job_name) != "shadow":   # it keeps running and being measured, and does nothing; only the owner lifts it

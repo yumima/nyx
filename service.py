@@ -212,8 +212,9 @@ def by_words(about):
 
 
 def waiting_on_main(st, name, config):
-    """Why each job with `proof` of an application waits while the main branch's own tests fail, {job: words}; {} where its settings can't be used."""
-    return {job: why for job, values in config["jobs"].items() if values["enabled"] and values.get("proof") and (why := st.said_of(f"red-said/{name}/{job}"))} if config else {}
+    """Why each job with `proof` of an application waits while the main branch's own tests fail, with what is new to it or with a revision of its pull request alone, {job: words}; {} where its settings can't be used."""
+    return {job: why for job, values in config["jobs"].items() if values["enabled"] and values.get("proof")
+            and (why := st.said_of(f"red-said/{name}/{job}") or run.red_revisions(st, name, job)[1])} if config else {}
 
 
 def status(home, app=None):
@@ -318,7 +319,7 @@ def jobs(home, apps=None, lines=None, app=None):
                         else f"read {line['count']} new" if line.get("stage") == "sense" and "count" in line
                         else f"made {line['count']}" if "count" in line else line.get("result", ""))
                 if job in waits:
-                    said = f"skipped: {waits[job][:ledger.LONGEST]}"   # as its own line in the ledger has it
+                    said, ok, ended = f"skipped: {waits[job][:ledger.LONGEST]}", False, "skipped"   # as its own line in the ledger has it. Where a revision alone waits, the job's own turn found nothing new and went through: that is not how it stands
                 found.append({"app": name, "job": job, "mode": nyx.mode_now(values["mode"], st.demoted(name).get(job)), "schedule": values["schedule"], "ran": at, "ok": ok, "came": ended, "last": said})
     st.db.close()
     return found
