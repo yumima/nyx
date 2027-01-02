@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A change is not blamed for tests that fail on the main branch without it: it waits until those pass, and is then tested together with the main branch. One more failing test, or names that can't be told, and it is handed back as any other."""
-import html, json, pathlib, sys, unittest, unittest.mock
+import html, json, pathlib, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import api, decide, merging, run, service, session, state, suggest
-import test_decide, test_fits_main, test_not_run, test_revisions
+import test_decide, test_decide_host, test_fits_main, test_not_run, test_revisions
 
 OLD, NEW = "test_old (m.A.test_old)", "test_new (m.A.test_new)"
 ONE, TWO = f"FAIL: {OLD}\n\nFAILED (failures=1)\n", f"FAIL: {OLD}\nFAIL: {NEW}\n\nFAILED (failures=2)\n"
@@ -39,6 +39,13 @@ class Names(unittest.TestCase):
                               (ran(a, a), ran(a, ("skipped", None))), (ran(a, a), ran(a, ("didn't finish", None))), ({"each": ["failed"]}, {"each": ["failed"]})): self.assertFalse(run.same_failing(before, after), (before, after))
         crashed = lambda output: {"each": ["failed"], "which": [run.failing_tests(output)]}   # a file that crashed without a summary makes the two differ
         self.assertFalse(run.same_failing(crashed(ONE + "test_a.py FAILED\n"), crashed(ONE + "test_a.py FAILED\ntest_b.py FAILED\n")))
+
+
+    def test_a_long_line_made_to_be_slow_is_read_in_a_moment(self):
+        began = time.monotonic()
+        for line in ("=" * 1_000_000, "= in " * 200_000, "a in 1" * 200_000, "FAILED a::b - " * 70_000, "FAILED (" * 120_000, f"FAIL: x\n\nFAILED (failures={'1' * 5000})", f"FAILED a::b\n{'1' * 5000} failed in 0.1s"):
+            self.assertIsNone(run.failing_tests(line + "\n"))
+        self.assertLess(time.monotonic() - began, 10)
 
 
 class Built(test_not_run.Base):
@@ -109,6 +116,24 @@ class Waits(test_fits_main.Fits):
     def test_without_a_chief_the_owner_is_offered_the_merge_once_it_passed(self):
         self.host_is(""); item = self.waits(); self.assertEqual(self.labels(self.need(item)), ["Reject"]); self.mend(); self.anew(); self.assertEqual(self.labels(self.need(item)), ["Merge", "Reject"])
         came = self.merge(item); self.assertEqual(came["result"], run.DONE); self.assertNotIn("was not tested together", came["reason"])
+    def test_where_waiting_changes_take_every_place_the_owner_may_merge_one_knowingly_and_the_chief_never(self):
+        item = self.waits("one.txt"); second = self.good("2", files=(("two.txt", "x\n"),)); self.record(lambda st: st.say("main fails/2", json.dumps([second["content"]["commit"], "waits", second["content"]["base"], run.time.time(), ""])))
+        self.assertFalse(self.need(item)["yours"]); mends, main = self.good("3", files=(("mended.txt", "x\n"),)), self.at()
+        for one in (item, second):
+            found = self.need(one); self.assertTrue(found["yours"]); self.assertEqual(self.labels(found), ["Merge", "Reject"]); self.assertIn("the same ones fail with it. Another change waits for its place", found["ask"])
+        self.assertEqual(self.merge(mends)["result"], run.REFUSED); self.look(); self.assertEqual((self.status("1"), self.status("2"), self.at()), (run.HELD, run.HELD, main))   # the chief decides neither
+        self.host_is(""); self.assertEqual(self.merge(item)["result"], run.DONE); self.assertNotEqual(self.at(), main); self.assertEqual(self.labels(self.need(mends)), ["Merge", "Reject"])   # its place is free
+    def test_changes_that_all_wait_for_the_same_tests_are_not_said_to_mend_them(self):
+        item = self.waits("1.txt")
+        for id in "23": one = self.good(id, files=((f"{id}.txt", "x\n"),)); self.record(lambda st: st.say(f"main fails/{id}", json.dumps([one["content"]["commit"], "waits", one["content"]["base"], run.time.time(), ""])))
+        self.assertFalse(self.need(item)["yours"])
+    def test_where_it_is_merged_by_hand_the_reason_stands_in_the_question_too(self):
+        self.host_is(""); item = self.waits(); self.settings('on_commit = ["sh check.sh"]', "on_commit = []"); self.anew(); self.git("config", "commit.gpgsign", "true")
+        ask = self.need(item)["ask"]; self.assertTrue(ask.startswith("Whether the main branch's own tests pass can't be told: the application names no tests to run."), ask); self.assertIn("merge it yourself", ask)
+    def test_where_the_main_branchs_tests_can_not_be_run_the_owner_is_asked_with_the_reason(self):
+        self.host_is(""); item = self.waits(); self.settings('on_commit = ["sh check.sh"]', "on_commit = []"); self.anew(); self.assertEqual(self.kept()["stands"], service.UNRUN)
+        found = self.need(item); self.assertTrue(found["yours"]); self.assertEqual(self.labels(found), ["Merge", "Reject"]); self.assertIn("can't be told: the application names no tests to run", found["ask"]); self.assertTrue(self.rest()["look"])
+        self.settings("on_commit = []", 'on_commit = ["sh check.sh"]'); self.anew(); self.assertEqual(self.kept()["stands"], "waits"); self.assertEqual(self.labels(self.need(item)), ["Reject"])
     def test_what_breaks_together_with_the_mended_main_branch_is_built_again(self):
         self.waits("both.txt"); self.mend(); main = self.at(); (said,) = self.anew(); self.assertIn("is built again", said); self.assertEqual((self.status("1"), self.at(), self.runs(), self.wise.asked), (run.REJECTED, main, 4, []))
         self.assertIn("breaks tests that pass without it", service.item(self.home, "1")["reason"]); self.assertFalse(self.record(lambda st: st.last_seen("example", "fix", "plan/t")))
@@ -121,10 +146,11 @@ class Waits(test_fits_main.Fits):
     def test_a_change_that_waits_for_a_yes_is_offered_no_merge_while_it_waits(self):
         item = self.waits(); self.record(lambda st: (st.db.execute("update items set marks = ? where id = '1'", (json.dumps(["U"]),)), st.set_item("1", run.WAITING, "a yes"))); item, main = service.item(self.home, "1"), self.at()
         found = self.need(item); self.assertEqual(self.labels(found), ["Approve", "Reject"]); self.assertIn(WAITS, found["ask"]); self.assertEqual(self.merge(item)["result"], run.REFUSED); self.assertEqual((self.at(), self.status("1")), (main, run.WAITING))
-    def test_what_can_not_be_told_goes_on_waiting(self):
+    def test_what_can_not_be_told_is_the_owners_and_says_so(self):
         item = self.waits(); self.mend()
         with unittest.mock.patch.object(merging, "together", lambda *given: (merging.UNTELLABLE, "no room")): self.anew()
-        self.assertEqual((self.kept()["base"], self.kept()["why"]), (self.at(), "no room")); self.still_waits(item, self.at())
+        self.assertEqual((self.kept()["base"], self.kept()["stands"]), (self.at(), service.UNRUN)); main = self.at(); self.look(); self.assertEqual((self.status("1"), self.at()), (run.HELD, main))   # not the chief's
+        found = self.need(item); self.assertTrue(found["yours"]); self.assertIn("Merge this change although whether it works together with the main branch can't be told: no room?", found["ask"]); self.assertEqual(self.labels(found), ["Merge", "Reject"])
     def test_a_run_that_is_cut_off_leaves_it_waiting_and_the_next_look_finishes_it(self):
         item = self.waits(); self.mend()
         def dies(*given): raise KeyboardInterrupt
@@ -168,12 +194,40 @@ for case, base in ((Built, test_not_run.Base), (Waits, test_fits_main.Fits), (Re
     for name in [name for name in dir(base) if name.startswith("test_")]: setattr(case, name, None)   # their set-ups, without their tests
 
 
+class AtTheHost(test_decide_host.AtHost):
+    def waiting_yes(self):
+        """A pull request with the owner's yes, which waits for the code host's checks: it, and what writes down how it stands with the main branch."""
+        self.owner_alone(); self.runs = [("tests", "in_progress", None)]; self.opened(); item = service.item(self.home, "1")
+        kept = lambda stands: self.record(lambda st: st.say("main fails/1", json.dumps([self.sha, stands, item["content"].get("base", ""), run.time.time(), "it breaks tests"])))
+        kept(service.UNRUN); self.assertEqual(service.merge(self.home, "1", item["fingerprint"], "the-owner")["result"], service.WAITS)
+        return item, kept
+    def not_merged(self):
+        self.runs = [("tests", "completed", "success")]; self.later(); self.look(); self.assertNotEqual(self.status("1"), run.DONE); self.assertFalse(any(method == "PUT" for method, *_ in self.asked))
+    def test_a_yes_that_waits_for_the_code_host_ends_when_nyx_finds_that_the_change_breaks_tests(self):
+        item, _ = self.waiting_yes()
+        with unittest.mock.patch.object(merging, "alone", lambda *given: (True, "fine", False)), unittest.mock.patch.object(merging, "together", lambda *given: (merging.BREAKS, "it breaks tests")), unittest.mock.patch.object(service, "MAIN_AGAIN", 0): service.tested_anew(self.home, "example")
+        self.assertIsNone(self.record(lambda st: service.owners_merge(st, item))); self.not_merged()
+    def test_a_yes_that_still_waits_merges_no_change_that_is_known_to_break_tests(self):
+        item, kept = self.waiting_yes(); kept("breaks"); self.assertIsNotNone(self.record(lambda st: service.owners_merge(st, item))); self.not_merged()
+
+
+for name in [name for name in dir(test_decide_host.AtHost) if name.startswith("test_")]: setattr(AtTheHost, name, None)
+
+
 class OneUnluckyRun(Built):
+    def test_under_a_stop_no_second_try_is_begun_and_the_task_is_taken_up_after_it(self):
+        self.settings('"sh check.sh"', '"test ! -e broken.txt"'); self.planned()
+        def breaks(folder): (folder / "broken.txt").write_text("x\n"); self.home.stop_file.write_text("")
+        self.build(self.does(breaks, lambda folder: None)); self.assertEqual((len(self.asked), self.pulls()), (1, [])); self.assertIsNone(self.record(lambda st: st.last_ran("example", "build"))[0])   # its time did not pass
+        self.home.stop_file.unlink(); self.build(self.does(lambda folder: None)); self.assertEqual((len(self.asked), len(self.pulls())), (2, 1))
     def test_a_change_whose_second_run_passes_stands_by_it_and_names_what_failed_once(self):
         once = self.root / "once"; (self.app / "check.sh").write_text(f'if [ -e fixed.txt ] && [ ! -e "{once}" ]; then : > "{once}"; echo unlucky; exit 1; fi\nexit 0\n'); self.commit("an unsteady test"); pull = self.made(); self.assertTrue(once.exists())
         text = pull["content"]["tests"]; self.assertTrue(text.startswith("Totals: 1 passed, 0 failed, 0 didn't finish. Nothing was skipped."), text); self.assertIn(f"Nyx: {run.ONCE}: `sh check.sh`.", text)
         self.assertEqual(service.tests_ended(text), "passed"); self.assertIsNone(self.kept(pull))
         self.assertEqual(self.record(lambda st: decide.unfinished(st, run.applications(self.home)["example"], pull)), "")   # its chief has nothing to send back
+    def test_what_could_not_be_run_beside_it_stays_said_with_why(self):
+        once = self.root / "once"; (self.app / "check.sh").write_text(f'if [ -e fixed.txt ] && [ ! -e "{once}" ]; then : > "{once}"; exit 1; fi\nexit 0\n'); self.settings('on_commit = ["sh check.sh"]', 'on_commit = ["sh check.sh", "no-such-program-here"]'); text = self.made()["content"]["tests"]
+        self.assertTrue(text.startswith("Totals: 1 passed, 0 failed"), text); self.assertIn("Not run: ", text); self.assertIn("no-such-program-here", text); self.assertIn("same on the main branch", text); self.assertIn(f"Nyx: {run.ONCE}: `sh check.sh`.", text)
 
 
 if __name__ == "__main__":

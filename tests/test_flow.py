@@ -225,6 +225,16 @@ class Flow(Fixture):
         self.assertEqual(len(self.branches()), 3, happened)                                 # each on a branch of its own
         self.assertEqual(sorted(item["content"]["paths"][0] for item in self.state_items() if item["kind"] == "pull-request"), ["one.txt", "three.txt", "two.txt"])
         self.assertEqual(state.HELD, {})
+    def test_a_stop_put_on_while_one_task_is_built_lets_it_end_and_begins_no_other(self):
+        self.settings('on_commit = ["test -f fixed.txt", "echo all good"]', 'on_commit = ["echo all good"]'); built = []
+        many = lambda app, job, brief, inputs: [{"kind": "item", "content": {"summary": f"{name}.txt is missing", "command": f"test -f {name}.txt"}} for name in ("one", "two", "three")] if job == "finder" else []
+        def coder(app, job, brief, inputs, folder):
+            name = next(name for name in ("one", "two", "three") if name in inputs[0]["text"]); built.append(name); (pathlib.Path(folder) / f"{name}.txt").write_text("x\n")
+            if len(built) == 1: self.home.stop_file.write_text("")
+            return f"added {name}.txt"
+        happened = self.happened({"plain": many, "coder": coder}); self.assertEqual(len(built), 1); self.assertIn("skipped: stopped", happened["fix"])
+        made = [item for item in self.state_items() if item["kind"] == "pull-request"]; self.assertEqual([item["status"] for item in made], [run.HELD])   # what was in hand is kept, and goes nowhere
+        self.home.stop_file.unlink(); self.happened({"plain": many, "coder": coder}); self.assertEqual(sorted(built), ["one", "three", "two"])   # the others are taken up, and the first is not built again
     def test_nyx_runs_the_tests_and_says_exactly_what_happened(self):
         given = []
         self.happened({"plain": lambda app, job, brief, inputs: given.append(inputs[0]["text"]) if job == "finder" else None})
