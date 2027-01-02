@@ -1754,7 +1754,7 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
             record(home, app=app, job=job_name, stage="sense", result="skipped", reason=unread[-1])
     if not new:
         return "; ".join(["nothing new", *unread])
-    if waits := red(home, st, application, job_name):   # before the ledger says that anything was read: its last line of the job is what the page shows
+    if waits := red(home, st, application, job_name):   # before the ledger says that anything was read: a job that waits adds no such line at each look
         raise Red(waits)
     if any("tests" in one for one in new):
         barred = live(host, config) or ("" if allowed(host, app) else f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
