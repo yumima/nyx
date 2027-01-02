@@ -741,6 +741,10 @@ class State:
         row = self.db.execute("select at from actions where id = ? and status = 'intended'", (id,)).fetchone()
         return row[0] if row else None
 
+    def begun(self, id):
+        """Was an action of this name started, whether it was finished or not?"""
+        return self.db.execute("select 1 from actions where id = ?", (id,)).fetchone() is not None
+
     def taken(self, id, took):
         """Keep of an action that its network took it and has not finished it: {"taken": the network's name for it, …}. When it was started stays as it is: the daily limit counts by it."""
         self.db.execute("update actions set result = ? where id = ? and status = 'intended'", (json.dumps(took), id))

@@ -87,7 +87,7 @@ class EarnedByEngine(Fixture):
         self.waits(self.made("plain")); self.assertIsNone(self.earned(("plain", "")))
     def not_taken(self, status, later):
         self.approved("plain"); self.approved("other"); self.assertEqual((self.earned(PLAIN), self.earned(OTHER)), (2, 2)); last = self.made("plain"); self.alone(last)
-        self.record(lambda st: (st.set_item(last["id"], status, "no answer"), later and st.say(f"later/{last['id']}", "refused")))
+        self.record(lambda st: (st.set_item(last["id"], status, "no answer"), later and (st.say(f"later/{last['id']}", "refused"), st.never_done(last["id"]))))   # what the network refused keeps no finished action
         self.assertEqual((self.earned(PLAIN), self.earned(OTHER)), (0, 0)); self.waits(self.made("other"), 0)
     def test_a_post_that_may_have_been_sent_ends_every_engines_row(self): self.not_taken("unknown", False)
     def test_a_post_the_network_refused_ends_every_engines_row(self): self.not_taken("held", True)
