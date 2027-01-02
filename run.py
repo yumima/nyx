@@ -2359,15 +2359,15 @@ def with_only(home, application, at, commit, paths, copy, testing, checkout):
 
 
 def new_tests(before, without):
-    """What a change's new and edited tests show, from the tests on the main branch and on it with only those put in. `before` is a function: it is asked only when it matters."""
+    """What a change's new and edited tests show, from the tests on the main branch and on it with only those put in: nothing, unless every command passes there and each runs to its end with them. `before` is a function: it is asked only when it matters."""
     if without is None:
         return UNTOLD + "they could not be put on a copy of the main branch and run"
-    if without["whole"] and not without["failed"]:
-        return VACUOUS
     main = before()
-    if len(main["each"]) == len(without["each"]) and any(was == "passed" and now == "failed" for was, now in zip(main["each"], without["each"])):
-        return SHOWN
-    return UNTOLD + ("the main branch's own tests don't all pass" if not main["whole"] or main["failed"] else "the tests didn't all finish without the change")
+    if not main["whole"] or main["failed"]:
+        return UNTOLD + "the main branch's own tests don't all pass"
+    if not without["whole"]:
+        return UNTOLD + "the tests didn't all finish without the change"
+    return SHOWN if without["failed"] else VACUOUS
 
 
 def broken(before, after):

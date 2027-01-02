@@ -59,6 +59,19 @@ class Shown(test_flow.Fixture):
         text, _ = self.told({"fixed.txt": "fixed\n", "tests/test_new.sh": NEEDS})
         self.assertIn(run.UNTOLD + "the main branch's own tests don't all pass", text)
 
+    def test_an_edited_test_that_passes_on_a_main_branch_that_was_red_tells_nothing(self):
+        self.old(test_old=NEEDS)
+        text, runs = self.told({"fixed.txt": "fixed\n", "tests/test_old.sh": "true\n"})
+        self.assertIn(run.UNTOLD + "the main branch's own tests don't all pass", text); self.assertNotIn(run.VACUOUS, text); self.assertEqual(runs, 2)
+
+    def test_a_command_that_fails_without_the_change_tells_nothing_beside_one_that_is_red_or_does_not_finish(self):
+        for second, why in (("test -f fixed.txt", "the main branch's own tests don't all pass"), ("test ! -f tests/test_new.sh || test -f fixed.txt || exit 137", "the tests didn't all finish without the change")):
+            with self.subTest(second=second):
+                self.settings('|| exit $?; done"]', f'|| exit $?; done", "{second}"]')
+                text, runs = self.told({"fixed.txt": "fixed\n", "tests/test_new.sh": NEEDS})
+                self.assertIn(run.UNTOLD + why, text); self.assertNotIn(run.SHOWN, text); self.assertEqual(runs, 2)
+            self.tearDown(); self.setUp()
+
     def test_where_the_tests_may_not_run_that_is_said_and_none_is_run(self):
         (self.home.config / "host.toml").write_text(test_flow.HOST.replace('tests = "open"\n', ""))
         text, runs = self.told({"fixed.txt": "fixed\n", "tests/test_new.sh": NEEDS})
