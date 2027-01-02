@@ -100,9 +100,10 @@ class SettingsPage(Two):
         with (self.copy / ".git/config").open("a") as config: config.write('[remote "origin"]\n\turl\n')   # git remote alone fails at it
         self.assertEqual(ops.update(self.copy, self.home, lambda line: None), (f"the newest version can't be asked for: {why('remote')}; nothing was updated", False)); self.assertEqual(self.fetches(), 0)
     def test_no_name_or_password_is_in_why_git_failed(self):
-        (self.copy / ".git").rename(self.root / "kept"); (self.copy / ".git").write_text(f"gitdir: https://me:sesame{chr(64)}host.example/nyx\n"); self.serve(); body = self.press()
-        self.assertEqual(body.count("https://host.example/nyx"), 3); self.assertIn("//host.example/nyx", version.fetched(None))
-        for told in (body, version.fetched(None), version.running().wrong, (self.home.data / version.LOOKED).read_text()): self.assertNotIn("sesame", told)
+        said = (128, "", f"fatal: not a git repository: https://me:sesame{chr(64)}host.example/nyx")   # as git words it is its own, and not the same in each version
+        with unittest.mock.patch.object(ops, "asked", lambda *words, **more: said):
+            self.serve(); body = self.press(); self.assertEqual(body.count("https://host.example/nyx"), 3); self.assertIn("//host.example/nyx", version.fetched(None))
+            for told in (body, version.fetched(None), version.running().wrong, (self.home.data / version.LOOKED).read_text()): self.assertNotIn("sesame", told)
     def test_a_git_remote_that_does_not_answer_is_no_copy_from_nowhere(self):
         real = ops.asked
         with unittest.mock.patch.object(ops, "asked", lambda *words, **more: (None, "", "git: TimeoutExpired") if "remote" in words else real(*words, **more)): body = self.press()
