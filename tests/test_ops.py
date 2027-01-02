@@ -456,8 +456,8 @@ class Commands(Fixture):
             def poll(self): return self.over
             def terminate(self): self.told.append("terminate"); self.over = -15
             def wait(self, timeout): self.told.append("wait")
-        started, advice, goals, asked, minutes = [], [], [], [], []
-        def start(name, *words): one = Program(name); {(): started, ("suggest", "--due"): advice, ("suggest", "--goals"): goals, ("run", "--asked"): asked}[words].append(one); return one
+        started, advice, goals, asked, places, minutes = [], [], [], [], [], []
+        def start(name, *words): one = Program(name); {(): started, ("suggest", "--due"): advice, ("suggest", "--goals"): goals, ("run", "--asked"): asked, ("run", "--places"): places}[words].append(one); return one
         def sleep(seconds):
             minutes.append(seconds)
             if len(minutes) == 2: started[0].over = 0                 # its work is done: the next minute it is started again
@@ -470,6 +470,7 @@ class Commands(Fixture):
         self.assertEqual([(one.name, one.told) for one in advice], [("example", ["terminate", "wait"]), ("another", ["terminate", "wait"])])   # advice is asked for beside it: neither waits for the other
         self.assertEqual([(one.name, one.told) for one in goals], [(one.name, one.told) for one in advice])   # a goal is checked beside both, and holds up neither
         self.assertEqual([(one.name, one.told) for one in asked], [(one.name, one.told) for one in advice])   # and what a person asked waits for none of them
+        self.assertEqual([(one.name, one.told) for one in places], [(one.name, one.told) for one in advice])   # nor does a finished change that waits for a place
         self.assertEqual([one.told for one in started], [[], ["terminate", "wait"], ["terminate", "wait"]])   # however the loop ends, what it started ends with it
     def test_one_applications_due_jobs_are_done_by_a_program_of_their_own(self):
         os.environ["NYX_CONFIG"], os.environ["NYX_DATA"] = str(self.home.config), str(self.home.data)

@@ -141,7 +141,8 @@ def loop(home, say, every=60, start=None, sleep=None):
     holds up no other. Beside it goes `nyx suggest --due <application>`, which asks for advice: an engine may take its
     time over that, and no work waits for it. And `nyx suggest --goals <application>`, which checks a goal whose tasks are over: the
     tests are run and the project is read for that, and nothing that waits for a yes or a merge stands behind it. And
-    `nyx run --asked <application>`, which gives what a person asked to its job at once, whatever else is being worked on. However the loop ends, it ends the programs it started, and each of them stops what it started."""
+    `nyx run --asked <application>`, which gives what a person asked to its job at once, whatever else is being worked on. And
+    `nyx run --places <application>`, which opens a change that waits for a place among the open pull requests once there is one. However the loop ends, it ends the programs it started, and each of them stops what it started."""
     import run
     def program(name, *words):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
@@ -156,7 +157,7 @@ def loop(home, say, every=60, start=None, sleep=None):
                 say(f"the applications can't be listed: {type(error).__name__}; trying again in a minute")
                 names = []
             for name in names:
-                for words in ((), ("run", "--asked"), ("suggest", "--due"), ("suggest", "--goals")):
+                for words in ((), ("run", "--asked"), ("run", "--places"), ("suggest", "--due"), ("suggest", "--goals")):
                     if (name, words) not in started or started[name, words].poll() is not None:   # one at work is left to it
                         started[name, words] = start(name, *words)
             sleep(every)

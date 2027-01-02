@@ -3658,6 +3658,66 @@ def moved_on(home, st, application):
         return
 
 
+NO_PLACE = "open pull requests: "   # how the guard says that as many are open as there may be
+
+
+@marked
+def places(home, app):
+    """Open what waits for a place among the open pull requests, as soon as one of those was merged or closed at the code host,
+    beside a cycle that may build for hours. With none waiting for a place nothing is fetched and no code host is asked. It does not
+    take the right to work on the application, which that cycle holds: the one lock is what keeps two programs from carrying the same
+    item, held from where the item is read anew until `carry` is done with it, as by everyone else who carries one. What fails here
+    is looked at again a minute later. Returns lines as `cycle` does."""
+    anew(home)
+    happened = []
+    def waits(item):
+        return item is not None and item["kind"] == "pull-request" and item["status"] == HELD and not item["ref"] and item["reason"].startswith(NO_PLACE)
+    def waiting(st):
+        return sorted((one for one in st.items(HELD, app=app) if waits(one)), key=lambda one: (one["made"], one["id"]))
+    def usable():
+        """The application as it is now, or None while a stop is on or the settings can't be used: the cycle says which."""
+        application = applications(home).get(app)
+        return None if application is None or application.config is None or stopped(home, app) is not None or nyx.read_host(home.config / "host.toml")[1] else application
+    def read(what):
+        st = home.state()
+        try:
+            return what(st)
+        finally:
+            st.db.close()
+    if not read(waiting) or (application := usable()) is None:
+        return []
+    ledger.ready(home.ledger)
+    try:
+        if not main_ref(application.path, True)[1] or (application := usable()) is None:   # against an older main branch a change that was merged looks like one that was turned down
+            return []
+        before = read(lambda st: [one for oldest in waiting(st)[:1] for one in ahead(st, oldest) if one["ref"]])
+        stands = {one["id"]: codehost.standing(home, application, one) for one in before}   # with no lock held: a slow code host keeps nobody from the record. No answer says nothing, and counts as open
+        over = [one["id"] for one in before if stands[one["id"]] in ("merged", "closed") or merged(application, one["content"].get("commit"))]
+        if "closed" in stands.values() and not main_ref(application.path, True)[1]:   # it may have been merged, and its branch removed, since the main branch was fetched
+            return []
+        with state.lock(home.data, patient=True):
+            st = home.state()
+            try:
+                for id in over:
+                    if (application := usable()) is None:
+                        return []
+                    if (one := st.item(id)) is not None and one["status"] in (WAITING, HELD, UNKNOWN):
+                        carry(home, st, application, one)
+                for id in [one["id"] for one in waiting(st)]:
+                    if (application := usable()) is None:
+                        break
+                    item = st.item(id)
+                    if guard.over("open_pull_requests", application.config, guard.Situation.read({"open_pull_requests": len(ahead(st, item))})):   # the place was taken meanwhile, or there is none
+                        break
+                    status, reason = carry(home, st, application, item)
+                    happened.append((app, item["job"], f"{status}: {reason}"))
+            finally:
+                st.db.close()
+    except (OSError, subprocess.SubprocessError, codehost.NotReady):
+        pass
+    return happened
+
+
 def attended(home, st, host, name, application, engines, now, due_only, only):
     """One application's part of a cycle, by whoever has the right to work on it: what is held is tried again, then its jobs."""
     config, happened = application.config, []

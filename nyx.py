@@ -17,7 +17,8 @@
   nyx run --once            one cycle: every address in [monitor] urls is asked first, then every enabled job of every application, once
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx run --asked <app>     what the loop starts beside it: what you asked of a job that plans or writes is given to that job at once, whatever else is being worked on
-  nyx suggest --due <app>   what the loop starts beside both: the application's chief is asked about each plan and change that waits, and its yes is carried out; for the rest, and with no chief, a strong engine is asked for a suggestion
+  nyx run --places <app>    and beside them: a finished change that waits for a place is opened as soon as an open one was merged or closed
+  nyx suggest --due <app>   what the loop starts beside these: the application's chief is asked about each plan and change that waits, and its yes is carried out; for the rest, and with no chief, a strong engine is asked for a suggestion
   nyx suggest --goals <app>   and beside them: a goal whose tasks are all over is checked, with the tests run and the project read by the chief; and a change that waits for the main branch's own tests is tested again once those pass
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
@@ -1670,6 +1671,13 @@ def command(home, name, rest, run, service):
         import engines
         try:
             for app, job, what in run.at_once(home, rest[1], engines.available(home.host(), home)):
+                print(f"{app:<16} {job:<14} {what}", flush=True)
+        except state.Busy:   # tried again in a minute
+            return CODES["held"]
+        return 0
+    if name == "run" and len(rest) == 2 and rest[0] == "--places":   # beside the due jobs too: a change that is ready waits behind no builder
+        try:
+            for app, job, what in run.places(home, rest[1]):
                 print(f"{app:<16} {job:<14} {what}", flush=True)
         except state.Busy:   # tried again in a minute
             return CODES["held"]
