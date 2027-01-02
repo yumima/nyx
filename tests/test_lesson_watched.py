@@ -78,16 +78,17 @@ class Watched(test_study_returns.Studied):
     def test_what_is_asked_fits_the_engines_room(self):
         self.lesson(); self.changes(12, 12, False, lines=CLEAN); st = self.home.state(); st.note("00000000-before", "found", ["- x.py: penguins \n" * 2000]); st.db.close(); sizes, real = [], self.reads()
         def reader(app, job, brief, inputs): sizes.append(len(brief) + len(json.dumps(inputs))); return real(app, job, brief, inputs)
-        reader.room = 2000; service.study(self.home, "example", "fix", {"plain": reader}); self.assertEqual((self.one()["before"], self.one()["unclear"]), ([12, 12], 0)); self.assertGreater(len(self.shown), 1); self.assertLessEqual(max(sizes[:len(self.shown)]), 2000)
-    def test_what_was_reviewed_in_part_shows_that_a_fault_was_there_and_never_that_it_was_not(self):
+        reader.room = 2000; service.study(self.home, "example", "fix", {"plain": reader}); self.assertEqual((self.one()["before"], self.one()["unclear"]), ([11, 11], 1)); self.assertGreater(len(self.shown), 1); self.assertLessEqual(max(sizes[:len(self.shown)]), 2000)
+    def test_what_was_reviewed_in_part_is_left_out_of_both_shares_also_where_the_fault_was_found(self):
         for name, whole in (("in part", False), ("not known", None)):
             with self.subTest(name):
                 self.setUp(); self.lesson(); self.changes(4, 8, False); self.changes(1, 10, True); self.changes(2, 5, True, whole=whole); self.changes(0, 3, False, lines=[], whole=whole); self.go(); one = self.one()
-                self.assertEqual((one["before"], one["since"], one["unclear"]), ([4, 8], [3, 12], 6)); words = "its fault: 4 of 8 changes before it, 3 of 12 since, and 6 left out: not known to be reviewed in whole, so that none was found does not say it was not there; fewer since"; self.assertEqual(one["watched"], words)
+                self.assertEqual((one["before"], one["since"], one["unclear"]), ([4, 8], [1, 10], 8)); self.assertEqual(sum(len(shown) - 1 for shown in self.shown), 18); words = "its fault: 4 of 8 changes before it, 1 of 10 since, and 8 left out, since they are not known to be reviewed and read in whole; fewer since"; self.assertEqual(one["watched"], words)
                 for view in self.views(): self.assertIn(words, view)
-                self.go(); self.assertEqual(self.shown, [])   # it stays not known, and is not asked about again
-    def test_findings_too_long_to_be_read_whole_can_not_show_that_the_fault_was_not_there(self):
-        self.lesson(); self.changes(0, 1, False, lines=["- x.py: slow \n" * 2000]); self.go(room=2000); self.assertEqual((self.one()["before"], self.one()["unclear"]), ([0, 0], 1))
+                self.go(); self.assertEqual(self.shown, [])   # it stays not known, and is never asked about
+    def test_findings_too_long_to_be_read_whole_are_left_out_whatever_they_hold(self):
+        for lines in (["- x.py: slow \n" * 2000], ["- x.py: penguins \n" * 2000]):
+            self.setUp(); self.lesson(); self.changes(0, 1, False, lines=lines); self.go(room=2000); self.assertEqual((self.one()["before"], self.one()["unclear"], self.shown), ([0, 0], 1, []))
     def test_what_was_counted_for_other_words_is_not_kept_for_the_new_ones(self):
         for name, others in (("other words", lambda: self.lesson(text="other words")), ("gone", lambda: (st := self.home.state()).lesson_dropped(SOURCE) or st.db.close()), ("gone and told anew", lambda: (st := self.home.state()).lesson_dropped(SOURCE) or st.db.close() or self.lesson(told_at=TOLD_AT + 50))):
             with self.subTest(name):

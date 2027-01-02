@@ -2621,6 +2621,23 @@ def reader_of(engines, by, config, host, st, chosen):
     return (None, name, unchosen(others, by, judged, host, app)) if engine is None else (engine, name, WELL)
 
 
+def findings_stay(host, application, job_name, chosen=None):
+    """Can what a review finds in a change of this job not leave this computer? Only then may its reviewer be told what stays
+    here, for its words may repeat it. They go to the engine that made the change, `chosen` where that is known, and to each that may mend it or
+    build it again: the one behind it, and the one the owner named for the job or, where none is named, any they listed.
+    They stand in the pull request, which is opened at the code host, also later, once the owner lets it; and that is shown
+    to the chief, or to a strong model that suggests the owner's answer. All of these must be on this computer, and what is
+    not known to be is not."""
+    import decide   # here, not at the top: it reads this module
+    app, listed = application.config["name"], (host or {}).get("engines", {})
+    grant, table = (host or {}).get("applications", {}).get(app, {}), application.config.get("code_host")
+    if table and not (table.get("connector") == "github" and all(engines_module.is_local(grant.get(name, "")) for name in ("web", "api"))):   # a plain remote too: where it is, is not known here
+        return False
+    named, chief = named_engine(host, app, job_name), grant.get("chief")
+    strong = [] if decide.chief_of(host, app) else [name for name, setting in listed.items() if setting.get("strong") is True and setting.get("kind") == "model"]
+    return bool(listed) and all(near(host, name) for name in (*filter(None, (chosen, spare_engine(host, app, job_name), chief)), *([named] if named else listed), *strong))
+
+
 def asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen):
     """Have the job named in `reviewed_by` read one change before it is proposed, by an engine other than the one that made
     it: (what it found, its answer to each sentence of the task's finish line, "" or which part of the change it was shown,
@@ -2647,11 +2664,12 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
             tests, ran, line = outcome["checked"], outcome["ran"], finish_line(finish)
             change = git(application.path, "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{commit}")
             brief = cases.brief(config, by, files[f"jobs/{by}.md"].decode("utf-8", "replace"))
+            here = findings_stay(host, application, job_name, chosen)
             def learned(record, goes=True):
-                words, ids = sending(home, record, application, by, host, name, one, goes)
+                words, ids = sending(home, record, application, by, host, name, one, goes, free=not here)
                 held.extend(each["source"] for each in record.lessons(app) if each["source"] in ids and stays(record, each, application))
                 return words
-            words, notes = learned(st, goes=False), remembered(home, host, name)
+            words, notes = learned(st, goes=False), remembered(home, host, name) if here else ""
             held.extend(["notes"] if notes else [])
             brief += own_notes(files) + notes + words + cases.known(config, files, [*({"text": text} for text in (task, tests, ran, change)), *line]) + REVIEWING + (FINISH_ASKED if finish else "")
             maker = config["jobs"][job_name]
@@ -2727,8 +2745,8 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
     stands behind the one that made it: the last revision is its, and one the first could not make, on the work as it is.
     Under `hand` the outcome names the engine whose work the proposed commit is, and under `found` it keeps what all its
     reviews found, [] where that is nothing and None where there was none. Under `read` stands how far that can be relied
-    on: `whole`, whether every state of the change was reviewed in whole and no finding left out, without which it never
-    shows that a fault was not there; and `held`, whether a reviewer was told what stays on this computer."""
+    on: `whole`, whether every state of the change was reviewed in whole and no finding left out, without which it is
+    counted neither for a lesson nor against it; and `held`, whether a reviewer was told what stays on this computer."""
     by = application.config["jobs"][job_name].get("reviewed_by")
     if by is None:
         return {**outcome, "review": reviewed_as("", None, None, UNNAMED)}, "", "", None
@@ -4152,30 +4170,32 @@ def stays(st, lesson, application):
     return "" if ((application and application.config) or {}).get("visibility") == "public" else "its application is not known to be public, so its own code counts as private data"
 
 
-def heard(st, application, job_name, host, engine, also=""):
+def heard(st, application, job_name, host, engine, also="", free=False):
     """The lessons this engine is told as it does this job, as rows of the record, newest first: none for one outside this
     computer that the owner didn't name, and for one they did only those nothing holds here. The one whose source is
-    `also` counts as if the owner had it told."""
+    `also` counts as if the owner had it told. With `free`, one on this computer too is told only those nothing holds here."""
     app, far = application.config["name"], not near(host, engine)
     if far and not let_out(host, app, engine):
         return []
     written, found = instructed(application, job_name), []
     for one in st.lessons(app):
-        if one["job"] == job_name and standing({**one, "status": "told"} if one["source"] == also else one, written) == "told" and not (far and stays(st, one, application)):
+        if one["job"] == job_name and standing({**one, "status": "told"} if one["source"] == also else one, written) == "told" and not ((far or free) and stays(st, one, application)):
             found.append(one)
             if len(found) == LESSONS:
                 break
     return found
 
 
-def sending(home, st, application, job_name, host, engine, one, goes):
+def sending(home, st, application, job_name, host, engine, one, goes, free=False):
     """The lessons as the words this engine is told at this very asking, about the input `one`, and their ids: ("", []) for none. For an engine outside this
     computer the owner's settings are read anew: a name they took back, settings that can't be read, or another program,
     address or model under that name since the work began, and it is told nothing. With `goes`, as `counted` asks it just
     before a request is made, what goes out stands in the ledger first, by the lessons' ids; where that line can't be
-    written, the error goes on and nothing is sent. Without, a brief is only being written, and no line says it was sent."""
+    written, the error goes on and nothing is sent. Without, a brief is only being written, and no line says it was sent.
+    `free` is what `heard` takes: for an engine on this computer whose answer may leave it."""
     if near(host, engine):
-        return told(st, application, job_name, host, engine), [each["source"] for each in heard(st, application, job_name, host, engine)]
+        found = heard(st, application, job_name, host, engine, free=free)
+        return taught([(each["verdict"], each["text"]) for each in found]), [each["source"] for each in found]
     app, now = application.config["name"], home.host()
     if not let_out(now, app, engine) or entry_of(now, engine) != entry_of(host, engine) or stopped(home, app) is not None:   # under a stop it is not asked, so nothing is said to have been sent
         return "", []
