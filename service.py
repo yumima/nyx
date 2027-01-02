@@ -807,6 +807,13 @@ def ask(home, app, job, text, who, once="", also=None):
     return answer("asked", id)
 
 
+def asked_stands(st, apps, now, one, taken):
+    """How one asking stands, in a word, as `asks` tells it. `now` is what `doing` says, and `taken` whether its job has read it."""
+    input, run_now = f"owner/{one['id']}", at_work(now, one["app"], one["job"])
+    working = not taken and run_now is not None and (one["at"] <= run_now["since"] or input in json.loads(st.said_of(f"asked/{one['app']}/{one['job']}") or "[]"))   # one asked later is this run's only where it noted that it read it
+    return "set aside" if (st.stuck(one["app"], one["job"], input) or {}).get("aside") else "done" if taken else "working" if working else untaken(apps, one) or "waiting"
+
+
 def asks(home, most=30, app=None, but=()):
     """What the owner asked and what became of each, the newest first: {"id", "app", "job", "text", "who", "at", "state", "items", "log"}.
     State is waiting, working (its job is at work, and began after it was asked or read it all the same), set aside (its engine got nowhere with it, and the owner is asked) or done; items are what the job made of it, from Nyx's own record; log names what its coding engine said. With `app`, of that application alone; a name nothing is known by raises Unlisted. With `but`, of none of the applications it names."""
@@ -826,10 +833,7 @@ def asks(home, most=30, app=None, but=()):
             branch = f"nyx/{one['job']}-{short}"
             made = set(st.made_by(state.action_id(one["app"], one["job"], "run", [input])))
             items = [item for item in everything.get((one["app"], one["job"]), ()) if item["id"] in made or item["content"].get("branch") == branch]
-            run_now = at_work(now, one["app"], one["job"])
-            working = not taken and run_now is not None and (one["at"] <= run_now["since"] or input in json.loads(st.said_of(f"asked/{one['app']}/{one['job']}") or "[]"))   # one asked later is this run's only where it noted that it read it
-            aside = (st.stuck(one["app"], one["job"], input) or {}).get("aside")
-            found.append(one | {"state": "set aside" if aside else "done" if taken else "working" if working else untaken(apps, one) or "waiting", "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
+            found.append(one | {"state": asked_stands(st, apps, now, one, taken), "items": [shown(item) | {"waits": waiting_for(st, item)} for item in items],
                                 "log": f"{one['job']}-{short}" if output(home, one["app"], f"{one['job']}-{short}", most=1, apps=apps, now=now) else ""})   # whether there is one: its words are not read here
     finally:
         st.db.close()
@@ -1841,10 +1845,23 @@ def as_sent(home, item):
     return [f"what is sent, to {plain(sent['to'])}{whom} ({size}):", *(f"│ {plain(line)}" for line in sent["words"].splitlines()), *([sent["more"]] if sent["more"] else []), *([sent["problem"]] if sent["problem"] else [])]
 
 
+TECHNICAL = ("branch", "commit", "tested", "base", "paths", "for", "failure", "alone")   # what of a proposal's content is for whoever looks closer
+
+
+def as_shown(home, st, item, apps):
+    """What a yes or a no to a post that was shown in full is given to, as JSON keeps it: its content, where it goes, the line its output adds and the time it goes out at where it has one."""
+    import campaign   # here, not at the top: it reads this module
+    config = settings(apps, item["app"])
+    return [item["id"], state.digest(item["content"]), sending(home, item, apps), campaign.due(st, config, item) if config else 0]
+
+
+OTHERWISE = "it is not as you were shown it: its account, the line under its words or its time changed; look at the item again"
+
+
 @recorded
-def approve(home, id, fingerprint, who, later=None):
+def approve(home, id, fingerprint, who, later=None, shown=None):
     """Record one person's yes to one item's exact content, then let the guard decide what happens. With `later`, a time
-    in seconds, an effect is carried out by the first cycle after it, which asks the guard again."""
+    in seconds, an effect is carried out by the first cycle after it, which asks the guard again. With `shown`, what `as_shown` told when the page was drawn, a yes to that alone."""
     if later is not None and not (isinstance(later, (int, float)) and not isinstance(later, bool) and time.time() < later <= time.time() + LATEST * 86400):
         return answer(run.REFUSED, f"the time of a yes is ahead of now, by {LATEST} days at most")
     with state.lock(home.data):
@@ -1867,6 +1884,8 @@ def approve(home, id, fingerprint, who, later=None):
             config = settings(apps, found["app"])
             if config is None:
                 return answer(run.REFUSED, f"the settings of {found['app']} are not usable")
+            if shown is not None and shown != as_shown(home, st, found, apps):
+                return answer(run.REFUSED, OTHERWISE)
             if not who or who not in config["authority"]["people"]:
                 return answer(run.REFUSED, f"{who!r} is not among the people {found['app']} names")
             import campaign   # here, not at the top: it reads this module
@@ -2720,10 +2739,10 @@ def left_behind(home, st, found, who):
 
 
 @recorded
-def reject(home, id, who, letting=False, fingerprint=None):
+def reject(home, id, who, letting=False, shown=None):
     """A person's no to one item. A plan that has its yes takes one too, until a job takes it up, and once nothing came of it. What an application no
     longer listed left behind is let go instead: by the owner of this computer alone, since no settings say who else may,
-    and with nothing outside touched. With `letting`, nothing but that is done: a no would close what is open outside. With `fingerprint`, a no to that content alone."""
+    and with nothing outside touched. With `letting`, nothing but that is done: a no would close what is open outside. With `shown`, what `as_shown` told when the page was drawn, a no to that alone."""
     with state.lock(home.data):
         st = home.state()
         try:
@@ -2734,9 +2753,9 @@ def reject(home, id, who, letting=False, fingerprint=None):
             unsure = found is not None and doubtful(found)
             if found is None or found["status"] not in OPEN and not (found["status"] == run.UNKNOWN and found["kind"] in nyx.PROPOSALS) and not kept and not unsure:
                 return answer(run.REFUSED, f"no waiting item begins with {id!r}")
-            if fingerprint is not None and fingerprint != state.digest(found["content"]):
-                return answer(run.REFUSED, "the content is not the one you were shown; look at the item again")
             apps = run.applications(home)
+            if shown is not None and shown != as_shown(home, st, found, apps):
+                return answer(run.REFUSED, OTHERWISE)
             if (found["status"] in OPEN or unsure) and unlisted(apps, found["app"]):
                 if not who or who != owner(home):
                     return answer(run.REFUSED, f"{who!r} is not the owner of this computer, who alone may let go of what {found['app']} left behind")

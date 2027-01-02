@@ -1393,7 +1393,8 @@ def queried(home, name, rest):
         return api.answer(home, f"/{name}", {"app": rest} if rest else {}), 0
     if name == "search" and (asked := search_asked(rest)):
         words, app, kind = asked
-        return api.answer(home, "/search", {"words": [words], "kind": [kind]} | ({"app": [app]} if app is not None else {})), 0
+        import search
+        return search.found(home, words, app, kind), 0   # with the talk, which the interface for a program leaves out: this is the owner's own terminal
     if name == "show" and len(rest) == 1:
         found = api.answer(home, f"/items/{rest[0]}", {})
         return (found, 0) if found is not None else ({"refused": f"no single item begins with {rest[0]!r}"}, CODES["refused"])

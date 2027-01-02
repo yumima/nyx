@@ -73,6 +73,33 @@ class Search(Two):
         page = html.unescape(self.page("buoy")); self.assertIn(f"{search.MOST + 7} found. The newest {search.MOST} are shown", page); self.assertIn("1 closed item is not searched", page); self.assertIn(f"kept for {run.KEEP_DAYS} days", page)
         chief.file_of(self.home, "example").parent.mkdir(parents=True, exist_ok=True); chief.file_of(self.home, "example").write_text("not json")
         self.assertIn("Not searched: example: what was said before can't be read", html.unescape(self.page("nowhere")))   # unknown, and not "nothing"
+    def test_a_line_of_the_talk_says_who_said_it(self):
+        self.talk("example", "what of the pier?", "The lantern is lit"); one = lambda words: search.found(self.home, words)["shown"][0]
+        self.assertEqual((one("lantern")["said"], one("pier")["said"]), ("The chief answered", "You asked")); self.assertIn("<small>The chief answered</small> The <mark>", self.page("lantern")); self.assertIn("<small>You asked</small> <a", self.page("pier"))
+        self.assertIn("The chief answered: The lantern", self.command("search", "lantern")[1]); self.assertIn("You asked: what of", self.command("search", "pier")[1]); self.assertEqual(json.loads(self.command("search", "lantern", "--json")[1])["shown"][0]["said"], "The chief answered")
+    def test_an_asking_and_a_turn_stand_as_the_other_views_say(self):
+        st = self.home.state(); st.ask("a1", "example", "gone-job", "mend the pier", "the-owner"); st.ask("a2", "example", "notes", "paint the pier", "the-owner"); st.db.close()
+        found = {one["id"]: one["stands"] for one in search.found(self.home, "pier", kind="asked")["shown"]}; self.assertEqual(found, {one["id"]: one["state"] for one in service.asks(self.home)}); self.assertNotEqual(found["a1"], found["a2"])
+        self.talk("example", "pier?", ""); path = chief.file_of(self.home, "example")
+        for ended, at_work, says in (("", True, "being answered"), ("", False, "not answered: it ended before it answered"), ("stopped", False, "not answered: it was stopped"), ("answered", False, "answered")):
+            kept = json.loads(path.read_text()); kept["turns"][0]["ended"] = ended; path.write_text(json.dumps(kept))
+            with self.subTest(says), unittest.mock.patch.object(chief, "answering", return_value=at_work): self.assertEqual([one["stands"] for one in search.found(self.home, "pier", kind="talk")["shown"]], [says])
+    def test_technical_fields_are_no_words(self):
+        self.keep("pic", text="hello", picture={"name": "mole", "sha256": "abc", "type": "image/png", "shows": "a boat"}); self.keep("pull", "pull-request", title="x", paths=["pier.py"], failure="Traceback", base="beef")
+        for words in ("png", "abc", "pier.py", "traceback", "beef"): self.assertEqual(self.ids(words), [], words)
+        for words in ("boat", "mole"): self.assertEqual(self.ids(words), ["pic"])
+    def test_each_line_is_read_once_and_the_words_are_bounded_and_it_says_so(self):
+        self.keep("long", text="\n".join(f"é line {n}" for n in range(300))); read, plain = [], search.plain
+        with unittest.mock.patch.object(search, "plain", lambda text: read.append(text) or plain(text)): search.found(self.home, "é line 299 l i n e 2 9", "example", "post")
+        self.assertEqual([one for one in {*read} if one.startswith("é line ") and read.count(one) > 1 and one != "é line 299 l i n e 2 9"], [])
+        many = " ".join(f"w{n}" for n in range(search.WORDS + 1)); self.keep("most", text=many.rsplit(" ", 1)[0]); self.assertEqual(self.ids(many), ["most"]); self.assertEqual(search.found(self.home, "line")["cut"], "")
+        for words in (many, "x" * (search.LONGEST + 1)): self.assertIn("Only the first", html.unescape(self.page(words))); self.assertIn("Only the first", self.command("search", words)[1])
+        self.assertEqual(len(search.plain("a" + "\u0591\u0327" * 200000)), 200001)   # a long run of accents is no long work
+    def test_the_interface_for_a_program_does_not_give_the_talk(self):
+        self.talk("example", "what of the lantern?", "The lantern is lit"); self.keep("post1", text="a lantern")
+        self.assertEqual([one["id"] for one in api.answer(self.home, "/search", {"words": ["lantern"]})["shown"]], ["post1"]); self.assertEqual(len(self.ids("lantern")), 2)
+        with self.assertRaises(service.Unlisted) as refused: api.answer(self.home, "/search", {"words": ["lantern"], "kind": ["talk"]})
+        self.assertNotIn("talk", str(refused.exception).partition("kinds are")[2])
     def test_an_empty_search_says_what_can_be_searched_and_finds_nothing(self):
         page = html.unescape(self.page("  ")); self.assertIn("Words are looked for in: tasks and plans, changes, posts and replies", page); self.assertNotIn('<ul class="found">', page)
         self.assertEqual(search.found(self.home, "")["found"], 0); self.assertIn("Words are looked for in", self.command("search")[1])
