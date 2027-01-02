@@ -119,6 +119,8 @@ def overview(home, say, app=None):
     count = f"{yours + len(short)} waiting for you" + (f"  ·  {service.on_their_own(len(waiting) - yours)}" if len(waiting) > yours else "")
     broken = f"  ·  LEDGER BROKEN: {now['ledger'][0]}" if now["ledger"] else ""
     say(f"Nyx{'  ·  ' + app if app else ''}  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {count}{broken}")
+    if now["not_running"]:
+        say(f"  {service.not_running_words(now['not_running'])}")
     for one in short:
         say(f"  ·  goal not reached yet: {one['app']} · {service.plain_line(one['text'])[:60]}")
         say(f"       in a terminal: nyx goal {one['id'][:8]} \"<what is still to be done>\", or nyx goal {one['id'][:8]} --leave")
@@ -147,6 +149,14 @@ def cycled(home):
     return work
 
 
+def begun(home):
+    """What was just asked of a job done now, as `nyx ask` has it done: (app, job) -> the lines of what happened."""
+    def begin(app, job):
+        import engines, run   # here, not at the top: a session that only looks starts no engine
+        return [f"{name:<16} {one:<14} {what}" for name, one, what in run.asked_now(home, app, job, engines.available(home.host(), home))]
+    return begin
+
+
 def completing(ask):
     """Tab fills in a command's name, where the terminal's own line editing is there."""
     if ask is not input:
@@ -169,6 +179,7 @@ class Session:
         if app is not None:
             service.chosen(home, app)   # a name nothing is known by is refused here, before anything is shown
         self.home, self.ask, self.say, self.work, self.app = home, ask, say, work or cycled(home), app
+        self.begin = work or begun(home)
         self.who, self.waiting, self.asked = service.owner(home), [], []
         takes = service.askable(home, app=app)
         self.agent = next((one for one in takes if "pull-request" in one["makes"]), takes[0] if takes else None)
@@ -217,7 +228,7 @@ class Session:
             return self.answer(result)
         self.say(f"  ● {agent['app']} · {agent['job']} takes it up. Its work shows at /asks, and what it makes waits for a decision.")
         try:
-            for line in self.work(agent["app"], agent["job"]):
+            for line in self.begin(agent["app"], agent["job"]):
                 self.say(f"  {line}")
         except state.Busy:
             self.say("  kept: a cycle is running on this computer, and your asking is taken up next")
@@ -232,7 +243,7 @@ class Session:
         if result["result"] not in ("asked", "asked already"):   # the same words again have it asked too: it may have failed on them, or never have begun
             return
         try:
-            for line in self.work(chosen["app"], chosen["job"]):
+            for line in self.begin(chosen["app"], chosen["job"]):
                 self.say(f"  {line}")
         except state.Busy:
             self.say("  kept: a cycle is running on this computer, and your words are taken up next")
@@ -388,6 +399,8 @@ class Session:
             self.answer(getattr(service, name)(home, self.who, self.app))   # in a session of one application, that application alone
         elif name == "status" and not rest:
             now = service.status(home, self.app)
+            for gone in filter(None, (now["not_running"], now["slept"])):
+                say(f"  {service.not_running_words(gone)}")
             for app, about in now["applications"].items():
                 say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
                 for line in [*service.waits_lines(about), *service.ended_lines(about)]:

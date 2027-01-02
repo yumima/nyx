@@ -1,0 +1,303 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""What a coding engine finished outlives the end of Nyx: the next run goes on from it and asks no engine again, builds anew what it can't go on from, and never proposes one task's work twice or without its tests."""
+import contextlib, copy, json, os, pathlib, shutil, signal, sqlite3, subprocess, sys, threading, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import codehost, engines, ledger, nyx, ops, run, service, state
+import test_flow, test_not_run, test_place_free
+from test_cut_short_anywhere import killed_at
+from test_reviewed_before import CRITIC, FINDING, WISE, found
+
+SPARE = test_flow.HOST.replace('[engines.coder]', '[engines.master]\nkind = "coding"\nruns = "local"\ncommand = ["true"]\n[engines.coder]') + 'engines = {build = "coder"}\nspare = {build = "master"}\n'
+READ = {"whole": True, "held": False}   # what is known of a review that was shown all and told nothing that stays here
+
+
+class KeptWork(test_not_run.Base):
+    def setUp(self):
+        super().setUp(); (self.plan,) = self.planned()
+    def notes(self):
+        st = self.home.state()
+        try: return [json.loads(what) for _, what in st.said_under("built/example")]
+        finally: st.db.close()
+    def ending(self, how=lambda: (_ for _ in ()).throw(SystemExit(143)), at=1):
+        """Nyx is ended when the tests of a change begin for the `at`-th time."""
+        return self.measuring(before=lambda count, folder: how() if count == at else None)
+    def cut(self, engine=None, **named):
+        with self.ending(**named), self.assertRaises(SystemExit): self.build(engine or self.does())
+    def decided(self, result): return [line["reason"] for line in service.log(self.home, limit=None) if line.get("stage") == "decide" and line.get("result") == result]
+    def one_change(self, askings=1):
+        (pull,) = self.pulls(); self.assertEqual(len(self.asked), askings); self.assertIn("Totals: 2 passed", pull["content"]["tests"]); self.assertEqual(self.notes(), [])
+        self.assertEqual(run.git(self.app, "rev-parse", pull["content"]["branch"]), pull["content"]["commit"]); self.build(self.does()); self.assertEqual((len(self.pulls()), len(self.asked)), (1, askings))
+        return pull
+    def critic(self, *answers):
+        settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('reads = ["owner", "plan"]\nmakes = ["pull-request"]\n', 'reads = ["owner", "plan"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n').replace('reads = ["plan"]\nmakes = ["pull-request"]\n', 'reads = ["plan"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC.replace('reads = ["fix"]', 'reads = ["build"]')); self.assertIn("reviewed_by", settings.read_text())
+        (self.app / ".nyx/jobs/critic.md").write_text("look closely\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); host = self.home.config / "host.toml"; host.write_text(host.read_text() + WISE); self.commit("a critic")
+
+    def test_ended_in_the_tests_it_goes_on_with_them_and_asks_no_engine(self):
+        self.cut(); (branch,) = self.branches(); (note,) = self.notes(); self.assertEqual(run.git(self.app, "rev-parse", branch), note["commit"]); self.assertEqual((len(run.git(self.app, "worktree", "list").splitlines()), self.pulls()), (1, []))
+        self.build(self.does()); self.assertEqual(self.one_change()["content"]["commit"], note["commit"]); self.assertEqual(self.decided("gone on with"), ["its engine had finished it before Nyx ended"]); self.assertEqual(self.decided("built anew"), [])
+    def test_ended_in_the_review_it_goes_on_and_is_tested_again_first(self):
+        self.critic()
+        with unittest.mock.patch.object(run, "asked_to_review", side_effect=SystemExit(143)), self.assertRaises(SystemExit): self.build(self.does())
+        self.assertEqual(self.pulls(), []); runs = []
+        with self.measuring(before=lambda count, folder: runs.append(folder)): self.build(self.does())
+        self.assertTrue(runs); self.one_change()
+    def test_what_it_was_made_from_changed_so_it_is_built_anew_and_why_is_recorded(self):
+        def other_entry(): host = self.home.config / "host.toml"; host.write_text(host.read_text().replace('command = ["true"]', 'command = ["true", "more"]'))
+        def record(do):
+            st = self.home.state()
+            try: do(st)
+            finally: st.db.close()
+        def moved(): (branch,) = self.branches(); self.git("branch", "-f", branch, "origin/main")
+        def main(): (self.app / "fixed.txt").write_text("another's\n"); self.commit("the same file")
+        note = lambda **other: lambda: record(lambda st: [st.say(about, json.dumps({**json.loads(what), **other})) for about, what in st.said_under("built/example")])
+        changes = {"its branch is gone": lambda: self.git("branch", "-D", *self.branches()), "its branch holds another commit": moved, "its plan was changed since": lambda: record(lambda st: st.edit_item(self.plan, {"title": "add fixed.txt, please"})),
+                   "the application's settings were changed since": lambda: self.settings('purpose = "', 'purpose = "really, '), "the main branch changed the same files since": main,
+                   "the engine that made it is not the one that would make it now": other_entry,
+                   "what the main branch changed since can't be told": note(base="0" * 40)}
+        broken = {"no JSON": lambda: record(lambda st: [st.say(about, "{not") for about, _ in st.said_under("built/example")]), "a list": lambda: record(lambda st: [st.say(about, "[1]") for about, _ in st.said_under("built/example")]),
+                  "an option for a commit": note(commit="--all"), "a try there is not": note(attempt=9), "a try that is no number": note(attempt=True), "a count that is none": note(resumed=-1)}
+        for why, change in [*changes.items(), *((("what was noted of it can't be read", one)) for one in broken.values())]:
+            with self.subTest(why):
+                self.cut(); change(); self.build(self.does()); self.assertEqual(self.decided("built anew"), [why]); self.assertEqual(self.decided("gone on with"), []); self.assertEqual(len(self.asked), 2)
+                (pull,) = self.pulls(); self.assertIn("Totals: 2 passed", pull["content"]["tests"]); self.assertEqual(self.notes(), [])
+            self.tearDown(); self.doCleanups(); self.setUp()
+    def test_another_file_changed_on_the_main_branch_is_no_reason_to_ask_again(self):
+        self.cut(); (self.app / "other.txt").write_text("x\n"); self.commit("another file"); self.build(self.does()); self.one_change(); self.assertEqual(self.decided("built anew"), [])
+    def test_ended_while_the_engine_works_nothing_stays_and_it_is_asked_again(self):
+        def ends(folder): raise SystemExit(143)
+        with self.assertRaises(SystemExit): self.build(self.does(ends))
+        self.nothing_left(); self.assertEqual(self.notes(), []); self.asked.clear(); self.build(self.does()); self.one_change()
+    def test_one_whose_tests_break_is_handed_back_once_and_never_proposed_broken(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"'); breaks = lambda folder: (folder / "broken.txt").write_text("x"); mends = lambda folder: (folder / "broken.txt").unlink()
+        self.cut(self.does(breaks)); self.asked.clear(); self.build(self.does(mends)); self.assertIn("it breaks tests that pass without it", self.asked[0][0]); self.one_change()
+    def test_one_that_still_breaks_them_is_not_proposed_and_leaves_nothing(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"'); breaks = lambda folder: (folder / "broken.txt").write_text("x")
+        self.cut(self.does(breaks)); self.build(self.does(breaks)); self.assertEqual((len(self.asked), self.pulls(), self.notes()), (2, [], [])); self.nothing_left()
+    def test_ended_while_it_is_handed_back_the_broken_one_is_never_gone_on_with(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"'); breaks = lambda folder: (folder / "broken.txt").write_text("x")
+        def ends(folder): raise SystemExit(143)
+        with self.assertRaises(SystemExit): self.build(self.does(breaks, ends))
+        self.nothing_left(); self.assertEqual(self.notes(), []); self.asked.clear(); self.build(self.does()); self.one_change()
+    def test_under_a_stop_nothing_goes_on_and_afterwards_it_does(self):
+        self.cut(); service.stop(self.home, "the-owner"); self.build(self.does()); self.assertEqual((self.pulls(), len(self.notes())), ([], 1)); service.resume(self.home, "the-owner"); self.build(self.does()); self.one_change()
+    def test_ended_by_a_signal_while_the_tests_run_says_nothing_of_the_change_or_its_engine(self):
+        """The signal ends the test's own program too: what comes of that is no result."""
+        self.addCleanup(engines.OVER.clear)
+        with self.measuring(after=lambda count, folder: engines.OVER.set()), contextlib.suppress(engines.NotAsked): self.build(self.does())
+        engines.OVER.clear(); self.assertEqual((self.pulls(), len(self.notes()), len(self.branches()), self.stuck(), self.decided("breaks tests"), self.decided("made nothing")), ([], 1, 1, [], [], [])); self.build(self.does()); self.one_change()
+    def test_ended_twice_it_still_comes_to_one_asking_and_one_change(self):
+        self.cut(); self.cut(); self.assertEqual((len(self.asked), len(self.branches())), (1, 1)); self.build(self.does()); self.one_change()
+    def test_a_note_that_cant_be_kept_takes_nothing_from_the_work(self):
+        real = state.State.say
+        def say(st, about, what):
+            if about.startswith("built/"): raise sqlite3.OperationalError("disk I/O error")
+            return real(st, about, what)
+        with unittest.mock.patch.object(state.State, "say", say): self.build(self.does())
+        self.one_change()
+    def test_it_is_no_second_task_of_the_day(self):
+        self.settings("[jobs.build]", "[limits]\ncoding_tasks_a_day = 1\n[jobs.build]"); self.cut(); self.build(self.does()); self.one_change(); self.assertEqual(self.decided("held"), [])
+    def test_one_that_goes_on_is_first_and_holds_up_no_other(self):
+        self.cut(); self.planned(two=True, after=False); seen = []
+        def engine(app, job, brief, inputs, folder): seen.append(len(self.pulls())); (pathlib.Path(folder) / f"more{len(seen)}.txt").write_text("x"); return test_flow.coder(app, job, brief, inputs, folder)
+        self.build(engine); self.assertGreaterEqual(seen[0], 1); self.assertEqual(self.notes(), []); self.assertEqual(len(self.pulls()), 1 + len(seen))
+    def test_a_revision_taken_over_in_the_review_is_what_goes_on(self):
+        self.critic(); real, turns = run.asked_to_review, []
+        def review(home, st, application, job_name, one, outcome, *more):
+            turns.append(outcome["commit"])
+            if len(turns) == 2: raise SystemExit(143)
+            return ([FINDING], [], "", READ) if len(turns) == 1 else ([], [], "", READ)
+        revises = lambda folder: (folder / "fixed.txt").write_text(f"revised {len(self.asked)}\n")
+        with unittest.mock.patch.object(run, "asked_to_review", review):
+            with self.assertRaises(SystemExit): self.build(self.does(lambda folder: None, revises))
+            self.assertEqual(len(self.asked), 2); self.assertNotEqual(turns[0], turns[1]); (note,) = self.notes(); self.assertEqual(note["commit"], turns[1]); self.build(self.does())
+        self.assertEqual(self.one_change(2)["content"]["commit"], turns[1])
+    def reviewing(self, *ends):
+        """Every review finds something; the ones of these numbers end Nyx."""
+        turns = []
+        def review(*given):
+            turns.append(1)
+            if len(turns) in ends: raise SystemExit(143)
+            return [FINDING], [], "", READ
+        return unittest.mock.patch.object(run, "asked_to_review", review)
+    def test_the_revisions_made_before_an_end_count(self):
+        self.critic(); revises = lambda folder: (folder / "fixed.txt").write_text(f"revised {len(self.asked)}\n"); first = lambda folder: None
+        with self.reviewing(*range(2, 20, 2)):   # each run is ended at its second review
+            for _ in range(nyx.REVISIONS):
+                with self.assertRaises(SystemExit): self.build(self.does(first, revises))
+            self.build(self.does(first, revises))
+        self.assertEqual(len(self.asked), 1 + nyx.REVISIONS); (pull,) = self.pulls(); self.assertIn(f"after {nyx.REVISIONS} revision(s)", json.dumps(pull["content"]))
+    REVISES = staticmethod(lambda folder: (folder / "fixed.txt").write_text("revised\n"))
+    def answers(self, *given):
+        """Each review answers by turn, the last again and again; one that is an error is raised."""
+        turns = []
+        def review(*_):
+            turns.append(1); answer = given[min(len(turns), len(given)) - 1]
+            if isinstance(answer, BaseException): raise answer
+            return answer
+        return unittest.mock.patch.object(run, "asked_to_review", review)
+    def kept_of(self):
+        """What the one pull request keeps of its reviews, for the lessons."""
+        (pull,) = self.pulls(); st = self.home.state()
+        try: return st.noted(pull["id"], "found"), st.noted(pull["id"], "read")
+        finally: st.db.close()
+    def test_what_is_known_of_the_reviews_before_an_end_is_known_after_it(self):
+        line, end, clean = run.found_words([FINDING]), SystemExit(143), ([], [], "", READ); first = lambda **read: ([FINDING], [], "", {**READ, **read})
+        for name, before, after, kept in (("ended in the second review", [first(), end], clean, ([line], READ)), ("its reviewer was told what stays here", [first(held=True), end], clean, ([line], {"whole": True, "held": True})),
+                                          ("it was shown a part", [first(whole=False), end], clean, ([line], {"whole": False, "held": False})), ("none was read yet", [end], clean, ([], READ)),
+                                          ("the one after it was shown a part", [end], ([], [], "a part", {**READ, "whole": False}), ([], {"whole": False, "held": False})), ("the one after it did not come about", [first(held=True), end], (None, None, "it is away", {"whole": False, "held": False}), ([line], {"whole": False, "held": True}))):
+            with self.subTest(name):
+                self.setUp(); self.critic()
+                with self.answers(*before), self.assertRaises(SystemExit): self.build(self.does(lambda folder: None, self.REVISES))
+                with self.answers(after): self.build(self.does())
+                self.assertEqual(self.kept_of(), kept); self.assertNotIn(FINDING["wrong"], self.home.ledger.read_text())
+    def test_ended_while_it_is_revised_what_was_found_is_kept(self):
+        def ends(folder): raise SystemExit(143)
+        self.critic()
+        with self.answers(([FINDING], [], "", {**READ, "held": True})), self.assertRaises(SystemExit): self.build(self.does(lambda folder: None, ends))
+        with self.answers(([], [], "", READ)): self.build(self.does())
+        self.assertEqual(self.kept_of(), ([run.found_words([FINDING])], {"whole": True, "held": True}))
+    def test_what_could_not_be_kept_right_after_a_review_is_kept_with_its_revision(self):
+        real = run.noted_built
+        def noted(home, st, about, note):
+            if not callable(note): return real(home, st, about, note)
+            return real(home, st, about, lambda before: after if (after := note(before)).get("commit") != before["commit"] else None)
+        self.critic()
+        with unittest.mock.patch.object(run, "noted_built", noted), self.answers(([FINDING], [], "", {"whole": False, "held": True}), SystemExit(143)), self.assertRaises(SystemExit): self.build(self.does(lambda folder: None, self.REVISES))
+        with self.answers(([], [], "", READ)): self.build(self.does())
+        self.assertEqual(self.kept_of(), ([run.found_words([FINDING])], {"whole": False, "held": True}))
+    def test_a_note_that_does_not_say_how_it_was_reviewed_counts_as_not_whole_and_held(self):
+        line = run.found_words([FINDING])
+        for name, change, lines in (("none", lambda note: [note.pop(one) for one in ("every", "read")], []), ("no read", lambda note: note.pop("read"), []), ("no findings", lambda note: note.pop("every"), []), ("a list", lambda note: note.update(read=[True, False]), []),
+                                    ("words", lambda note: note.update(read={"whole": "yes", "held": "no"}), [line]), ("numbers", lambda note: note.update(read={"whole": 1, "held": 0}), [line]), ("findings that are none", lambda note: note.update(every=[1]), [])):
+            with self.subTest(name):
+                self.setUp(); self.critic()
+                with self.answers(([FINDING], [], "", READ), SystemExit(143)), self.assertRaises(SystemExit): self.build(self.does(lambda folder: None, self.REVISES))
+                st = self.home.state(); ((about, what),) = st.said_under("built/example"); note = json.loads(what); change(note); st.say(about, json.dumps(note)); st.db.close()
+                with self.answers(([], [], "", READ)): self.build(self.does())
+                self.assertEqual(self.kept_of(), (lines, {"whole": False, "held": True}))
+    def test_what_a_reviewer_told_the_owners_notes_found_before_an_end_never_goes_outside_after_it(self):
+        secret, far = "the penguins are sold", '[engines.far]\nkind = "model"\nruns = "outside"\nmonthly_cap = 50\nstrong = true\n'; given = []
+        def wise(*answers):
+            def reads(app, job, brief, inputs):
+                given.append(secret in brief); answer = answers[min(len(given), len(answers)) - 1]
+                if isinstance(answer, BaseException): raise answer
+                return answer
+            return reads
+        def maker(app, job, brief, inputs, folder):
+            self.asked.append(brief); (pathlib.Path(folder) / "fixed.txt").write_text(f"{len(self.asked)}\n"); return f"mended: {secret}" if len(self.asked) > 1 else "made"
+        repeats = found({**FINDING, "wrong": secret})
+        for name, changed, later, told, leaves in (("all stays here as before", False, engines.Failed("it is away"), True, True), ("one outside may be asked now", True, engines.Failed("it is away"), False, False), ("and the review comes about", True, found(), False, False), ("and it is revised again", True, None, False, False)):
+            with self.subTest(name):
+                self.setUp(); self.critic(); self.home.notes_file.write_text(secret + "\n"); given.clear(); host = self.home.config / "host.toml"
+                def goes(*answers): given.clear(); self.happened({"plain": lambda *_: [], "coder": maker, "wise": wise(*answers)})
+                with self.assertRaises(SystemExit): goes(repeats, SystemExit(143))
+                self.assertEqual((given, self.pulls()), ([True, True], [])); (note,) = self.notes(); self.assertIn(secret, note["said"])
+                if changed: host.write_text(host.read_text().replace("[applications.example]", far + "[applications.example]")); self.assertIsNotNone(self.home.host())
+                if later is None:   # its maker's words of now repeat nothing
+                    def maker_now(app, job, brief, inputs, folder): self.assertNotIn(secret, json.dumps([brief, inputs])) if changed else None; (pathlib.Path(folder) / "fixed.txt").write_text("again\n"); return "mended"
+                    given.clear(); self.happened({"plain": lambda *_: [], "coder": maker_now, "wise": wise(found(FINDING), found())})
+                else: goes(later)
+                self.assertEqual(given[0], told); (pull,) = self.pulls(); self.assertEqual(secret in json.dumps(pull["content"]), leaves); self.assertIs(self.kept_of()[1]["held"], True)
+    def test_which_lessons_its_maker_was_told_stays_as_it_was_when_the_change_was_made(self):
+        def lesson(id):
+            st = self.home.state(); st.add_item(id, "example", "build", "item", {"title": id}, ""); st.set_item(id, run.REJECTED, "judged"); st.lesson_proposed(id, "example", "build", "wrong", f"say why, {id}", "the-owner", run.instructed(run.applications(self.home)["example"], "build")); st.lesson_decided(id, "told", "the-owner"); st.db.close()
+        self.critic(); lesson("first"); self.cut(); self.assertIn("say why, first", self.asked[0][0]); lesson("second")
+        with self.answers(([], [], "", READ)): self.build(self.does())
+        (pull,) = self.pulls(); st = self.home.state(); told = st.noted(pull["id"], "lessons"); st.db.close(); self.assertEqual((told, len(self.asked)), (["first"], 1))
+    def test_one_piece_of_work_is_one_turn_however_often_it_was_gone_on_with(self):
+        self.critic()
+        for _ in range(4):
+            with self.reviewing(1), self.assertRaises(SystemExit): self.build(self.does())
+        with unittest.mock.patch.object(run, "asked_to_review", lambda *given: ([], [], "", READ)): self.build(self.does())
+        st = self.home.state(); turns = [tuple(row) for row in st.db.execute("select engine, came from turns where job = 'build'")]; st.db.close(); self.assertEqual(turns, [("coder", "made")]); self.one_change()
+    def fails(self, times):
+        """Work on it that fails by an error of its own, and not since anybody ended it."""
+        def error(): raise OSError("x")
+        for _ in range(times):
+            with self.ending(error): self.build(self.does())
+    def test_after_the_third_end_of_its_own_it_is_set_aside_its_branch_stays_and_the_owner_is_asked(self):
+        self.fails(4); self.assertEqual((len(self.decided("gone on with")), self.decided("set aside")), (3, [])); (branch,) = self.branches(); self.build(self.does()); self.assertEqual(self.decided("set aside"), [run.ENDED]); ask = self.ask_of(self.plan)
+        self.assertIn("3 times in a row Nyx ended or failed", ask); self.assertIn(branch, ask)
+        for _ in range(2): self.build(self.does())
+        self.assertEqual((self.branches(), len(self.notes()), len(self.asked), len(self.decided("gone on with")), self.pulls()), ([branch], 1, 1, 3, []))
+        self.assertEqual(service.again(self.home, self.plan, "the-owner")["result"], "done"); self.build(self.does()); self.assertEqual(self.decided("built anew"), ["it was set aside, and is to be built again"]); self.one_change(2)
+    def test_asked_for_again_it_has_one_more_try(self):
+        self.fails(4); self.build(self.does()); service.again(self.home, self.plan, "the-owner"); self.fails(2); self.assertEqual(len(self.decided("set aside")), 1); self.build(self.does()); self.assertEqual((len(self.decided("set aside")), len(self.asked)), (2, 2))
+    def test_set_aside_and_withdrawn_its_branch_goes(self):
+        self.fails(4); self.build(self.does()); self.assertEqual(self.no(self.plan)["result"], "rejected"); self.build(self.does()); self.assertEqual(self.notes(), []); self.nothing_left()
+    def test_the_same_of_what_was_asked_of_the_builder_itself_and_others_have_their_turn(self):
+        self.settings('reads = ["plan"]\nmakes = ["pull-request"]', 'reads = ["owner", "plan"]\nmakes = ["pull-request"]'); self.assertEqual(self.no(self.plan)["result"], "rejected"); service.ask(self.home, "example", "build", "add it", "the-owner"); self.fails(4); service.ask(self.home, "example", "build", "add another", "the-owner"); self.build(self.does())
+        (aside,) = [one for one in self.state_items() if service.set_aside(one)]; self.assertEqual(aside["status"], "waiting"); self.assertIn("3 times in a row Nyx ended or failed", aside["content"]["why"]); self.assertEqual((len(self.pulls()), len(self.notes()), len(self.branches())), (1, 1, 2))
+        self.assertEqual(self.no(aside["id"])["result"], "rejected"); self.build(self.does()); self.assertEqual((self.notes(), len(self.branches())), ([], 1))
+    def test_an_end_somebody_asked_for_counts_for_nothing(self):
+        def stopped(): service.stop(self.home, "the-owner"); raise run.because(run.HALTED, "stopped")
+        def loops(): ops.ended(self.home, "owner"); raise SystemExit(143)   # the loop was ended by Ctrl-C or with its window, and took its programs along
+        self.cut()
+        for how in (lambda: (_ for _ in ()).throw(KeyboardInterrupt()), stopped, loops) * 4:
+            with contextlib.suppress(SystemExit, KeyboardInterrupt), self.ending(how): self.build(self.does())
+            service.resume(self.home, "the-owner"); (note,) = self.notes(); self.assertEqual((note["resumed"], note["signalled"]), (0, 0))
+        self.assertEqual(len(self.decided("gone on with")), 12); self.build(self.does()); self.one_change()
+    def test_ended_by_a_signal_ten_times_it_is_set_aside_too_and_asked_for_again_it_has_one_more_try(self):
+        def over(): engines.OVER.set(); raise engines.NotAsked("Nyx is being ended")
+        self.addCleanup(engines.OVER.clear); self.cut()
+        for number in range(1, 11):
+            with contextlib.suppress(SystemExit, engines.NotAsked), self.ending(over if number % 2 else lambda: (_ for _ in ()).throw(SystemExit(143))): self.build(self.does())
+            engines.OVER.clear(); (note,) = self.notes(); self.assertEqual((note["resumed"], note["signalled"]), (0, number)); self.assertEqual(self.decided("set aside"), [])
+        (branch,) = self.branches(); self.build(self.does()); self.assertEqual((self.decided("set aside"), len(self.asked), self.pulls(), self.branches()), ([run.SIGNALLED], 1, [], [branch])); self.assertIn("10 times in a row Nyx was ended by a signal", self.ask_of(self.plan))
+        service.again(self.home, self.plan, "the-owner"); self.cut(); self.cut(); self.build(self.does()); self.assertEqual((len(self.decided("set aside")), len(self.asked)), (2, 2))
+    def test_a_signal_right_behind_ctrl_c_leaves_it_the_owners(self):
+        self.cut(); real, came = run.noted_built, []
+        def noted(home, st, about, note):
+            if not came and sys.exc_info()[0] is KeyboardInterrupt: came.append(1); raise SystemExit(143)
+            return real(home, st, about, note)
+        with unittest.mock.patch.object(run, "noted_built", noted), self.ending(lambda: (_ for _ in ()).throw(KeyboardInterrupt())), self.assertRaises(SystemExit): self.build(self.does())
+        (note,) = self.notes(); self.assertEqual((came, note["resumed"], note["signalled"]), ([1], 0, 0))
+    def test_a_job_that_is_switched_off_keeps_it_and_goes_on_once_it_is_on(self):
+        self.cut(); self.settings("[jobs.build]\nenabled = true", "[jobs.build]\nenabled = false"); run.cycle(self.home, {}); self.assertEqual((len(self.notes()), len(self.branches())), (1, 1))
+        self.settings("[jobs.build]\nenabled = false", "[jobs.build]\nenabled = true"); self.build(self.does()); self.one_change()
+    def test_a_change_of_the_spare_engine_goes_on_as_its_own(self):
+        (self.home.config / "host.toml").write_text(SPARE); worked = []
+        def first(app, job, brief, inputs, folder): worked.append("coder"); return "nothing to do"
+        def master(*given): worked.append("master"); return test_flow.coder(*given)
+        go = lambda: run.cycle(self.home, {"coder": first, "master": master}, only=("example", "build"))
+        with self.ending(), self.assertRaises(SystemExit): go()
+        self.assertEqual(worked, ["coder", "master"]); (note,) = self.notes(); self.assertEqual(note["engine"], "master"); go(); self.assertEqual(worked, ["coder", "master"]); (pull,) = self.pulls(); self.assertEqual(self.notes(), [])
+        self.assertIn("master", run.git(self.app, "log", "-1", "--format=%B", pull["content"]["branch"]))
+    def test_what_was_withdrawn_meanwhile_goes_with_its_branch_and_an_open_ones_branch_stays(self):
+        self.cut(); self.assertEqual(self.no(self.plan)["result"], "rejected"); self.build(self.does()); self.assertEqual((self.notes(), self.pulls(), len(self.asked)), ([], [], 1)); self.nothing_left()
+    def test_the_branch_an_open_pull_request_names_is_never_removed(self):
+        self.build(self.does()); (pull,) = self.pulls(); st = self.home.state(); key = next(row[0] for row in st.db.execute("select input from seen where job = 'build'"))
+        st.say(run.built_key("example", "build", key), json.dumps({"commit": pull["content"]["commit"], "item": self.plan})); st.db.close(); self.assertEqual(run.branch_of("build", key), pull["content"]["branch"])
+        self.build(self.does()); self.assertEqual((self.notes(), self.branches()), ([], [pull["content"]["branch"]]))
+
+
+@unittest.skipUnless(hasattr(os, "fork"), "needs os.fork: a program is killed in the middle of its work")
+class KilledAnywhere(test_place_free.Fixture):
+    def test_killed_at_any_moment_of_a_build_one_change_is_opened_once_and_tested(self):
+        """Killed at each write, each asking, each test run and each word to the code host; the record, the repositories and the code host are put back each time."""
+        planner = lambda app, job, brief, inputs: [{"kind": "item", "content": {"summary": "fixed.txt is missing"}}] if job == "finder" else []
+        run.cycle(self.home, {"plain": planner}, only=("example", "finder")); counted = self.root / "askings"; counted.write_text("")
+        def engine(*given):
+            with open(counted, "a") as file: file.write("x")
+            return test_flow.coder(*given)
+        build = lambda: run.cycle(self.home, {"plain": planner, "coder": engine}, only=("example", "fix")); askings = lambda: len(counted.read_text())
+        def notes():
+            st = self.home.state()
+            try: return [run.built_note(what) for _, what in st.said_under("built/example")]
+            finally: st.db.close()
+        folders = {"data": self.home.data, "app": self.app, "bare": self.bare}; before, seen, n = copy.deepcopy(self.host.pulls), set(), 1
+        for name, folder in folders.items(): shutil.copytree(folder, self.root / "kept" / name, symlinks=True)
+        while killed_at(n, build, ((run, "tested"), (run, "propose"), (codehost, "ask"), (codehost, "push"), (codehost, "open"))):
+            with self.subTest(point=n):
+                noted, asked, there = notes(), askings(), len(self.host.pulls); self.assertLessEqual(there, 1); build(); build(); (pull,) = [one for one in self.state_items() if one["kind"] == "pull-request"]
+                self.assertLessEqual(askings(), asked if noted or there else 2); self.assertEqual(len(self.host.pulls), 1); self.assertEqual((notes(), pull["status"]), ([], "held")); self.assertIn("Totals: 2 passed", pull["content"]["tests"])
+                self.assertEqual(run.git(self.bare, "rev-parse", pull["content"]["branch"]), pull["content"]["commit"]); self.assertEqual(ledger.verify(self.home.ledger), [])
+                self.assertEqual(len([line for line in service.timeline(self.home, pull["id"]) if line.get("stage") == "decide" and line.get("result") == "proposed"]), 1)
+                seen.add((bool(noted), bool(noted) and "pull" in noted[0], there))
+            for name, folder in folders.items(): shutil.rmtree(folder); shutil.copytree(self.root / "kept" / name, folder, symlinks=True)
+            self.host.pulls[:] = copy.deepcopy(before); counted.write_text(""); n += 1
+        self.assertGreater(n, 20); self.assertLessEqual({(False, False, 0), (True, False, 0), (True, True, 0), (True, True, 1)}, seen)
+
+
+if __name__ == "__main__":
+    unittest.main()

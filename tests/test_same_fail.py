@@ -219,7 +219,8 @@ class OneUnluckyRun(Built):
         self.settings('"sh check.sh"', '"test ! -e broken.txt"'); self.planned()
         def breaks(folder): (folder / "broken.txt").write_text("x\n"); self.home.stop_file.write_text("")
         self.build(self.does(breaks, lambda folder: None)); self.assertEqual((len(self.asked), self.pulls()), (1, [])); self.assertIsNone(self.record(lambda st: st.last_ran("example", "build"))[0])   # its time did not pass
-        self.home.stop_file.unlink(); self.build(self.does(lambda folder: None)); self.assertEqual((len(self.asked), len(self.pulls())), (2, 1))
+        self.home.stop_file.unlink(); self.build(self.does(lambda folder: (folder / "broken.txt").unlink())); self.assertEqual((len(self.asked), len(self.pulls())), (2, 1))   # its change was kept, so its engine is told why it was not taken and mends that one
+        self.assertIn("it breaks tests that pass without it", self.asked[1][0])
     def test_a_change_whose_second_run_passes_stands_by_it_and_names_what_failed_once(self):
         once = self.root / "once"; (self.app / "check.sh").write_text(f'if [ -e fixed.txt ] && [ ! -e "{once}" ]; then : > "{once}"; echo unlucky; exit 1; fi\nexit 0\n'); self.commit("an unsteady test"); pull = self.made(); self.assertTrue(once.exists())
         text = pull["content"]["tests"]; self.assertTrue(text.startswith("Totals: 1 passed, 0 failed, 0 didn't finish. Nothing was skipped."), text); self.assertIn(f"Nyx: {run.ONCE}: `sh check.sh`.", text)

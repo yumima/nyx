@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """What the script of the page does, in a real browser: the list of commands under the arrows, a page that shows what is new by
-itself, and words that ask for a yes. The browser has no window, a folder of its own and is spoken to through two pipes; where none is installed this is skipped."""
+itself, and words that ask for a yes. The browser has no window, a folder of its own and is spoken to through two pipes; where none can be started this is skipped."""
 import http.server, json, os, pathlib, select, shutil, signal, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import desktop, ops, run, service, ui, version
@@ -53,7 +53,31 @@ class Tab:
         self.program.wait(); os.close(self.write); os.close(self.read)
 
 
-@unittest.skipUnless(BROWSER, "no browser is installed that can be started without a window")
+def starts(browser):
+    """Can this browser be started here without a window? It is tried with an empty page and nothing of Nyx: one that is installed may still end at its start, where its own sandbox can't be set up, and is never started without that. One that is only slow counts as there."""
+    if browser is None: return False
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        try: done = subprocess.run([browser, "--headless=new", "--disable-gpu", "--no-first-run", "--user-data-dir=" + folder, "--dump-dom", "about:blank"], stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=60)
+        except subprocess.TimeoutExpired: return True
+    return done.returncode == 0 and "<html" in done.stdout
+
+
+class Starts(unittest.TestCase):
+    """Small programs in the place of a browser."""
+    def test_only_a_browser_that_draws_a_page_counts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, words, said in (("ends", "exit 1", False), ("silent", "exit 0", False), ("breaks", "echo '<html></html>'; exit 1", False), ("draws", "echo '<html></html>'", True)):
+                program = pathlib.Path(folder) / name; program.write_text(f"#!/bin/sh\n{words}\n"); program.chmod(0o755)
+                self.assertIs(starts(str(program)), said, name)
+        self.assertIs(starts(None), False)
+    def test_a_computer_that_is_only_slow_skips_nothing(self):
+        with unittest.mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("browser", 60)): self.assertIs(starts("browser"), True)
+    def test_its_sandbox_is_never_switched_off(self):
+        with unittest.mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "")) as ran: starts("browser")
+        self.assertFalse([word for word in ran.call_args.args[0] if "sandbox" in word])
+
+
+@unittest.skipUnless(starts(BROWSER), "no browser can be started here without a window")
 class InBrowser(Kept):
     def setUp(self):
         Kept.setUp(self); self.server = ui.server(self.home, 0); self.addCleanup(self.server.server_close); self.addCleanup(self.server.shutdown)

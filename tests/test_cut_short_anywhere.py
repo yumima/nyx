@@ -17,22 +17,25 @@ class Watched:
         return self.db.execute(words, *given)
 
 
-def watched(n):
-    """In the child alone: from here on this program is killed at its n-th point."""
+def watched(n, acts):
+    """In the child alone: from here on this program is killed at its n-th point: each write to the record and to the ledger, and before and after each of `acts`, (a module, the name of what acts outside in it)."""
     left = [n]
     def point():
         left[0] -= 1
         if left[0] == 0: os.kill(os.getpid(), signal.SIGKILL)
-    opened, append, act = state.State.__init__, ledger.append, connectors.act
+    opened, append = state.State.__init__, ledger.append
     def init(self, path): opened(self, path); self.db = Watched(self.db, point)
     def added(*given): point(); return append(*given)
-    def acted(*given):
-        point(); result = act(*given); point()
-        return result
-    state.State.__init__, ledger.append, connectors.act = init, added, acted
+    def watching(act):
+        def acted(*given, **named):
+            point(); result = act(*given, **named); point()
+            return result
+        return acted
+    state.State.__init__, ledger.append = init, added
+    for module, name in acts: setattr(module, name, watching(getattr(module, name)))
 
 
-def killed_at(n, do):
+def killed_at(n, do, acts=((connectors, "act"),)):
     """Do it in a program of its own that is killed at its n-th point: True when it was, False when it ended before that."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)   # the fixture's page has a thread, and the child uses none of it
@@ -40,7 +43,7 @@ def killed_at(n, do):
     if child == 0:
         code = 1
         try:
-            watched(n); do(); code = 0
+            watched(n, acts); do(); code = 0
         except BaseException:
             traceback.print_exc(); sys.stderr.flush()
         finally:

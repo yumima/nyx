@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A link that leads out of Nyx opens in the owner's browser, and Nyx's own window stays with Nyx: it has no way back."""
-import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest
+import functools, os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import desktop, ui
@@ -52,8 +52,33 @@ def hidden(folder, *words):
     return ["env", "-i", f"PATH={os.environ['PATH']}", f"HOME={folder}", f"XDG_RUNTIME_DIR={run}", "GDK_BACKEND=x11", "NO_AT_BRIDGE=1", "GIO_USE_VFS=local", "dbus-run-session", "--", "xvfb-run", "-a", "-s", "-screen 0 1600x1000x24 -extension GLX", *words]
 
 
+NO_WINDOW = "no window can be started here: it needs GTK with WebKit, xvfb-run and dbus-run-session, and a place that lets a screen start"
+SCREEN = "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk; print('screen', Gtk.init_check([])[0])"   # a screen and nothing of Nyx: a fault of Nyx is never the reason why a test is skipped
+
+
+@functools.lru_cache(maxsize=None)
 def reaches():
-    return bool(shutil.which("xvfb-run") and shutil.which("dbus-run-session")) and subprocess.run([sys.executable, "-c", "import gi, ctypes; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); ctypes.CDLL('libXtst.so.6')"], capture_output=True).returncode == 0
+    """Can a window be started here? The programs it needs are there, and a screen does come up: a room that lets no program listen has them all and no screen. One that is only slow counts as there."""
+    if not (shutil.which("xvfb-run") and shutil.which("dbus-run-session")) or subprocess.run([sys.executable, "-c", "import gi, ctypes; gi.require_version('Gtk', '3.0'); gi.require_version('WebKit2', '4.1'); ctypes.CDLL('libXtst.so.6')"], capture_output=True).returncode: return False
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        try: return "screen True" in subprocess.run(hidden(folder, sys.executable, "-c", SCREEN), capture_output=True, text=True, timeout=60).stdout
+        except subprocess.TimeoutExpired: return True
+
+
+class Starts(unittest.TestCase):
+    """Whether a window can be started is found by starting one. No screen is needed here: what starts it is replaced."""
+    def told(self, *words, slow=False):
+        real = subprocess.run
+        def ran(given, **how):
+            if given == ["the screen"]:
+                if slow: raise subprocess.TimeoutExpired(given, how["timeout"])
+                return real([sys.executable, "-c", *words], **how)
+            return subprocess.CompletedProcess(given, 0)   # the parts it needs are there, on any computer
+        with unittest.mock.patch.object(shutil, "which", lambda name: name), unittest.mock.patch.object(subprocess, "run", ran), unittest.mock.patch.dict(globals(), hidden=lambda folder, *given: ["the screen"]): return reaches.__wrapped__()
+    def test_no_window_is_said_to_start_where_no_screen_does(self):
+        self.assertIs(self.told("print('screen False')"), False); self.assertIs(self.told("raise SystemExit(1)"), False)
+    def test_where_a_screen_starts_the_tests_run(self): self.assertIs(self.told("print('screen True')"), True)
+    def test_a_computer_that_is_only_slow_skips_nothing(self): self.assertIs(self.told(slow=True), True)
 
 
 class LinksOut(unittest.TestCase):
@@ -66,7 +91,7 @@ class LinksOut(unittest.TestCase):
         self.assertIn('target="_blank"', ui.OUT); text = (ROOT / "ui.py").read_text()
         self.assertEqual(text.count("noreferrer"), 1)   # said once, in OUT, which every link out carries
         for link in re.findall(r'<a [^>]*href="\{e\((?:address|item\["ref"\]|one\["ref"\]|need\["place"\]|told\["place"\]|hand\["address"\]|unsure\["place"\])\)\}"[^>]*>', text): self.assertIn("{OUT}", link)
-    @unittest.skipUnless(reaches(), "needs GTK with WebKit, xvfb-run and dbus-run-session")
+    @unittest.skipUnless(reaches(), NO_WINDOW)
     def test_the_real_window_stays_with_nyx(self):
         for blank in ("", ui.OUT):   # a link that asks for a tab of its own, and one that does not
             with tempfile.TemporaryDirectory() as folder:
@@ -74,13 +99,13 @@ class LinksOut(unittest.TestCase):
                 done = subprocess.run(hidden(folder, sys.executable, str(script), str(ROOT), folder, blank), capture_output=True, text=True, timeout=60)
                 self.assertIn("stays True", done.stdout, done.stderr[-600:]); self.assertIn("opened True outside asked 0", done.stdout)
 
-    @unittest.skipUnless(reaches(), "needs GTK with WebKit, xvfb-run and dbus-run-session")
+    @unittest.skipUnless(reaches(), NO_WINDOW)
     def test_a_program_just_started_has_the_systems_own_window(self):   # with nothing of it loaded before, as nyx desktop starts: a part whose version nobody named took the wrong one, and a browser's window came up instead
         with tempfile.TemporaryDirectory() as folder:
             done = subprocess.run(hidden(folder, sys.executable, "-c", f"import sys; sys.path.insert(0, {str(ROOT)!r}); import desktop; print('has it', desktop.toolkit() is not None)"), capture_output=True, text=True, timeout=30)
             self.assertIn("has it True", done.stdout, done.stderr[-600:]); self.assertNotIn("Warning", done.stderr)
 
-    @unittest.skipUnless(reaches(), "needs GTK with WebKit, xvfb-run and dbus-run-session")
+    @unittest.skipUnless(reaches(), NO_WINDOW)
     def test_the_screen_nobody_sees_has_no_glx(self):   # with it, the screen's own program crashes where the graphics card can't be reached, and no window comes up
         asks = "import ctypes; x = ctypes.CDLL('libX11.so.6'); x.XOpenDisplay.restype = ctypes.c_void_p; at = ctypes.c_void_p(x.XOpenDisplay(None)); a, b, c = ctypes.c_int(), ctypes.c_int(), ctypes.c_int(); print('screen', bool(at), 'glx', bool(at) and x.XQueryExtension(at, b'GLX', ctypes.byref(a), ctypes.byref(b), ctypes.byref(c)))"
         with tempfile.TemporaryDirectory() as folder:

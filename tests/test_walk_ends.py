@@ -3,10 +3,10 @@
 import http.server, pathlib, subprocess, sys, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import test_window_walked   # the module, not its class, whose walk would run here again
-from test_links_out import reaches
+from test_links_out import NO_WINDOW, reaches
 
 
-@unittest.skipUnless(reaches(), "needs GTK with WebKit, xvfb-run and dbus-run-session")
+@unittest.skipUnless(reaches(), NO_WINDOW)
 class Ends(unittest.TestCase):
     def serve(self, silent):
         """A page whose link leads to one that never stops working; with silent, no page is ever answered."""
