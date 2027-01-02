@@ -71,9 +71,9 @@ class Walk(Two):
         answer = conn.getresponse(); body = answer.read().decode(); conn.close()
         return (answer.status, body) if form or answer.status != 303 else self.ask(answer.headers["Location"], None, port, host)   # as a browser goes on
     def every_way(self, page, path):
-        """The ways on are the same whatever is shown: Nyx, the number of what needs the owner, and the details, whose tabs stand there once they are open."""
-        self.assertEqual((page.headers, [words for words, _, _ in page.entries]), (1, ["Nyx", "2 need you", *([] if page.tabs else ["Details"])]), path)
-        asked = [dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(where).query)) for _, where, _ in page.entries]; self.assertEqual([one.get("view") for one in asked], [None, "needs", *([] if page.tabs else ["details"])], path); self.assertNotIn("only", asked[1], path)
+        """The ways on are the same whatever is shown: Nyx, the number of what needs the owner, the details, whose tabs stand there once they are open, and the settings."""
+        self.assertEqual((page.headers, [words for words, _, _ in page.entries]), (1, ["Nyx", "2 need you", *([] if page.tabs else ["Details"]), "Settings"]), path)
+        asked = [dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(where).query)) for _, where, _ in page.entries]; self.assertEqual([one.get("view") for one in asked], [None, "needs", *([] if page.tabs else ["details"]), "settings"], path); self.assertNotIn("only", asked[1], path)
 
     def test_from_every_page_home_and_the_hood_are_one_step_away_and_no_link_leads_nowhere(self):
         waiting, seen, kinds, titles = collections.deque([("/", False)]), set(), collections.Counter(), {}
@@ -87,11 +87,12 @@ class Walk(Two):
             if framed:
                 self.assertEqual((page.headers, page.entries), (0, []), path); self.assertTrue(page.links, path); self.assertEqual({target for _, target in page.links}, {"_top"}, path)
             else:
-                self.every_way(page, path); self.assertTrue(page.title.endswith(" · Nyx"), path); hooded, adding = bool(page.tabs), query.get("view") == ["add"]
-                self.assertEqual(body.count('<form class="ask" method="post" action="/chief-ask"'), 0 if hooded or adding else 1, path); self.assertEqual([words for words, _, _ in page.tabs], TABS if hooded else [], path)
+                self.every_way(page, path); self.assertTrue(page.title.endswith(" · Nyx"), path); hooded, adding, setting = bool(page.tabs), query.get("view") == ["add"], query.get("view") == ["settings"]
+                self.assertEqual(body.count('<form class="ask" method="post" action="/chief-ask"'), 0 if hooded or adding or setting else 1, path); self.assertEqual([words for words, _, _ in page.tabs], TABS if hooded else [], path)
                 if hooded:
                     (on,) = [words for words, _, is_on in page.tabs if is_on]; self.assertEqual(ui.HOOD[ui.TABS[next(view for view, label in ui.HOOD.items() if label == page.title.split(" · ")[0])]], on, path)   # what a tab leads on to stands under it
                 elif adding: self.assertTrue(page.title.startswith("Open a project"), path)   # one thing to do, with nothing beside it
+                elif setting: self.assertTrue(page.title.startswith("Settings"), path)
                 elif "item" in query: self.assertTrue(page.title.startswith(service.title(service.item(self.home, query["item"][0]))[:20]), (path, page.title))
                 elif "ask" in query: self.assertTrue(page.title.startswith("A title"), (path, page.title))
                 elif not page.title.startswith(("A title", "New in")): self.assertIn(page.title.split(" · ")[0], ("Chat", "New task", "Needs you", "Done", "Launch", "Connections", "Team"), path)   # a home opens on the work that is under way
@@ -99,7 +100,7 @@ class Walk(Two):
             for where in [where for where, _ in page.links]: self.assertTrue(where.startswith(("/", "https://")), (path, where))
             waiting.extend([(where, False) for where, _ in page.links if where.startswith("/")] + [(where, True) for where in page.frames])
         reached = {(one.path, urllib.parse.parse_qs(one.query).get("view", [""])[0]) for one in map(urllib.parse.urlsplit, seen)}
-        self.assertLessEqual({("/", view) for view in ("", "add", "needs", "new", *ui.HOOD)} | {("/chief", "")}, reached)   # the walk went everywhere
+        self.assertLessEqual({("/", view) for view in ("", "add", "needs", "new", "settings", *ui.HOOD)} | {("/chief", "")}, reached)   # the walk went everywhere
         for part in ("item=", "box=job", "box=out", "commit=", "ask=", "part=talk", "only=another"): self.assertTrue([path for path in seen if part in path], part)
         self.assertGreater(len(titles), 12)
     def test_every_former_address_answers(self):

@@ -55,6 +55,7 @@ import service
 import state
 import suggest
 import typed as typed_in
+import version
 
 # One small figure for each kind of actor, the same as in the README's pictures; a page uses one by its name.
 FIGURES = '<svg class="figures" width="0" height="0" aria-hidden="true"><defs><symbol id="person" viewBox="0 0 32 32"><circle class="flat" cx="16" cy="10.5" r="6.5"/><path class="flat" d="M3.5,30 C3.5,22 9.5,19 16,19 C22.500,19 28.5,22 28.5,30 z"/></symbol><symbol id="robot" viewBox="0 0 32 32"><path class="line" d="M16,7 V3.5"/><circle class="flat" cx="16" cy="3" r="2.2"/><rect class="flat" x="1.5" y="13.5" width="4" height="7" rx="2"/><rect class="flat" x="26.5" y="13.5" width="4" height="7" rx="2"/><rect class="flat" x="5" y="7" width="22" height="20" rx="7"/><circle class="eye" cx="11.8" cy="15.5" r="2.8"/><circle class="eye" cx="20.2" cy="15.5" r="2.8"/><path class="mark thin" d="M12,21.5 q4,2.6 8,0"/></symbol><symbol id="chief" viewBox="0 0 32 32"><path class="flat" d="M8,7 L10.5,1.5 L16,5 L21.5,1.5 L24,7 z"/><rect class="flat" x="1.500" y="14.5" width="4" height="7" rx="2"/><rect class="flat" x="26.5" y="14.5" width="4" height="7" rx="2"/><rect class="flat" x="5" y="8" width="22" height="20" rx="7"/><circle class="eye" cx="11.8" cy="16.5" r="2.8"/><circle class="eye" cx="20.2" cy="16.5" r="2.8"/><path class="mark thin" d="M12,22.5 q4,2.6 8,0"/></symbol><symbol id="shield" viewBox="0 0 32 32"><path class="flat" d="M16,2.5 L27.5,7 V15 C27.5,22.5 22.5,27.5 16,30 C9.5,27.5 4.500,22.5 4.500,15 V7 z"/><path class="mark" d="M10.5,16 l4,4 l7.5,-8.5"/></symbol><symbol id="core" viewBox="0 0 32 32"><path class="line" d="M11,3 V8 M16,3 V8 M21,3 V8 M11,24 V29 M16,24 V29 M21,24 V29 M3,11 H8 M3,16 H8 M3,21 H8 M24,11 H29 M24,16 H29 M24,21 H29"/><rect class="flat" x="7" y="7" width="18" height="18" rx="4"/><rect class="eye" x="12" y="12" width="8" height="8" rx="2"/></symbol><symbol id="window" viewBox="0 0 32 32"><rect class="flat" x="2.5" y="5" width="27" height="22" rx="5"/><rect class="eye" x="5.500" y="12" width="21" height="12" rx="2.5"/><circle class="eye" cx="7.5" cy="8.6" r="1.3"/><circle class="eye" cx="11.5" cy="8.6" r="1.3"/></symbol><symbol id="prompt" viewBox="0 0 32 32"><rect class="flat" x="2.5" y="5" width="27" height="22" rx="5"/><path class="mark mid" d="M9,12.5 l5,3.5 l-5,3.5 M17,20 h6"/></symbol><symbol id="branch" viewBox="0 0 32 32"><path class="line" d="M9,10 V22 M23,13 C23,19 9,16 9,22"/><circle class="flat" cx="9" cy="7" r="3.8"/><circle class="flat" cx="9" cy="25" r="3.8"/><circle class="flat" cx="23" cy="10" r="3.8"/></symbol><symbol id="globe" viewBox="0 0 32 32"><circle class="line" cx="16" cy="16" r="12.5"/><ellipse class="line" cx="16" cy="16" rx="5.5" ry="12.5"/><path class="line thin" d="M4,16 H28 M6,9.5 H26 M6,22.5 H26"/></symbol></defs></svg>'
@@ -140,7 +141,7 @@ input.secret { -webkit-text-security: disc; } pre.copy { user-select: all; } .ha
 .ask label { display: flex; flex-direction: column; gap: .3rem; } .judge { flex-wrap: wrap; } .judge .why { display: flex; flex: 1; gap: .4rem; align-items: center; } details { margin: .6rem 0; } summary::marker { color: var(--wire); }
 body.home { display: flex; flex-direction: column; height: 100vh; } body.home > .said { margin: 0; border-radius: 0; }
 .desk { flex: 1; min-height: 0; display: grid; grid-template-columns: 264px minmax(0, 1fr); } .desk.three { grid-template-columns: 264px minmax(0, 1fr) minmax(0, 1.1fr); } .desk > * { min-width: 0; min-height: 0; }
-.side { display: flex; flex-direction: column; background: var(--band); border-right: 1px solid var(--line); } .side header { gap: .4rem; min-height: 3.25rem; padding: .5rem .75rem 0; border: 0; } .side nav { flex: 1; min-height: 0; overflow-y: auto; border: 0; } .foot { display: flex; flex: none; justify-content: space-between; align-items: center; gap: .5rem; padding: .4rem .5rem; } .side > input, .side > label { display: none; } .side p.stopped { margin: .25rem .75rem .75rem; font-size: var(--t-s); font-weight: 400; overflow-wrap: anywhere; }
+.side { display: flex; flex-direction: column; background: var(--band); border-right: 1px solid var(--line); } .side header { gap: .4rem; min-height: 3.25rem; padding: .5rem .75rem 0; border: 0; } .side nav { flex: 1; min-height: 0; overflow-y: auto; border: 0; } .foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .4rem .5rem; } .foot form { margin-left: auto; } .side > input, .side > label { display: none; } .side p.stopped { margin: .25rem .75rem .75rem; font-size: var(--t-s); font-weight: 400; overflow-wrap: anywhere; }
 .side .apps { margin: 0 0 .5rem; } .apps > summary { display: flex; align-items: center; gap: .5rem; list-style: none; } .apps > summary::-webkit-details-marker { display: none; } .apps > summary::after { content: ""; padding: .17rem; margin: -.2rem .15rem 0 auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .side a.new, .side a.talk { display: flex; align-items: center; gap: .6rem; font-weight: 500; } .side a svg.i { flex: none; fill: none; stroke: var(--soft); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .side h3 { margin: 1.25rem .75rem .35rem; font-weight: 500; } .finished { margin: 1rem 0 0; } .finished > summary { display: flex; align-items: center; gap: .4rem; padding: .35rem .75rem; border-radius: var(--r-s); list-style: none; color: var(--soft); } .finished > summary::-webkit-details-marker { display: none; } .finished > summary:hover { background: var(--pill); } .finished > summary h3 { margin: 0; padding: 0; } .finished > summary::after { content: ""; padding: .15rem; margin-left: auto; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); } .finished[open] > summary::after { transform: rotate(45deg); }
@@ -155,7 +156,7 @@ body.home { display: flex; flex-direction: column; height: 100vh; } body.home > 
 .work article { overflow: visible; max-width: 47.5rem; margin: 0 auto; padding: 2rem 1.75rem; } .work h2:first-child { font-size: var(--t-xl); line-height: 1.35; }
 .desk aside { display: flex; flex-direction: column; overflow: hidden; padding: .9rem 1.25rem; background: var(--band); border-left: 1px solid var(--line); } .desk aside pre { flex: 0 1 auto; min-height: 0; margin: 0; padding: .25rem 0; border: 0; overflow: auto; } .change span { min-width: 100%; padding: 0 .5rem; } .change .add { background: color-mix(in srgb, var(--ok) 11%, transparent); } .change .cut { background: color-mix(in srgb, var(--bad) 10%, transparent); } .change .of { margin-top: .75rem; color: var(--ink); font-weight: 600; } .change .at { color: var(--soft); }
 .changes { min-height: 0; overflow: auto; } .changes .file { margin: 0 0 .75rem; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); overflow: clip; } .changes .file > summary { position: sticky; top: 0; display: flex; gap: .75rem; justify-content: space-between; padding: .4rem .7rem; background: var(--card); font-size: var(--t-s); } .changes .file > summary b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; } .changes .file > summary small { flex: none; } .desk aside .changes pre { max-height: none; background: none; } .change span[data-n]::before { content: attr(data-n); display: inline-block; width: 2.6rem; margin-right: .6rem; text-align: right; color: var(--soft); opacity: .7; } aside.shut .changes { display: none; }
-.at-it .step, .seen { margin-top: .5rem; } .seen { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; } .seen form { margin: 0; } .warns { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: var(--r-m); background: color-mix(in srgb, var(--bad) 7%, transparent); } .warns p { margin: 0 0 .5rem; } .part .switch { display: flex; gap: .75rem; align-items: center; margin-top: .75rem; } .part .switch p { margin: 0; }
+.at-it .step, .seen { margin-top: .5rem; } .seen { display: flex; flex-wrap: wrap; gap: .5rem .75rem; align-items: center; } .seen form { margin: 0; } .warns { margin: 0 0 1.25rem; padding: .8rem 1rem; border: 1px solid color-mix(in srgb, var(--bad) 40%, transparent); border-radius: var(--r-m); background: color-mix(in srgb, var(--bad) 7%, transparent); } .warns p { margin: 0 0 .5rem; } .part .switch { display: flex; gap: .75rem; align-items: center; margin-top: .75rem; } .part .switch p { margin: 0; } .settings { max-width: 46rem; } .settings .part { margin: 0 0 1rem; } .settings pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .desk aside h3 { flex: none; display: flex; justify-content: space-between; align-items: center; margin: 0 0 .5rem; font-size: var(--t-m); } a.fold { display: flex; flex: none; padding: .4rem; margin: -.4rem -.65rem -.4rem auto; border-radius: var(--r-s); color: var(--soft); } a.fold svg { flex: none; fill: none; stroke: currentColor; stroke-width: 1.4; } a.fold[aria-expanded=true] path { stroke-width: 5; stroke-opacity: .45; }
 .desk.three:has(> aside.shut) { grid-template-columns: 264px minmax(0, 1fr) 3.25rem; } .desk aside.shut { padding-left: .5rem; } aside.shut pre, aside.shut h3 span { display: none; } ul.steps { list-style: none; margin: .25rem 0 .75rem; padding: 0 0 0 .9rem; border-left: 1px solid var(--line); font-size: var(--t-s); } ul.steps li { margin: .2rem 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--soft); } ul.steps b { font-weight: 500; color: var(--ink); }
 .apps { position: relative; margin: .25rem 0; } .apps > summary { padding: .4rem .75rem; border-radius: var(--r-s); font-weight: 600; overflow-wrap: anywhere; } .apps > .strip { position: absolute; z-index: 2; right: 0; min-width: 100%; } .apps .count { padding: 0 .5rem; border-radius: 1rem; background: var(--gold); color: var(--on-gold); font-size: var(--t-s); font-weight: 600; } .strip a.begins { margin-top: .3rem; border-top: 1px solid var(--line); border-radius: 0 0 var(--r-s) var(--r-s); }
@@ -217,7 +218,7 @@ html:has(> body.talk) { height: 100%; } body.talk { display: flex; flex-directio
   a, summary, button, select, input[type=text], input[type=datetime-local], .judge label { min-height: 2.5rem; } a, summary { padding: .55rem 0; } header a.tab, .hood a.tab, .foot a.tab { padding: .55rem .6rem; } a.yours { top: .4rem; padding: .55rem .8rem; } a.go { padding: .55rem 1rem; }
   .ask textarea, .judge input[type=text], input[type=datetime-local] { width: 100%; min-width: 0; max-width: 100%; } .ask, .judge { max-width: 100%; } .judge .why { flex: 1 1 100%; flex-direction: column; align-items: stretch; } .ties tr:has(th) { display: none; } }
 @media (max-width: 699px) { .work .ways:not(.wanted .ways, .hand .ways) { position: static; box-shadow: none; } .mid:has(> .fresh) > .ask { width: auto; margin: 0 1rem; border-width: 1px; border-radius: 1rem; } body.home { height: auto; min-height: 100vh; } .desk, .desk.three { display: flex; flex-direction: column; } .mid { flex: 1; } .mid iframe { min-height: 16rem; } .mid > .ask { position: sticky; bottom: 0; width: 100%; max-width: none; margin: 0; border-width: 1px 0 0; border-radius: 0; box-shadow: none; } .begin { padding-top: 2rem; } .way-of { gap: 0; } .work article { padding: 1.25rem 1rem; } .mid > .ask textarea { min-height: 1.6rem; font-size: 1rem; } .desk aside { border-top: 1px solid var(--line); }
-  .side { flex-flow: row wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); } .side header { flex: 1 1 auto; min-width: 0; padding: .5rem .75rem; } .foot { flex: 0 0 auto; margin-left: auto; padding: .5rem .75rem .5rem 0; border: 0; } .side nav, .side > label { flex: 0 0 100%; box-sizing: border-box; order: 1; } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: ""; padding: .17rem; margin-left: auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+  .side { flex-flow: row wrap; align-items: center; border-right: 0; border-bottom: 1px solid var(--line); } .side header { flex: 1 1 auto; min-width: 0; padding: .5rem .75rem; } .foot { flex: 0 0 auto; margin-left: auto; padding: .5rem .75rem .5rem 0; border: 0; } .foot { max-width: 100%; box-sizing: border-box; } .settings .switch { flex-wrap: wrap; } .side nav, .side > label { flex: 0 0 100%; box-sizing: border-box; order: 1; } .side nav { display: none; } .side > input { display: block; position: absolute; opacity: 0; } .side > label { display: flex; align-items: center; min-height: 2.5rem; padding: 0 1.25rem; font-weight: 600; cursor: pointer; } .side > label::after { content: ""; padding: .17rem; margin-left: auto; border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
   .side > input:checked ~ nav { display: block; } .side > input:focus-visible + label { outline: 2px solid var(--tint); outline-offset: -2px; } }
 button:active, summary:active { opacity: .5; } a:not(nav a):not(.strip a):not(.tab):not(.chip):not(:has(button:active)):active { opacity: .5; }
 a, button, summary { transition: opacity 0s .4s, box-shadow 0s .4s, transform .16s cubic-bezier(.23, 1, .32, 1); } a:active, button:active, summary:active { transition-delay: 0s; } nav a:active, .strip a:active, a.tab:active, a.chip:active { box-shadow: inset 0 0 0 99rem rgb(128 128 128 / .3); }
@@ -1978,7 +1979,7 @@ WORDS = '<svg class="i" width="16" height="16" viewBox="0 0 16 16" aria-hidden="
 
 
 def side(token, now, inbox, chosen, app, found, work, on=""):
-    """The left column of an application's home: `brand`, which application, a new asking, its chief, its work in groups, and at its foot the way to the details and the button that stops everything. `chosen` is the application every link names, or "", `found` every
+    """The left column of an application's home: `brand`, which application, a new asking, its chief, its work in groups, and at its foot the ways to the details and to the settings and the button that stops everything. `chosen` is the application every link names, or "", `found` every
     application as service.projects tells of it, `work` what `pieces` tells, or None where it can't be read, and `on` the entry that is open: "new", "chief", "done" or a piece."""
     def to(**more): return e("/?" + urllib.parse.urlencode({"only": app, **more}))
     def entry(one):
@@ -1997,7 +1998,7 @@ def side(token, now, inbox, chosen, app, found, work, on=""):
     mine = next((one for one in found if one["name"] == app), None)
     wrong = [] if work is None else [UNLISTED] if mine is None else [f"Paused: nothing is built, sent or asked. To go on, in a terminal: nyx resume {app}" if mine["stop"] and mine["name"] in now["alone"] and not now["stop"] else f'Paused: {mine["stop"]}' if mine["stop"] else "", mine["problem"], ALL_OFF if mine["on"] == 0 else ""]   # said only while it is so: nothing here goes on before that is mended
     return (f'<div class="side"><header>{brand(now, inbox, chosen)}</header><input type="checkbox" id="work" aria-label="Show the work"><label for="work">Work of {e(app)}</label><nav aria-label="Work">{choice(found, "", app, True)}{"".join(f"<p class=stopped>{e(line)}</p>" for line in wrong if line)}'
-            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "links" else ""}" href="{to(view="links")}">{TIES}Connections</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{halting(token, now, app)}</div></div>')
+            f'<a class="new{" on" if on == "new" else ""}" href="{to(view="new")}">{PLUS}New task</a><a class="talk{" on" if on == "chief" else ""}" href="{e(chief_at(app))}">{WORDS}Chat</a><a class="talk{" on" if on == "launch" else ""}" href="{to(view="launch")}">{ROCKET}Launch</a><a class="talk{" on" if on == "links" else ""}" href="{to(view="links")}">{TIES}Connections</a><a class="talk{" on" if on == "team" else ""}" href="{to(view="team")}">{PEOPLE}Team</a>{drawn}</nav><div class="foot">{DETAILS}{SETTINGS}{halting(token, now, app)}</div></div>')
 
 
 def cannot(home, app):
@@ -2098,6 +2099,8 @@ class Beside:
         self.tab = "agents"   # the tab of the details that was open last
         self.asked = {}   # for each application, the last asking of its chief: its turn holds the answer before anything of it is written down
         self.sent = collections.OrderedDict()   # the last forms sent to a chief, each with its Press
+        self.runs = None   # the version this program runs, read when it was started: an update may put another in its place
+        self.looks, self.unnoted = False, ""   # is a newer version being looked for, and why what the last look found was not kept
 
     def go(self, work):
         """Do this in a thread of its own."""
@@ -2105,6 +2108,29 @@ class Beside:
         with self.starting:   # two buttons may be answered at once
             thread.start()
             self.started = [one for one in self.started if one.is_alive()] + [thread]
+
+    def look(self):
+        """Look for a newer version, unless that is under way: an Event that is set once it is over, or None where nothing was begun."""
+        with self.turn:
+            if self.looks:
+                return None
+            self.looks = True
+        over = threading.Event()
+        def looking():
+            try:
+                failed, kept = version.look(self.home)
+                self.unnoted = "" if kept else version.unnamed(failed) or "what was found could not be written down"
+            except Exception as error:   # said where the owner looks, not lost with the thread
+                self.unnoted = f"it ended on {type(error).__name__}"
+            finally:
+                self.looks = False
+                over.set()
+        try:
+            self.go(looking)
+        except RuntimeError:
+            self.looks, self.unnoted = False, NOT_BEGUN
+            return None
+        return over
 
     def ask(self, app, asking):
         """Have an application's chief answer. False where this computer can't start the work: then the asking is ended as stopped, and the right to ask is let go."""
@@ -2619,6 +2645,51 @@ def project(about, needs, drafts, made=(), start=None, kinds=(), inbox=()):
             + readiness(kinds) + (asking() if start is not None else "") + "</section></div>")
 
 
+def version_part(home, token, beside, looking):
+    """Which version runs, when a newer one was last looked for and what came of it, and what is new in the newest one that is known. It asks no network: its button does."""
+    now, (tag, words), note = version.running(), version.newer(), version.kept(home)
+    runs, unnoted = beside and beside.runs or now, beside.unnoted if beside else ""
+    def named(one):
+        return f"Nyx {e(one.version[1:])}"
+    day = time.strftime("%b %d %Y", time.localtime(runs.at)) if runs.at else ""
+    if not runs.version:
+        here = "Which version this is can&#x27;t be told: this copy of Nyx holds none."
+    elif runs.ahead:
+        here = f"This is newer than {named(runs)}" + (f", which is of {day}." if day else ".")
+    else:
+        here = f"This is {named(runs)}" + (f", of {day}." if day else ".")
+    if runs.commit and now.commit and now.commit != runs.commit:   # where git doesn't tell, nothing is said
+        placed = "Another copy of Nyx" if not now.version else f"A copy newer than {named(now)}" if now.ahead else named(now)
+        here += f" {placed} is in place now. It runs once Nyx is closed and opened again."
+    if looking:
+        looked = '<span class="dot busy"></span>Looking for a newer version.'
+    elif unnoted:
+        looked = f"Whether a newer version is out is not known: {e(unnoted)}."
+    elif note is None:
+        looked = "Nyx has not looked for a newer version yet."
+    elif note.get("unread"):
+        looked = "When Nyx last looked for a newer version can&#x27;t be read."
+    elif note["failed"]:
+        looked = f'Nyx could not ask whether a newer version is out, {moment(note["at"])}: {e(note["failed"])}.'
+    elif tag:
+        looked = f'Nyx last looked {moment(note["at"])}.'
+    else:
+        looked = f'No newer version was out when Nyx last looked, {moment(note["at"])}.'
+    news = (f'<p><b>Nyx {e(tag[1:])} is out.</b></p><details open><summary>What is new in {e(tag[1:])}</summary>'
+            f'<pre class="said" tabindex="0">{e(words or "Its maker wrote nothing about it.")}</pre></details>') if tag else ""
+    return f'<p>{here}</p><p role="status">{looked}</p>{news}{"" if looking else button("look-newer", token, "Check now")}'
+
+
+def settings(home, token, now, inbox, only, said, beside):
+    """What holds for all of Nyx, whichever application is open."""
+    looking = beside.looks if beside else False   # before what it finds is read: of a look that ends meanwhile the page says that it is under way, and asks again
+    told = f'<div class="said" role="status">{e(said)}</div>' if said else ""
+    return (f'{begins(("Settings",), renews(5) if looking else "")}{FIGURES}{header_bar(token, now, inbox, only)}<div class="wide settings"><h2>Settings</h2>'
+            f'<p class="meta">These hold for all of Nyx, whichever project is open.</p>{told}'
+            f'<section class="part"><h3>Version and updates</h3>{version_part(home, token, beside, looking)}</section>'
+            f'<section class="part"><h3>While the window is closed</h3>{staying(home, token, "")}</section></div></html>')
+
+
 def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out="", commit="", ask="", only="", beside=None, did="", about="", change="", begin="", job="", within=None):
     """The whole page: its details, or an application's home. `did` and `about` name the last answer given and the item it was given to, and `said` is what came of it. With `only`, an application's name, every view shows that application alone, and every link and
     form of the page carries the name on, so it stays chosen until the owner chooses another; the menu of the applications names its own. `beside` is the
@@ -2628,7 +2699,10 @@ def page(home, token, chosen="", said="", box=("", ""), view="", port=None, out=
         now, inbox = service.status(once), service.needs(once)
         if only:
             service.chosen(once, only)   # a name nothing is known by is refused here, before anything is read for it
-        view = view if view in (*HOOD, *AT_HOME, "add") else "pipeline" if any(box) or said and not (chosen or ask) else ""   # what a button of the pipeline answered is said there
+        view = view if view in (*HOOD, *AT_HOME, "add", "settings") else "pipeline" if any(box) or said and not (chosen or ask) else ""   # what a button of the pipeline answered is said there
+        if view == "settings":
+            drawn = settings(once, token, now, inbox, only, said, beside)
+            return keep_chosen(drawn, only) if only else drawn
         if view in HOOD or view == "add":
             drawn = under_hood(once, token, now, inbox, said, box, view, port, out, commit, only, doing, within)
             return keep_chosen(drawn, only) if only else drawn
@@ -2681,11 +2755,12 @@ def halting(token, now, app=""):
 
 
 DETAILS = '<a class="tab" href="/?view=details">Details</a>'   # it opens the tab that was open last
+SETTINGS = '<a class="tab" href="/?view=settings">Settings</a>'
 
 
 def header_bar(token, now, inbox, app="", tabs=""):
-    """The one row at the top of every page but an application's home, where the left column holds the same: `brand`, then `tabs` or the way to them, and the button that stops everything."""
-    return f'<header>{brand(now, inbox, app)}{tabs or DETAILS}{halting(token, now)}</header>'
+    """The one row at the top of every page but an application's home, where the left column holds the same: `brand`, then `tabs` or the way to them, the way to the settings, and the button that stops everything."""
+    return f'<header>{brand(now, inbox, app)}{tabs or DETAILS}{SETTINGS}{halting(token, now)}</header>'
 
 
 def bar(home, token):
@@ -4026,7 +4101,12 @@ def handler(home, token, port, beside, window=None, door="", base=""):
                 if not who:
                     return self.lost(403, "refused: this computer has no owner yet", "")
                 said, ok = ops.stay_on(home, pathlib.Path(__file__).with_name("nyx.py"), form.get("on") == "yes")
-                return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": form.get("app", ""), "view": "launch", "said": said if ok else f"Not changed: {said}"}))
+                there = {"only": form["app"], "view": "launch"} if form.get("app") else {"view": "settings"}   # back to where it was pressed: the settings name no application
+                return self.send(303, "", location="/?" + urllib.parse.urlencode({**there, "said": said if ok else f"Not changed: {said}"}))
+            elif self.path == "/look-newer":   # the one press by which the page asks for a newer version; it installs nothing
+                if begun := beside.look():
+                    begun.wait(1.5)   # most are over by then; of one that is not, the page says so and asks again
+                return self.send(303, "", location="/?view=settings")
             elif self.path == "/voice":   # its owner's switch for talking with the chief
                 import voice   # here, not at the top: it reads the modules this one does
                 result = voice.switch(home, form.get("name", "") if form.get("on") == "yes" else "", who)
@@ -4169,6 +4249,7 @@ def server(home, port=0, window=None):
     a script in the browser (a service worker) that sees every address asked there, the next start's key too, before Nyx does. `window` is what the page may ask of the window of `nyx desktop` it is shown in."""
     made = http.server.ThreadingHTTPServer(("127.0.0.1", port), http.server.BaseHTTPRequestHandler)
     made.beside = Beside(home)   # whoever ends the server ends this too
+    made.beside.runs = version.running()
     if window:
         window.beside = made.beside
     made.door, made.base = secrets.token_urlsafe(32), "/" + secrets.token_hex(16)

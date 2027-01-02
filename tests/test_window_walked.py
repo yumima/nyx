@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Everything the page offers is pressed, in Nyx's real window with a real mouse, on sample data: each link, fold and button of each page. What a person finds with one press is to be found here first."""
-import json, os, pathlib, signal, subprocess, sys, tempfile, threading, time, unittest
+import json, os, pathlib, signal, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
-import run, ui
+import run, ui, version
 from test_links_out import hidden, reaches
 from test_page_reads_once import Kept
 OUTSIDE = ["https://code.example/o/r/pull/1", "https://social.example/@me/1"]
@@ -32,6 +32,7 @@ class Walked(Kept):
         def more(st):
             st.add_item("hub", "example", "fix", "pull-request", {"title": "a change at its code host", "branch": "nyx/fix-0", "commit": "1" * 40}, ()); st.set_item("hub", run.HELD, "kept by the test", ref=OUTSIDE[0])
             st.add_item("gone", "example", "post", "outbox", {"text": "a post that is out"}, ()); st.set_item("gone", run.DONE, "posted", ref=OUTSIDE[1])
+        empty = self.root / "no copy of Nyx"; empty.mkdir(); there = unittest.mock.patch.object(version, "HERE", empty); there.start(); self.addCleanup(there.stop)   # every button is pressed, the one that looks for a newer version too: it asks nobody from here
         self.record(more); server = ui.server(self.home, 0); self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         told, shown = walk(f"http://127.0.0.1:{server.server_address[1]}{server.base}#{server.door}", mode, "/", "/?only=example&view=done", "/?only=example&item=gone")
         self.assertTrue(told, shown)
