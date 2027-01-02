@@ -388,7 +388,7 @@ class Session:
             now = service.status(home, self.app)
             for app, about in now["applications"].items():
                 say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
-                for line in service.ended_lines(about):
+                for line in [*service.waits_lines(about), *service.ended_lines(about)]:
                     say(f"    {line}")
         elif name == "ready" and not rest:
             certain = self.app is None or service.unlisted(service.run.applications(home), self.app)   # as `nyx ready` says it, also of one no longer listed

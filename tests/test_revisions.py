@@ -216,6 +216,19 @@ class Revisions(Fixture):
             did = service.approve(self.home, found["id"], found["fingerprint"], "the-owner"); told = service.came(self.home, "approve", found["id"], f"{did['result']}: {did['reason']}")
             self.assertEqual((told["tone"], told["done"]), ("soon", "Your yes is kept.")); self.assertIn("adds this revision once code.example answers", told["next"]); self.assertFalse(self.need()["yours"])
         self.flow(self.engine()); self.revised(first)
+    def test_a_revision_of_a_proof_waits_while_the_main_branchs_own_tests_fail(self):
+        def adds(app, job, brief, inputs, folder): (pathlib.Path(folder) / "tests").mkdir(exist_ok=True); (pathlib.Path(folder) / "tests/test_new.txt").write_text("new\n"); return "added a test"
+        self.flow(adds); (self.item,) = service.inbox(self.home); self.assertIn("open for the authority", self.item["reason"]); self.assertEqual(self.item["content"]["paths"], ["tests/test_new.txt"]); first = self.item["content"]["commit"]; self.ask()
+        self.settings("[jobs.fix]", "[jobs.fix]\nproof = true"); real, runs, began = run.on_main, [], time.time()
+        def counted(*given): runs.append(given); return real(*given)
+        def later(hours):
+            with unittest.mock.patch.object(run.time, "time", lambda: began + hours * 3600): self.flow(self.engine())
+        words = "not revised yet: the main branch's own tests don't all pass on commit "
+        with unittest.mock.patch.object(run, "on_main", counted):
+            self.flow(self.engine()); self.assertEqual(len(runs), 1); self.assertIn(words, self.now()["reason"])
+            later(1); told = len(service.timeline(self.home, self.item["id"])); later(2)
+            self.assertEqual((len(runs), self.started), (1, [])); self.assertIn(words, self.now()["reason"]); self.assertEqual(len(service.timeline(self.home, self.item["id"])), told)   # said once
+            later(25); self.assertEqual((len(runs), self.started, self.rounds()[-1]["stands"]), (2, [], "asked")); self.as_before(first)
     def test_a_merge_after_a_revision_counts_one_right(self):
         first = self.begun(); self.flow(says); self.revised(first); self.host.pulls[0].update(state="closed", merged_at="2030-01-01T00:00:00Z")
         self.flow(says); self.assertEqual(self.now()["status"], "done"); self.assertEqual(service.records(self.home)[("example", "fix")]["right"], 1)

@@ -900,7 +900,7 @@ def revised(home, st, application, job_name, engines, host, id):
     if not why:
         action, now = question(home, st, application, item)
         decision = guard.decide(action, config, now)   # as it is: what could not be proposed now is not done again
-        why = "" if decision.allowed else decision.reason
+        why = red(home, st, application, job_name) if decision.allowed else decision.reason
     if why:
         not_revised(st, item, who, why)
         if st.news(f"revise-why/{id}", why):
@@ -1754,6 +1754,8 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
             record(home, app=app, job=job_name, stage="sense", result="skipped", reason=unread[-1])
     if not new:
         return "; ".join(["nothing new", *unread])
+    if waits := red(home, st, application, job_name):   # before the ledger says that anything was read: its last line of the job is what the page shows
+        raise Red(waits)
     if any("tests" in one for one in new):
         barred = live(host, config) or ("" if allowed(host, app) else f"the owner hasn't let this application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
         if barred:   # the tests alone are left out: what else the job was given is done, and it is told what it can't know
@@ -2783,6 +2785,41 @@ def side_by_side(st, host, left, width, whose):
     return wave
 
 
+RED_FOR = 86400   # seconds a failure of the main branch's own tests is taken for how they stand: a test can fail by chance, or for a reason outside the repository
+
+
+class Red(connectors.NotReady):
+    """The main branch's own tests ran to their end and failed, so a job with `proof` waits. `ran` tells whether they ran just now; without it, what was kept of them was looked at."""
+    end = OWNERS
+
+    def __init__(self, why, ran=False):
+        super().__init__(why)
+        self.ran = ran
+
+
+def red_mark(home, application):
+    """What the main branch's own tests depend on: its commit, and a mark of the commands, what makes them ready and how the owner lets them run."""
+    config = application.config
+    grant = (home.host() or {}).get("applications", {}).get(config["name"], {})
+    return [git(application.path, "rev-parse", application.ref), state.digest([config["tests"]["on_commit"], config["build"], [grant.get(name) for name in ("tests", "reads", "keeps")]])]
+
+
+def red_asked(st, application, job_name):
+    """What a person asked of this job that it was not given yet."""
+    app = application.config["name"]
+    return st.unseen(app, job_name, [f"owner/{one['id']}" for one in st.asks(app, job_name)]) if "owner" in application.config["jobs"][job_name]["reads"] else []
+
+
+def red(home, st, application, job_name):
+    """Why a job with `proof` waits, or "": the main branch's own tests failed, nothing they depend on changed since, nothing new was asked of the job and no day has passed."""
+    app = application.config["name"]
+    found = json.loads(st.said_of(f"red/{app}/{job_name}") or "null") if application.config["jobs"][job_name].get("proof") else None
+    if found is None:
+        return ""
+    mark, asked, at, why = found
+    return why if mark == red_mark(home, application) and set(red_asked(st, application, job_name)) <= set(asked) and 0 <= time.time() - at < RED_FOR else ""
+
+
 def coded(home, st, application, job_name, engine, brief, new, host, chosen=None, revising=None, engines=None, whose=None, behind=(None, ""), learned=None):
     """One coding task for each input: the engine changes a copy of the main branch, and what it changed becomes a proposed pull request.
     Where the job names one in `reviewed_by`, another job reads the change first, with one of `engines`: see `read_over`.
@@ -2803,7 +2840,16 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     if proof and not tests:   # a proof is a test Nyx itself saw fail
         raise because(OWNERS, f"a proof needs the application's tests run on this computer: [applications.{app}] tests = \"open\" or \"sealed\" in host.toml")
     if proof and new:   # against tests that don't pass, a failing one proves nothing: looked at first, in a copy of its own, before any task is started
-        before = on_main(home, application, application.ref, contextlib.nullcontext())
+        mark, asked, about = red_mark(home, application), red_asked(st, application, job_name), f"red/{app}/{job_name}"   # read before they run: what changes meanwhile has them run again
+        st.unsay(about)
+        st.unsay(f"red-said/{app}/{job_name}")
+        before = on_main(home, application, mark[0], contextlib.nullcontext())   # the very commit that is kept
+        if before["whole"] and before["failed"] and not engines_module.OVER.is_set() and stopped(home, app) is None:
+            at = time.time()
+            why = f"the main branch's own tests don't all pass on commit {mark[0][:10]}, since {time.strftime('%Y-%m-%d %H:%M', time.localtime(at))}, so nothing can be proved against them: {before['totals']} " \
+                  "They run again on another commit, with other test settings, when you run this job or ask it for something, or after a day."
+            st.say(about, json.dumps([mark, asked, at, why]))
+            raise Red(why, ran=True)
         if not before["whole"] or before["failed"]:
             raise because(UNREADY if before["not_run"] else OWNERS, f"the main branch's own tests don't all pass, so nothing can be proved against them: {before['not_run'] or before['totals']}")
     width = min(max((host or {}).get("applications", {}).get(app, {}).get("at_once") or (host or {}).get("engines", {}).get(chosen, {}).get("at_once", 1), 1), nyx.TASKS_AT_ONCE)   # how many tasks are worked on at the same time: more than one only where the owner says so, for the application or for the engine
@@ -3530,6 +3576,8 @@ def attended(home, st, host, name, application, engines, now, due_only, only):
             continue
         if not job["enabled"]:
             continue
+        if only:   # a person runs it: the main branch's own tests are looked at anew
+            st.unsay(f"red/{name}/{job_name}")
         bad = turned_bad(st, name, job_name)   # looked at every cycle, due or not: a record that turned bad takes its freedom at once
         if bad and st.demoted(name).get(job_name) != "shadow":   # it keeps running and being measured, and does nothing; only the owner lifts it
             st.demote(name, job_name, "shadow", bad)
@@ -3564,13 +3612,23 @@ def turn(home, st, application, job_name, engines, host, now, again=False, just=
         st.version_seen(name, job_name, mark, git(application.settled[0], "rev-parse", "--short", application.settled[1]))
         with noted(home, name, job_name):
             did = work(home, st, application, job_name, engines, host, again=again, just=just, reached=reached)
+        st.unsay(f"red-said/{name}/{job_name}")
         ran(name, job_name, now, ok=not did.startswith(f"skipped: {engines_module.CUT}") and NOT_NOW not in did)
         if not again and just is None and not did.startswith(("nothing new", "skipped", "held: ")):   # "held" alone is a pull request it proposed; with a reason, the job itself was
             moved_on(home, st, application)
         if not did.startswith("nothing new"):   # also where it says besides which source it could not read
             st.run_ended(name, job_name, not did.startswith("skipped"), time.time() - began, mark, "made nothing" in did, came="skipped")
         return did
+    except Red as error:   # it goes on waiting, and that is said once
+        if error.ran:
+            st.run_ended(name, job_name, False, time.time() - began, mark, came="failed")
+        ran(name, job_name, now, ok=False)
+        with st.whole():   # where the line can't be written it is not kept as said either, and the next look writes it
+            if st.news(f"red-said/{name}/{job_name}", str(error)):
+                record(home, app=name, job=job_name, stage="decide", result="skipped", reason=str(error), end=OWNERS)
+        return f"skipped: {error}"
     except Exception as error:   # an engine that fails, a source that can't be read: this job only
+        st.unsay(f"red-said/{name}/{job_name}")   # another reason stands in its place now, so it is said again after this one
         reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
         st.run_ended(name, job_name, False, time.time() - began, mark, came="skipped" if end_of(error) in (LIMIT, HALTED) else "failed")   # a limit it reached on its way, or a stop, is no fault
         ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
