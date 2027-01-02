@@ -4,7 +4,7 @@ import itertools, json, pathlib, subprocess, sys, tempfile, unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 import ui
-from test_links_out import hidden, reaches
+from test_links_out import NO_WINDOW, hidden, reaches
 
 LOOKS = r'''
 import json, sys; sys.path.insert(0, sys.argv[1]); import desktop
@@ -22,7 +22,7 @@ view.load_html(open(sys.argv[2]).read(), None); GLib.timeout_add(60000, lambda: 
 
 
 class CardsFit(unittest.TestCase):
-    @unittest.skipUnless(reaches(), "needs GTK with WebKit, xvfb-run and dbus-run-session")
+    @unittest.skipUnless(reaches(), NO_WINDOW)
     def test_no_row_of_tags_is_cut_off(self):
         node = {"kind": "job", "state": "idle", "problem": "", "last": "", "schedule": "on new", "ran": 1.0}; pictures = []
         for engine, mode, (opened, right, wrong) in itertools.product(("hearth", "claude-code", "claude-code-strong", "claude-code-builder", "WWWWWWWWWWWWWWWW", "an-engine-with-quite-a-long-name-of-its-own"), ("draft", "shadow", "autonomous"), ((0, 0, 0), (1, 0, 0), (0, 11, 1), (12, 340, 25))):
