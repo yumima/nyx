@@ -310,6 +310,7 @@ class Shown:
     def __init__(self, home):
         self.home, self.since, self.cycles, self.over, self.lock = home, written(), None, threading.Event(), threading.Lock()
         self.ready, self.left, self.ending = threading.Event(), threading.Event(), False
+        self.outside = False   # was this program asked to end by something other than its owner at the window
         self.beside = None     # what the page's own buttons started, given by the page
         self.heard = threading.Event()   # cleared only while the answer to the button that closes the window is on its way
         self.heard.set()
@@ -319,6 +320,7 @@ class Shown:
 
     def told(self):
         """This program was asked to end from outside: the window is closed, and nothing is asked."""
+        self.outside = True
         self.answer = "end"
         if not self.shut:
             raise SystemExit(0)
@@ -441,6 +443,7 @@ def run(home, loop=True, show=show):
         if found == "open":
             show(address, folder, stays=False)
         return 0
+    closed = False   # did the window end as its owner closed it, and by no error
     try:
         with ended_by_signal(shown.told):
             if loop:
@@ -454,6 +457,7 @@ def run(home, loop=True, show=show):
                 if how == "browser" or told or not shown.loaded or not shown.work():   # `loaded`: a window that never came up is not opened for ever
                     break
                 view = "closing"
+        closed = True
     finally:
         with contextlib.suppress(OSError):
             note.unlink(missing_ok=True)
@@ -463,6 +467,8 @@ def run(home, loop=True, show=show):
         made.server_close()
         made.beside.end()
         shown.end()
+        if shown.cycles is not None and (shown.outside or closed):   # after the loop's own word, which knows only that it was ended
+            ops.ended(home, "it was told to end from outside" if shown.outside else "owner")
         shown.heard.wait(ANSWERS)   # a page in the default browser still hears that Nyx is closing
     return 0
 

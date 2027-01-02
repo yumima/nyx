@@ -220,7 +220,7 @@ def waiting_on_main(st, name, config):
 def status(home, app=None):
     """Where things stand: the stop, the ledger, the owner, how many items are in each state, the addresses that are
     down, and each application's jobs, with the engine of each as `engine_of` tells it and, as `review`, how much review
-    changed of what each had merged, where it had something merged. `waits` is why a job with `proof` waits while the main branch's own tests fail, {job: words}. `goals` names the application of each goal that fell short and waits for its owner's word. `ends` is how the work of its last days ended, as `ends`
+    changed of what each had merged, where it had something merged. `waits` is why a job with `proof` waits while the main branch's own tests fail, {job: words}. `not_running` is what the function of that name tells. `goals` names the application of each goal that fell short and waits for its owner's word. `ends` is how the work of its last days ended, as `ends`
     tells it, by job and under "" for the application itself; it stands also where its settings can't be used. With `app`, the items and the applications are that application's alone."""
     apps = chosen(home, app)
     st = home.state()
@@ -232,9 +232,10 @@ def status(home, app=None):
     demoted = {name: st.demoted(name) for name in apps}
     does = {name: {job: engine_of(ready, job, one.config, host, st, name) for job, values in one.config["jobs"].items() if values["enabled"]} if one.config else {} for name, one in apps.items()}
     waits = {name: waiting_on_main(st, name, one.config) for name, one in apps.items()}
+    gone = not_running(st)
     st.db.close()
     reviewed, ended = reviews(home, app), ends(home, WEEK_OF_ENDS, app)
-    return {"goals": short, "down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": verified(home), "owner": owner(home), "items": counts,
+    return {"goals": short, "down": fallen, "not_running": gone, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": verified(home), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: nyx.mode_now(values["mode"], demoted[name].get(job)) for job, values in config["jobs"].items() if values["enabled"]} if config else {},
                                     "engines": does[name],
@@ -242,6 +243,21 @@ def status(home, app=None):
                                     "ends": {job: one for (which, job), one in sorted(ended.items()) if which == name},
                                     "review": {job: reviewed[name, job] for job, values in config["jobs"].items() if values["enabled"] and (name, job) in reviewed} if config else {}}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
+
+
+def not_running(st):
+    """When Nyx had not been running though its owner had not ended it, for a day after it came back: {"since", "until", "why"}, `why` "" where that is not known; else None."""
+    try:
+        since, until, why = json.loads(st.said_of("away") or "null")
+        return {"since": since, "until": until, "why": why} if 0 <= time.time() - until < 24 * 3600 and since <= until and isinstance(why, str) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def not_running_words(one):
+    """That as every interface says it."""
+    at = lambda when: time.strftime("%b %d %H:%M", time.localtime(when))
+    return f"Nyx was not running from {at(one['since'])} to {at(one['until'])}: {one['why'] or 'why it ended is not known'}"
 
 
 def goals_short(home, app=None):

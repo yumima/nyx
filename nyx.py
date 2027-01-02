@@ -1848,6 +1848,8 @@ def command(home, name, rest, run, service):
     if name == "status" and len(rest) <= 1:
         now = service.status(home, rest[0] if rest else None)
         print(f"stop        {now['stop'] or 'off'}")
+        if now["not_running"]:
+            print(service.not_running_words(now["not_running"]))
         print(f"ledger      {'verified' if not now['ledger'] else 'BROKEN: ' + now['ledger'][0]}")
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
         print("items       " + (" · ".join(f"{count} {state}" for state, count in now["items"].items() if count) or "none"))

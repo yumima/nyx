@@ -1,0 +1,158 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""What a coding engine finished outlives the end of Nyx: the next run goes on from it and asks no engine again, builds anew what it can't go on from, and never proposes one task's work twice or without its tests."""
+import contextlib, copy, json, os, pathlib, shutil, signal, sqlite3, subprocess, sys, threading, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import codehost, engines, ledger, run, service, state
+import test_flow, test_not_run, test_place_free
+from test_cut_short_anywhere import killed_at
+from test_reviewed_before import CRITIC, FINDING, WISE
+
+SPARE = test_flow.HOST.replace('[engines.coder]', '[engines.master]\nkind = "coding"\nruns = "local"\ncommand = ["true"]\n[engines.coder]') + 'engines = {build = "coder"}\nspare = {build = "master"}\n'
+
+
+class KeptWork(test_not_run.Base):
+    def setUp(self):
+        super().setUp(); (self.plan,) = self.planned()
+    def notes(self):
+        st = self.home.state()
+        try: return [json.loads(what) for _, what in st.said_under("built/example")]
+        finally: st.db.close()
+    def ending(self, how=lambda: (_ for _ in ()).throw(SystemExit(143)), at=1):
+        """Nyx is ended when the tests of a change begin for the `at`-th time."""
+        return self.measuring(before=lambda count, folder: how() if count == at else None)
+    def cut(self, engine=None, **named):
+        with self.ending(**named), self.assertRaises(SystemExit): self.build(engine or self.does())
+    def decided(self, result): return [line["reason"] for line in service.log(self.home, limit=None) if line.get("stage") == "decide" and line.get("result") == result]
+    def one_change(self, askings=1):
+        (pull,) = self.pulls(); self.assertEqual(len(self.asked), askings); self.assertIn("Totals: 2 passed", pull["content"]["tests"]); self.assertEqual(self.notes(), [])
+        self.assertEqual(run.git(self.app, "rev-parse", pull["content"]["branch"]), pull["content"]["commit"]); self.build(self.does()); self.assertEqual((len(self.pulls()), len(self.asked)), (1, askings))
+        return pull
+    def critic(self, *answers):
+        settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('reads = ["owner", "plan"]\nmakes = ["pull-request"]\n', 'reads = ["owner", "plan"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n').replace('reads = ["plan"]\nmakes = ["pull-request"]\n', 'reads = ["plan"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC.replace('reads = ["fix"]', 'reads = ["build"]')); self.assertIn("reviewed_by", settings.read_text())
+        (self.app / ".nyx/jobs/critic.md").write_text("look closely\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); host = self.home.config / "host.toml"; host.write_text(host.read_text() + WISE); self.commit("a critic")
+
+    def test_ended_in_the_tests_it_goes_on_with_them_and_asks_no_engine(self):
+        self.cut(); (branch,) = self.branches(); (note,) = self.notes(); self.assertEqual(run.git(self.app, "rev-parse", branch), note["commit"]); self.assertEqual((len(run.git(self.app, "worktree", "list").splitlines()), self.pulls()), (1, []))
+        self.build(self.does()); self.assertEqual(self.one_change()["content"]["commit"], note["commit"]); self.assertEqual(self.decided("gone on with"), ["its engine had finished it before Nyx ended"]); self.assertEqual(self.decided("built anew"), [])
+    def test_ended_in_the_review_it_goes_on_and_is_tested_again_first(self):
+        self.critic()
+        with unittest.mock.patch.object(run, "asked_to_review", side_effect=SystemExit(143)), self.assertRaises(SystemExit): self.build(self.does())
+        self.assertEqual(self.pulls(), []); runs = []
+        with self.measuring(before=lambda count, folder: runs.append(folder)): self.build(self.does())
+        self.assertTrue(runs); self.one_change()
+    def test_what_it_was_made_from_changed_so_it_is_built_anew_and_why_is_recorded(self):
+        def other_entry(): host = self.home.config / "host.toml"; host.write_text(host.read_text().replace('command = ["true"]', 'command = ["true", "more"]'))
+        def record(do):
+            st = self.home.state()
+            try: do(st)
+            finally: st.db.close()
+        def moved(): (branch,) = self.branches(); self.git("branch", "-f", branch, "origin/main")
+        def main(): (self.app / "fixed.txt").write_text("another's\n"); self.commit("the same file")
+        note = lambda **other: lambda: record(lambda st: [st.say(about, json.dumps({**json.loads(what), **other})) for about, what in st.said_under("built/example")])
+        changes = {"its branch is gone": lambda: self.git("branch", "-D", *self.branches()), "its branch holds another commit": moved, "its plan was changed since": lambda: record(lambda st: st.edit_item(self.plan, {"title": "add fixed.txt, please"})),
+                   "the application's settings were changed since": lambda: self.settings('purpose = "', 'purpose = "really, '), "the main branch changed the same files since": main,
+                   "the engine that made it is not the one that would make it now": other_entry,
+                   "what the main branch changed since can't be told": note(base="0" * 40)}
+        broken = {"no JSON": lambda: record(lambda st: [st.say(about, "{not") for about, _ in st.said_under("built/example")]), "a list": lambda: record(lambda st: [st.say(about, "[1]") for about, _ in st.said_under("built/example")]),
+                  "an option for a commit": note(commit="--all"), "a try there is not": note(attempt=9), "a try that is no number": note(attempt=True)}
+        for why, change in [*changes.items(), *((("what was noted of it can't be read", one)) for one in broken.values())]:
+            with self.subTest(why):
+                self.cut(); change(); self.build(self.does()); self.assertEqual(self.decided("built anew"), [why]); self.assertEqual(self.decided("gone on with"), []); self.assertEqual(len(self.asked), 2)
+                (pull,) = self.pulls(); self.assertIn("Totals: 2 passed", pull["content"]["tests"]); self.assertEqual(self.notes(), [])
+            self.tearDown(); self.doCleanups(); self.setUp()
+    def test_another_file_changed_on_the_main_branch_is_no_reason_to_ask_again(self):
+        self.cut(); (self.app / "other.txt").write_text("x\n"); self.commit("another file"); self.build(self.does()); self.one_change(); self.assertEqual(self.decided("built anew"), [])
+    def test_ended_while_the_engine_works_nothing_stays_and_it_is_asked_again(self):
+        def ends(folder): raise SystemExit(143)
+        with self.assertRaises(SystemExit): self.build(self.does(ends))
+        self.nothing_left(); self.assertEqual(self.notes(), []); self.asked.clear(); self.build(self.does()); self.one_change()
+    def test_one_whose_tests_break_is_handed_back_once_and_never_proposed_broken(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"'); breaks = lambda folder: (folder / "broken.txt").write_text("x"); mends = lambda folder: (folder / "broken.txt").unlink()
+        self.cut(self.does(breaks)); self.asked.clear(); self.build(self.does(mends)); self.assertIn("it breaks tests that pass without it", self.asked[0][0]); self.one_change()
+    def test_one_that_still_breaks_them_is_not_proposed_and_leaves_nothing(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"'); breaks = lambda folder: (folder / "broken.txt").write_text("x")
+        self.cut(self.does(breaks)); self.build(self.does(breaks)); self.assertEqual((len(self.asked), self.pulls(), self.notes()), (2, [], [])); self.nothing_left()
+    def test_ended_while_it_is_handed_back_the_broken_one_is_never_gone_on_with(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"'); breaks = lambda folder: (folder / "broken.txt").write_text("x")
+        def ends(folder): raise SystemExit(143)
+        with self.assertRaises(SystemExit): self.build(self.does(breaks, ends))
+        self.nothing_left(); self.assertEqual(self.notes(), []); self.asked.clear(); self.build(self.does()); self.one_change()
+    def test_under_a_stop_nothing_goes_on_and_afterwards_it_does(self):
+        self.cut(); service.stop(self.home, "the-owner"); self.build(self.does()); self.assertEqual((self.pulls(), len(self.notes())), ([], 1)); service.resume(self.home, "the-owner"); self.build(self.does()); self.one_change()
+    def test_ended_by_a_signal_while_the_tests_run_says_nothing_of_the_change_or_its_engine(self):
+        """The signal ends the test's own program too: what comes of that is no result."""
+        self.addCleanup(engines.OVER.clear)
+        with self.measuring(after=lambda count, folder: engines.OVER.set()), contextlib.suppress(engines.NotAsked): self.build(self.does())
+        engines.OVER.clear(); self.assertEqual((self.pulls(), len(self.notes()), len(self.branches()), self.stuck(), self.decided("breaks tests"), self.decided("made nothing")), ([], 1, 1, [], [], [])); self.build(self.does()); self.one_change()
+    def test_ended_twice_it_still_comes_to_one_asking_and_one_change(self):
+        self.cut(); self.cut(); self.assertEqual((len(self.asked), len(self.branches())), (1, 1)); self.build(self.does()); self.one_change()
+    def test_a_note_that_cant_be_kept_takes_nothing_from_the_work(self):
+        real = state.State.say
+        def say(st, about, what):
+            if about.startswith("built/"): raise sqlite3.OperationalError("disk I/O error")
+            return real(st, about, what)
+        with unittest.mock.patch.object(state.State, "say", say): self.build(self.does())
+        self.one_change()
+    def test_it_is_no_second_task_of_the_day(self):
+        self.settings("[jobs.build]", "[limits]\ncoding_tasks_a_day = 1\n[jobs.build]"); self.cut(); self.build(self.does()); self.one_change(); self.assertEqual(self.decided("held"), [])
+    def test_one_that_goes_on_is_first_and_holds_up_no_other(self):
+        self.cut(); self.planned(two=True, after=False); seen = []
+        def engine(app, job, brief, inputs, folder): seen.append(len(self.pulls())); (pathlib.Path(folder) / f"more{len(seen)}.txt").write_text("x"); return test_flow.coder(app, job, brief, inputs, folder)
+        self.build(engine); self.assertGreaterEqual(seen[0], 1); self.assertEqual(self.notes(), []); self.assertEqual(len(self.pulls()), 1 + len(seen))
+    def test_a_revision_taken_over_in_the_review_is_what_goes_on(self):
+        self.critic(); real, turns = run.asked_to_review, []
+        def review(home, st, application, job_name, one, outcome, *more):
+            turns.append(outcome["commit"])
+            if len(turns) == 2: raise SystemExit(143)
+            return ([FINDING], [], "") if len(turns) == 1 else ([], [], "")
+        revises = lambda folder: (folder / "fixed.txt").write_text(f"revised {len(self.asked)}\n")
+        with unittest.mock.patch.object(run, "asked_to_review", review):
+            with self.assertRaises(SystemExit): self.build(self.does(lambda folder: None, revises))
+            self.assertEqual(len(self.asked), 2); self.assertNotEqual(turns[0], turns[1]); (note,) = self.notes(); self.assertEqual(note["commit"], turns[1]); self.build(self.does())
+        self.assertEqual(self.one_change(2)["content"]["commit"], turns[1])
+    def test_a_change_of_the_spare_engine_goes_on_as_its_own(self):
+        (self.home.config / "host.toml").write_text(SPARE); worked = []
+        def first(app, job, brief, inputs, folder): worked.append("coder"); return "nothing to do"
+        def master(*given): worked.append("master"); return test_flow.coder(*given)
+        go = lambda: run.cycle(self.home, {"coder": first, "master": master}, only=("example", "build"))
+        with self.ending(), self.assertRaises(SystemExit): go()
+        self.assertEqual(worked, ["coder", "master"]); (note,) = self.notes(); self.assertEqual(note["engine"], "master"); go(); self.assertEqual(worked, ["coder", "master"]); (pull,) = self.pulls(); self.assertEqual(self.notes(), [])
+        self.assertIn("master", run.git(self.app, "log", "-1", "--format=%B", pull["content"]["branch"]))
+    def test_what_was_withdrawn_meanwhile_goes_with_its_branch_and_an_open_ones_branch_stays(self):
+        self.cut(); self.assertEqual(self.no(self.plan)["result"], "rejected"); self.build(self.does()); self.assertEqual((self.notes(), self.pulls(), len(self.asked)), ([], [], 1)); self.nothing_left()
+    def test_the_branch_an_open_pull_request_names_is_never_removed(self):
+        self.build(self.does()); (pull,) = self.pulls(); st = self.home.state(); key = next(row[0] for row in st.db.execute("select input from seen where job = 'build'"))
+        st.say(run.built_key("example", "build", key), json.dumps({"commit": pull["content"]["commit"], "item": self.plan})); st.db.close(); self.assertEqual(run.branch_of("build", key), pull["content"]["branch"])
+        self.build(self.does()); self.assertEqual((self.notes(), self.branches()), ([], [pull["content"]["branch"]]))
+
+
+@unittest.skipUnless(hasattr(os, "fork"), "needs os.fork: a program is killed in the middle of its work")
+class KilledAnywhere(test_place_free.Fixture):
+    def test_killed_at_any_moment_of_a_build_one_change_is_opened_once_and_tested(self):
+        """Killed at each write, each asking, each test run and each word to the code host; the record, the repositories and the code host are put back each time."""
+        planner = lambda app, job, brief, inputs: [{"kind": "item", "content": {"summary": "fixed.txt is missing"}}] if job == "finder" else []
+        run.cycle(self.home, {"plain": planner}, only=("example", "finder")); counted = self.root / "askings"; counted.write_text("")
+        def engine(*given):
+            with open(counted, "a") as file: file.write("x")
+            return test_flow.coder(*given)
+        build = lambda: run.cycle(self.home, {"plain": planner, "coder": engine}, only=("example", "fix")); askings = lambda: len(counted.read_text())
+        def notes():
+            st = self.home.state()
+            try: return [run.built_note(what) for _, what in st.said_under("built/example")]
+            finally: st.db.close()
+        folders = {"data": self.home.data, "app": self.app, "bare": self.bare}; before, seen, n = copy.deepcopy(self.host.pulls), set(), 1
+        for name, folder in folders.items(): shutil.copytree(folder, self.root / "kept" / name, symlinks=True)
+        while killed_at(n, build, ((run, "tested"), (run, "propose"), (codehost, "ask"), (codehost, "push"), (codehost, "open"))):
+            with self.subTest(point=n):
+                noted, asked, there = notes(), askings(), len(self.host.pulls); self.assertLessEqual(there, 1); build(); build(); (pull,) = [one for one in self.state_items() if one["kind"] == "pull-request"]
+                self.assertLessEqual(askings(), asked if noted or there else 2); self.assertEqual(len(self.host.pulls), 1); self.assertEqual((notes(), pull["status"]), ([], "held")); self.assertIn("Totals: 2 passed", pull["content"]["tests"])
+                self.assertEqual(run.git(self.bare, "rev-parse", pull["content"]["branch"]), pull["content"]["commit"]); self.assertEqual(ledger.verify(self.home.ledger), [])
+                self.assertEqual(len([line for line in service.timeline(self.home, pull["id"]) if line.get("stage") == "decide" and line.get("result") == "proposed"]), 1)
+                seen.add((bool(noted), bool(noted) and "pull" in noted[0], there))
+            for name, folder in folders.items(): shutil.rmtree(folder); shutil.copytree(self.root / "kept" / name, folder, symlinks=True)
+            self.host.pulls[:] = copy.deepcopy(before); counted.write_text(""); n += 1
+        self.assertGreater(n, 20); self.assertLessEqual({(False, False, 0), (True, False, 0), (True, True, 0), (True, True, 1)}, seen)
+
+
+if __name__ == "__main__":
+    unittest.main()

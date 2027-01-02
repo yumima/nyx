@@ -15,6 +15,7 @@ only this account can read: what it answers holds what the page shows, customers
     GET /measures    six measures counted from Nyx's own record, of the last 30 days ("now") and the 30 before ("before")
     /status, /ready, /measures, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
     /status holds, for each job, its engine and whether it was named or follows from the order
+    "not_running" in /status is null, or for a day after Nyx came back "since" and "until" when it had not been running though its owner had not ended it, and "why", "" when not known
     /inbox holds everything that is open, what is the owner's to answer first. Each item has "need": whether it is theirs, the question, the answers offered with what each does, and where it is answered;
     and "suggestion": the answer a strong engine suggests, why, what would make it wrong, the line that gives it and Nyx's own sentences beside it, or why there is none; null for what goes on by itself
     in /inbox and /items/<id>, "rests" tells what the answer to an open pull request or a waiting plan rests on: a list of {"what": a heading, "short": the same in a few words or "", "look": whether it is a reason to look closer, "lines": plain lines}, told from Nyx's own record; [] for anything else

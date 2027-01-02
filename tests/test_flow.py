@@ -599,16 +599,16 @@ class Flow(Fixture):
             subprocess.run(["git", "-C", str(folder), "add", "-A"], check=True); subprocess.run(["git", "-C", str(folder), "-c", "user.name=e", "-c", "user.email=e@example.com", "commit", "-qm", "mine"], check=True)
             return "committed"
         self.assertEqual(self.flow(committing)["fix"], "held"); self.assertEqual(service.inbox(self.home)[0]["content"]["paths"], ["fixed.txt"])
-    def test_a_coding_task_cut_short_after_the_engine_is_done_again(self):
-        calls, tested = [], run.tested
+    def test_a_coding_task_cut_short_after_its_engine_had_finished_goes_on_without_asking_it_again(self):
+        calls, cut, tested = [], [], run.tested
         def engine(*args): calls.append(1); return coder(*args)
         def once(home, application, one, folder=None):
-            if folder and len(calls) == 1: raise TimeoutError
+            if folder and not cut: cut.append(1); raise TimeoutError
             return tested(home, application, one, folder)
         run.tested = once
         try: first, second = self.flow(engine)["fix"], self.flow(engine)["fix"]
         finally: run.tested = tested
-        self.assertEqual((first, second, len(calls)), ("skipped: TimeoutError", "held", 2))
+        self.assertEqual((first, second, len(calls)), ("skipped: TimeoutError", "held", 1))
     def test_a_coding_run_counts_against_the_days_limit_even_when_it_fails(self):
         self.settings("[jobs.finder]", "[limits]\ncoding_tasks_a_day = 1\n[jobs.finder]")
         calls = []

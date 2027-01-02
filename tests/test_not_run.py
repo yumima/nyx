@@ -142,14 +142,14 @@ class ThisComputer(Base):
         self.planned(); host = self.home.config / "host.toml"; kept = host.read_text()
         self.build(self.does(lambda folder: host.write_text("owner = "))); host.write_text(kept)
         self.assertEqual(len(self.asked), 1); self.assertIn("not run on this change: host.toml doesn't say now that this application's tests may run", self.line()); self.assertNotIn("passed", self.line())
-    def test_ended_at_the_look_at_the_main_branch_nothing_stays_and_it_is_done_once(self):
+    def test_ended_at_the_look_at_the_main_branch_its_branch_alone_stays_and_it_is_done_once(self):
         self.needs_no_block(); self.planned()
         def ends(count, folder):
             if folder.name == "main-base": raise TimeoutError
         with self.measuring(before=ends): self.build(self.does(self.blocks))
-        self.assertEqual((len(self.asked), self.pulls()), (1, [])); self.nothing_left()
+        self.assertEqual((len(self.asked), self.pulls()), (1, [])); self.assertEqual(len(self.branches()), 1); self.assertEqual(len(run.git(self.app, "worktree", "list").splitlines()), 1)
         self.blocked.unlink(); self.build(self.does()); self.build(self.does())
-        self.assertEqual(len(self.asked), 2); self.assertIn("Totals: 2 passed", self.line())
+        self.assertEqual(len(self.asked), 1); self.assertIn("Totals: 2 passed", self.line())
     def test_a_stop_while_the_tests_run_proposes_nothing_and_blames_nothing(self):
         self.needs_no_block(); self.planned()
         with self.measuring(before=lambda count, folder: service.stop(self.home, "the-owner")): self.build(self.does(self.blocks))

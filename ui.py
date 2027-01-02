@@ -2749,6 +2749,7 @@ def brand(now, inbox, app=""):
     else:
         standing = f'<span class="stopped">All projects are paused: {e(now["stop"])}. Resume from the terminal: nyx resume</span>' if now["stop"] else f'<span class="stopped">Paused: {e(", ".join(now["alone"]))}</span>' if now["alone"] else ""
         standing += f'<span class="stopped">Ledger broken: {e(now["ledger"][0])}</span>' if now["ledger"] else ""
+        standing += f'<span class="stopped">{e(service.not_running_words(now["not_running"]))}</span>' if now.get("not_running") else ""
     return f'<a class="tab name" href="{e("/" + ("?" + urllib.parse.urlencode({"only": app}) if app else ""))}">Nyx</a>{number}{SIGN}{standing}'   # the style puts the mark before the name, over what is pressed there
 
 

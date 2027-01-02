@@ -119,6 +119,8 @@ def overview(home, say, app=None):
     count = f"{yours + len(short)} waiting for you" + (f"  ·  {service.on_their_own(len(waiting) - yours)}" if len(waiting) > yours else "")
     broken = f"  ·  LEDGER BROKEN: {now['ledger'][0]}" if now["ledger"] else ""
     say(f"Nyx{'  ·  ' + app if app else ''}  ·  {'STOPPED: ' + now['stop'] if now['stop'] else 'halted alone: ' + ', '.join(now['alone']) if now['alone'] else 'running'}  ·  {count}{broken}")
+    if now["not_running"]:
+        say(f"  {service.not_running_words(now['not_running'])}")
     for one in short:
         say(f"  ·  goal not reached yet: {one['app']} · {service.plain_line(one['text'])[:60]}")
         say(f"       in a terminal: nyx goal {one['id'][:8]} \"<what is still to be done>\", or nyx goal {one['id'][:8]} --leave")
@@ -395,6 +397,8 @@ class Session:
             self.answer(getattr(service, name)(home, self.who, self.app))   # in a session of one application, that application alone
         elif name == "status" and not rest:
             now = service.status(home, self.app)
+            if now["not_running"]:
+                say(f"  {service.not_running_words(now['not_running'])}")
             for app, about in now["applications"].items():
                 say(f"  {app:<16} " + ((f"STOPPED: {now['alone'][app]}. in a terminal: nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode}" for job, mode in about["jobs"].items())) if about["usable"] else f"NOT USABLE: {about['problems'][0]}"))
                 for line in [*service.waits_lines(about), *service.ended_lines(about)]:

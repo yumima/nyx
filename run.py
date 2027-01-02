@@ -1764,6 +1764,8 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     inputs = sense(application, home, job_name, st, asked=again, unread=unread, just=just)
     if "pull-request" in job["makes"]:   # by the names they have before a person's asking gives the tests another
         looked_over(home, st, application, job_name, host, lambda one: behind if behind and lifted(st, app, job_name, one) else chosen, inputs, not unread, behind)   # by name: where the one behind can't be asked just now, its task waits for it and does not go back
+        if not unread:
+            left_over(home, st, application, job_name, {one["id"] for one in inputs})
     if again:   # asked for by a person: the tests run once more, under a name of their own
         inputs = [{**one, "id": f"{one['id']}@asked-{int(time.time())}"} if "tests" in one else one for one in inputs]
     unseen = set(st.unseen(app, job_name, [one["id"] for one in inputs]))
@@ -2731,6 +2733,7 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
         share = SUMMARY // len(accounts) - 60   # each has its part of the room, so that what the change does is not lost behind its last revision
         silent = "The engine said nothing about its change."
         outcome = {**new, "branch": outcome["branch"], "hand": chosen, "said": "\n\nRevised before it was opened: ".join(ended_with(each, share) or silent for each in accounts)}
+        noted_built(home, st, built_key(application.config["name"], job_name, one["id"]), lambda note: {**note, **{name: outcome[name] for name in ("commit", "base")}, "said": ended_with(outcome["said"]), "engine": chosen or "", "entry": entry_of(host, chosen)})   # its branch is at that commit now
         made, earlier = made + 1, words
 
 
@@ -2913,6 +2916,125 @@ def red_revisions(st, app, job_name):
     return ids, why if ids else ""
 
 
+def branch_of(job_name, id):
+    """The branch a coding task of this id is built on."""
+    return f"nyx/{job_name}-{hashlib.sha256(id.encode()).hexdigest()[:10]}"
+
+
+def built_key(app, job_name, id):
+    """Where it is noted that an engine had finished this task: from before its tests until the item made of it is in the record and the task is seen."""
+    return f"built/{app}/{job_name}/{id}"
+
+
+def built_note(what):
+    """Such a note as it was kept, or {} where it can't be read."""
+    try:
+        note = json.loads(what)
+    except (TypeError, ValueError):
+        return {}
+    return note if isinstance(note, dict) else {}
+
+
+def noted_built(home, st, about, note):
+    """Keep that an engine had finished, or with `note` a function what it makes of the note that is there. Is it kept? Where
+    the record can't be had it is not, and the work goes on without."""
+    try:
+        with state.keeping(st) as record:
+            if callable(note):
+                before = built_note(record.said_of(about))
+                note = before and note(before)
+            if note:
+                record.say(about, json.dumps(note))
+            return bool(note)
+    except (state.Busy, sqlite3.Error):
+        return False
+
+
+def plan_mark(st, one):
+    """What a task says now: an edited plan is another task."""
+    item = st.item(one["item"]) if isinstance(one.get("item"), str) else None
+    return state.digest([item and item["content"], one.get("text"), one.get("asked")])
+
+
+def settings_mark(application):
+    """The application's own settings as they are now, its jobs' instructions among them."""
+    return state.digest(sorted((name, hashlib.sha256(data).hexdigest()) for name, data in application.files.items()))
+
+
+def finished_before(st, application, job_name, one, host, names):
+    """What an engine had finished of this task when Nyx ended, as it can go on now: (the note of it, "") or (None, why it is
+    built anew); (None, "") where nothing is noted. `names` are the engines that may do the task now. Everything is held
+    against what it was made from: git is asked what the main branch and the change touch, never an engine."""
+    about = built_key(application.config["name"], job_name, one["id"])
+    what = st.said_of(about)
+    if what is None:
+        return None, ""
+    note = built_note(what)
+    if not all(isinstance(note.get(name), str) for name in ("commit", "base", "said", "engine", "entry", "plan", "settings")) or type(note.get("attempt")) is not int or not 0 <= note["attempt"] < TRIES \
+            or not all(re.fullmatch(r"[0-9a-f]{40,64}", note[name]) for name in ("commit", "base")):
+        return None, "what was noted of it can't be read"
+    tip = codehost.tip(application, branch_of(job_name, one["id"]))
+    if tip != note["commit"]:
+        return None, "its branch holds another commit" if tip else "its branch is gone"
+    if note["plan"] != plan_mark(st, one):
+        return None, "its plan was changed since"
+    if note["settings"] != settings_mark(application):
+        return None, "the application's settings were changed since"
+    if note["engine"] not in names or note["entry"] != entry_of(host, note["engine"]):
+        return None, "the engine that made it is not the one that would make it now"
+    try:
+        meets = set(guard.changed_paths(application.path, note["base"], application.ref)) & set(guard.changed_paths(application.path, note["base"], note["commit"]))
+    except (OSError, subprocess.SubprocessError):
+        return None, "what the main branch changed since can't be told"
+    return (None, "the main branch changed the same files since") if meets else (note, "")
+
+
+def left_over(home, st, application, job_name=None, given=None):
+    """Bring what is noted of finished work in line with what became of it, by whoever has the right to work on the application.
+    One whose item was made, and whose task was not yet noted as done when Nyx ended, is done: that item stands for the work, and it is
+    never built or proposed a second time. One that no job will take up any more goes with its branch: its job is gone, its plan was withdrawn, it was done
+    already or, with `given`, the ids of all that `job_name` is given now, it is not among them. A branch that an open pull request names stays."""
+    app, jobs = application.config["name"], application.config["jobs"]
+    for about, what in st.said_under(built_key(app, "", "").removesuffix("/")):
+        job, _, id = about.removeprefix(f"built/{app}/").partition("/")
+        if job_name not in (None, job):
+            continue
+        note = built_note(what)
+        pull = st.item(note["pull"]) if isinstance(note.get("pull"), str) else None
+        if pull is not None:
+            if pull["status"] == "new":   # the guard was not asked yet, or its answer not kept
+                again = {"kind": pull["kind"], "content": pull["content"], **({"from": pull["content"]["for"]} if "for" in pull["content"] else {})}
+                came = propose(home, st, application, job, again, maker=maker_of(home.host(), note.get("engine"))) if job in jobs else carry(home, st, application, pull)[0]
+            else:
+                came = pull["status"]
+            import service   # here, not at the top: it reads this module
+            said = any(line.get("stage") == "decide" and line.get("result") == "proposed" for line in service.timeline(home, pull["id"]))
+            stands_for(home, st, app, job, id, pull["id"], pull["content"].get("for"), None if said else came)
+            continue
+        gone = isinstance(note.get("item"), str) and (st.item(note["item"]) or {}).get("status") != DONE
+        if job in jobs and st.unseen(app, job, [id]) and not gone and (given is None or id in given):
+            continue
+        branch = branch_of(job, id)
+        if not any(one["kind"] == "pull-request" and one["content"].get("branch") == branch for one in st.items("new", WAITING, HELD, UNKNOWN, app=app)):
+            cleared(application.path, home.data / "work" / app / branch.removeprefix("nyx/"))   # the copy it was tested in, where Nyx was killed there
+            drop_branch(application, branch)
+        st.unsay(about)
+
+
+def stands_for(home, st, app, job_name, id, pull, item, came):
+    """A task's change is an item now, which stands for the work: the task is seen and what was noted of it is over, in one step. `came` is what the guard made of it, None where the ledger has that line already."""
+    if came is not None:
+        record(home, app=app, job=job_name, stage="decide", result="proposed", item=pull, end=LOST if came in (REFUSED, "dropped") else WELL)
+    with st.whole():
+        if isinstance(item, str):
+            if st.said_of(f"nothing/{item}"):
+                st.say(f"nothing/{item}", "")
+            st.unsay(f"earlier/{job_name}/{item}")
+        st.saw(app, job_name, [id])
+        st.unstuck(app, job_name, id)
+        st.unsay(built_key(app, job_name, id))
+
+
 def coded(home, st, application, job_name, engine, brief, new, host, chosen=None, revising=None, engines=None, whose=None, behind=(None, ""), learned=None):
     """One coding task for each input: the engine changes a copy of the main branch, and what it changed becomes a proposed pull request.
     Where the job names one in `reviewed_by`, another job reads the change first, with one of `engines`: see `read_over`.
@@ -2948,6 +3070,16 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     width = min(max((host or {}).get("applications", {}).get(app, {}).get("at_once") or (host or {}).get("engines", {}).get(chosen, {}).get("at_once", 1), 1), nyx.TASKS_AT_ONCE)   # how many tasks are worked on at the same time: more than one only where the owner says so, for the application or for the engine
     gates = {name: threading.Semaphore(entry["at_once"]) for name, entry in (host or {}).get("engines", {}).items() if entry.get("at_once")}
     checkout, testing, known = threading.Lock(), threading.Lock(), {}   # known: the main branch's own tests, run once for each of its commits that something is measured against
+    resumed = {}   # the id of a task -> what its engine had finished of it when Nyx ended, until the task is at that
+    for one in new if revising is None and not proof else ():
+        note, why = finished_before(st, application, job_name, one, host, {given_to[one["id"]][1], *([behind[1]] if behind[0] is not None else [])})
+        if note:
+            resumed[one["id"]] = note
+            if note["engine"] != given_to[one["id"]][1]:
+                given_to[one["id"]] = behind
+        elif why:
+            record(home, app=app, job=job_name, stage="decide", item=one.get("item", ""), result="built anew", reason=why)
+            st.unsay(built_key(app, job_name, one["id"]))
 
     def keep(do):
         """Record-keeping from within a task, which may be one beside others."""
@@ -2970,14 +3102,20 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
 
     def measure(folder):
         with testing:   # tests run one at a time, whatever else goes on beside them: they may start the application, and two of it would share its ports
-            return tested(home, application, {"tests": "on_commit"}, folder)
+            return whole_run(tested(home, application, {"tests": "on_commit"}, folder))
+
+    def whole_run(found):
+        """What tests came to, unless Nyx is being ended, which ends them too: then it says nothing of the change, and nothing is decided by it."""
+        if engines_module.OVER.is_set():
+            raise engines_module.NotAsked("Nyx is being ended")
+        return found
 
     def main_branch(at, anew=False):
         """The main branch's own tests on this commit, as they are known; with `anew`, as they end at this moment."""
         with testing:
             found = None if anew else known.get(at)
             if found is None:
-                found = on_main(home, application, at, checkout)
+                found = whole_run(on_main(home, application, at, checkout))
                 if found["ready"] and (at not in known or found["each"].count("skipped") <= known[at]["each"].count("skipped")):   # a passing trouble of this computer is never the measure of a later change, nor takes the place of a run that showed more
                     known[at] = found
         return found
@@ -3013,17 +3151,20 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         signs = ["-m", by] if by else []   # each commit names the engine whose work it holds
         start = None if revising is None else revising["commit"]
         review = [] if revising is None else [{"id": "review", "text": revising["asked"]}]   # data like the rest, never among the instructions
-        short = hashlib.sha256(one["id"].encode()).hexdigest()[:10]
-        branch, folder = f"nyx/{job_name}-{short}", home.data / "work" / app / f"{job_name}-{short}"
+        branch, about = branch_of(job_name, one["id"]), built_key(app, job_name, one["id"])
+        folder = home.data / "work" / app / branch.removeprefix("nyx/")
+        note = resumed.pop(one["id"], None) if revising is None else None   # taken out: where the task goes over to another engine, that one starts afresh
+        finished = note is not None   # is it noted that an engine had finished what the branch holds: then it outlives this program
         with checkout:
             git(application.path, "worktree", "prune")
             if folder.exists():
                 git(application.path, "worktree", "remove", "--force", str(folder))
             folder.parent.mkdir(parents=True, exist_ok=True)
-            git(application.path, "worktree", "add", "--quiet", "--force", *(["-B", branch, str(folder), application.ref] if revising is None else ["--detach", str(folder), start]))
+            git(application.path, "worktree", "add", "--quiet", "--force", *(["-B", branch, str(folder), note["commit"] if note else application.ref] if revising is None else ["--detach", str(folder), start]))
         with contextlib.suppress(OSError):
             pathlib.Path(str(folder) + ".log").unlink()   # what an earlier task of this name left: this one's words start clean
         wanted = (keep(lambda st: st.item(one["item"])) or {}).get("content", {}) if isinstance(one.get("item"), str) else {}
+        mark = keep(lambda st: plan_mark(st, one))   # as it is read here, before an engine is given it
         plan = {} if proof else wanted   # a proof is new test files, whatever files its task names
         files = plan["files"] if plain_files(plan.get("files")) else None
         finish = wanted["done"] if plain_done(wanted.get("done")) else []
@@ -3033,31 +3174,38 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         try:
             again, seen, since = "", [], time.time()
             for attempt in range(TRIES):
-                this, asking, took = time.time(), begun(one), None
-                try:
+                if note and attempt < note["attempt"]:
+                    continue
+                going_on = note is not None and attempt == note["attempt"]
+                if going_on:
+                    said = note["said"]
+                    keep(lambda _: record(home, app=app, job=job_name, stage="decide", item=one.get("item", ""), result="gone on with", reason="its engine had finished it before Nyx ended"))
+                else:
+                    this, asking, took = time.time(), begun(one), None
                     try:
-                        with outside(home, host, chosen):
-                            clock = time.monotonic()   # taken here: the wait in the line for an engine of this computer is not its work
-                            try:
-                                said = engine(app, job_name, brief + (learned or {}).get(chosen, "") + wish(one) + tried + ("" if revising is None else REVISE) + again + (FINISH if finish else ""), [*earlier, given(one), *review, *seen, *finish_line(finish)], folder)
-                            finally:
-                                took = time.monotonic() - clock
-                    except Exception as error:   # beside other tasks an engine is a program, which each try asks once
-                        sent = lambda after: 0 if width > 1 else keep(lambda st: st.asked_since(chosen, after, app))
-                        error.asked = was_asked(error, max(attempt * 2, sent(since)))
-                        if not was_asked(error, sent(this)):   # of this try alone: the one before it can have had its turn where this one didn't
-                            took = None   # its id is free again, and may be another task's the next moment
-                            noting(lambda st: st.asking_dropped(asking))
-                        raise
-                    finally:   # with the one lock held again, so that no wait for it stands between the engine and its answer
-                        if took is not None:
-                            noting(lambda st: st.asking_ended(asking, took))
-                except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
-                    git(folder, "add", "--all")
-                    if not proof or isinstance(error, engines_module.NotAsked) and not isinstance(error, engines_module.TooLong) or not (
-                            git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD") if revising is None else git(folder, "write-tree") != git(folder, "rev-parse", f"{start}^{{tree}}")):
-                        raise
-                    said = f"The engine did not finish: {error}. What it left was measured all the same."
+                        try:
+                            with outside(home, host, chosen):
+                                clock = time.monotonic()   # taken here: the wait in the line for an engine of this computer is not its work
+                                try:
+                                    said = engine(app, job_name, brief + (learned or {}).get(chosen, "") + wish(one) + tried + ("" if revising is None else REVISE) + again + (FINISH if finish else ""), [*earlier, given(one), *review, *seen, *finish_line(finish)], folder)
+                                finally:
+                                    took = time.monotonic() - clock
+                        except Exception as error:   # beside other tasks an engine is a program, which each try asks once
+                            sent = lambda after: 0 if width > 1 else keep(lambda st: st.asked_since(chosen, after, app))
+                            error.asked = was_asked(error, max(attempt * 2, sent(since)))
+                            if not was_asked(error, sent(this)):   # of this try alone: the one before it can have had its turn where this one didn't
+                                took = None   # its id is free again, and may be another task's the next moment
+                                noting(lambda st: st.asking_dropped(asking))
+                            raise
+                        finally:   # with the one lock held again, so that no wait for it stands between the engine and its answer
+                            if took is not None:
+                                noting(lambda st: st.asking_ended(asking, took))
+                    except engines_failed as error:   # how an engine ended is its own word. A proof is measured by Nyx, so what it left is measured all the same; any other change is taken only from an engine that finished
+                        git(folder, "add", "--all")
+                        if not proof or isinstance(error, engines_module.NotAsked) and not isinstance(error, engines_module.TooLong) or not (
+                                git(folder, "status", "--porcelain") or guard.changed_paths(folder, application.ref, "HEAD") if revising is None else git(folder, "write-tree") != git(folder, "rev-parse", f"{start}^{{tree}}")):
+                            raise
+                        said = f"The engine did not finish: {error}. What it left was measured all the same."
                 git(folder, "add", "--all")
                 if git(folder, "status", "--porcelain"):
                     git(folder, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit", "--no-gpg-sign", "--quiet", "--no-verify", "-m", f"nyx: {job_name} for {one['id'][:60]}", *signs)
@@ -3069,6 +3217,9 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 changed = guard.changed_paths(folder, application.ref, "HEAD")   # read with git, whether the engine committed or Nyx did
                 if revising is not None and not newer and git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{start}^{{tree}}"):   # the earlier change as it was: nothing came of the asking
                     changed = []
+                if changed and revising is None and not proof and not going_on and codehost.tip(application, branch) == git(folder, "rev-parse", "HEAD"):   # its engine is done: what comes now is Nyx's own work, and an end in it costs no second asking
+                    finished = noted_built(home, st, about, {"commit": git(folder, "rev-parse", "HEAD"), "base": git(folder, "merge-base", application.ref, "HEAD"), "attempt": attempt, "said": ended_with(str(said)),
+                                                             "engine": chosen or "", "entry": entry_of(host, chosen), "item": one.get("item"), "plan": mark, "settings": settings_mark(application)})
                 checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
                 waits_main = False   # do just the tests fail with it that fail on the main branch: nothing its engine could put right
                 unfit, elsewhere = "", False   # why its tests can't be run where the main branch's can; whether it is this computer that can't run them
@@ -3137,6 +3288,9 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 if not why or attempt + 1 == TRIES or (most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most):
                     break
                 # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
+                if finished:   # what it is handed back for is known not to be sound: never gone on with
+                    noting(lambda st: st.unsay(about))
+                    finished = False
                 record(home, app=app, job=job_name, stage="decide", result="tried again", reason=why[:400])
                 seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
                 again = (f"\n\nYou did this task once already, and your change is still in this folder. It was not taken: {why}.\n"
@@ -3153,17 +3307,20 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
             elif unfit:
                 record(home, app=app, job=job_name, stage="decide", result="not made ready", reason=unfit[:400])
                 changed = []
+            if finished and not changed:
+                noting(lambda st: st.unsay(about))
+                finished = False
             beyond = strayed(changed, added_paths(folder, application.ref), files) if files else []   # said, and never by itself a reason to hand the change back
             word = said_of_tests(folder, changed, after) if changed and not proof else ""
             if word:
                 checked = f"{checked.rstrip('.')}. Nyx: {word}."
             commit = git(folder, "rev-parse", "HEAD") if revising is not None and changed else ""
             built = git(folder, "merge-base", application.ref, "HEAD") if changed else ""   # where the change began: the main branch may have moved since
-        except BaseException:   # nothing was proposed, so nothing of the attempt stays but what the engine said
+        except BaseException:   # nothing was proposed, so nothing of the attempt stays but what the engine said and, where it had finished, its branch: the next run goes on from there
             said_kept(home, app, folder)
             with checkout:
                 git(application.path, "worktree", "remove", "--force", str(folder))
-                if revising is None:   # else it holds the earlier change
+                if revising is None and not finished:   # else it holds the earlier change, or what goes on
                     git(application.path, "branch", "--quiet", "-D", branch)
             raise
         said_kept(home, app, folder)
@@ -3228,12 +3385,13 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     left = list(new)
     while left:
         started = st.starts_since(app, "coding", day)
-        if most is not None and started >= most:
+        ready = [one for one in left if one["id"] in resumed]   # an engine had finished these: first, in a wave of their own, and by no day's number, since none is asked for them
+        if most is not None and started >= most and not ready:
             made.append(f"held: coding tasks a day: {most} of {most}")
             if st.news(f"limit/{app}/{job_name}", f"{datetime.date.today()}"):   # said once a day, however often the job looks
                 record(home, app=app, job=job_name, stage="decide", result="held", reason=f"coding tasks a day: {most} of {most}", end=LIMIT)
             break
-        wave = side_by_side(st, host, left, width if most is None else min(width, most - started), lambda one: given_to[one["id"]])
+        wave = side_by_side(st, host, ready or left, width if most is None or ready else min(width, most - started), lambda one: given_to[one["id"]])
         left = [one for one in left if not any(one is each for each in wave)]
         wave = taking(st, app, job_name, wave)
         if not wave:
@@ -3280,12 +3438,12 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 st.askings_for(app, job_name, one["id"], pull, built=True)
                 if outcome.get("main_fails"):   # kept first: at no moment is it offered as one that can be merged, or sent back
                     st.say(f"main fails/{pull}", json.dumps([content["commit"], "waits", content["base"], time.time(), ""]))
+                with contextlib.suppress(sqlite3.Error):   # from here on that item stands for the work, also where Nyx ends before the task is noted as seen: see `left_over`
+                    about = built_key(app, job_name, one["id"])
+                    st.say(about, json.dumps({**built_note(st.said_of(about)), "pull": pull, "engine": chosen or ""}))
                 made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}, maker=maker_of(host, chosen)))
-                record(home, app=app, job=job_name, stage="decide", result="proposed", item=pull, end=LOST if made[-1] in (REFUSED, "dropped") else WELL)
-                if isinstance(one.get("item"), str):
-                    if st.said_of(f"nothing/{one['item']}"):
-                        st.say(f"nothing/{one['item']}", "")
-                    st.unsay(f"earlier/{job_name}/{one['item']}")
+                stands_for(home, st, app, job_name, one["id"], pull, one.get("item"), made[-1])
+                continue
             st.saw(app, job_name, [one["id"]])
             st.unstuck(app, job_name, one["id"])
         raising = failed if failed is not None else None if made else later   # what is raised below, and the cycle says for the job
@@ -3756,6 +3914,7 @@ def places(home, app):
 def attended(home, st, host, name, application, engines, now, due_only, only):
     """One application's part of a cycle, by whoever has the right to work on it: what is held is tried again, then its jobs."""
     config, happened = application.config, []
+    left_over(home, st, application)
     for item in [one for one in st.items(HELD, app=name) if one["job"] != nyx.MONITOR] + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request" or one["job"] != nyx.MONITOR and (st.begun(one["id"]) or st.approved_by(one["id"], agreed(config, one)))] \
             + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
         carry(home, st, application, st.item(item["id"]))   # not a letter of the monitor: it tries that itself, once it asked the address again. Whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile

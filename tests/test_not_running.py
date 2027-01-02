@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""Since when Nyx had not been running is said for a day at every interface, with why as far as it is known; what its owner ended is not."""
+import json, pathlib, signal, sqlite3, sys, time, types, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import api, desktop, ops, service, session, ui
+import test_again, test_background, test_ops
+
+
+class NotRunning(test_ops.Fixture):
+    command = test_again.Again.command
+    def setUp(self): super().setUp(); self.home.state().db.close()
+    def at(self, ahead): return unittest.mock.patch.object(time, "time", lambda now=time.time() + ahead: now)
+    def loop(self, ahead=0, ends=KeyboardInterrupt):
+        """The loop runs one round and ends so."""
+        def sleep(seconds): raise ends
+        with self.at(ahead), self.assertRaises(ends): ops.loop(self.home, lambda line: None, start=lambda *given: types.SimpleNamespace(poll=lambda: 0, wait=lambda timeout: 0), sleep=sleep)
+    def killed(self, ahead):
+        """It ran then, and was killed with no word of its end."""
+        with self.at(ahead): ops.alive(self.home)
+    def said(self, about):
+        st = self.home.state()
+        try: return st.said_of(about)
+        finally: st.db.close()
+    def words(self, ahead=0):
+        st = self.home.state()
+        try:
+            with self.at(ahead): one = service.not_running(st)
+            return one and service.not_running_words(one)
+        finally: st.db.close()
+
+    def test_killed_it_says_from_when_to_when_and_that_why_is_not_known_everywhere(self):
+        self.killed(-7200); self.loop(); at = lambda ago: time.strftime("%b %d %H:%M", time.localtime(json.loads(self.said("away"))[ago])); words = self.words()
+        self.assertEqual(words, f"Nyx was not running from {at(0)} to {at(1)}: why it ended is not known"); self.assertAlmostEqual(json.loads(self.said("away"))[1] - json.loads(self.said("away"))[0], 7200, delta=60)
+        self.assertIn(words, self.command("status")[1]); self.assertIn(f'<span class="stopped">{words}</span>', ui.brand(service.status(self.home), [])); lines = []
+        session.overview(self.home, lines.append); self.assertIn("  " + words, lines); lines.clear(); session.Session(self.home, lambda *_: "", lines.append, None).plain(["status"], ""); self.assertIn("  " + words, lines)
+        told = api.answer(self.home, "/status", {}); told = told.get("status", told); self.assertEqual(told["not_running"]["why"], ""); self.assertGreater(told["not_running"]["until"], told["not_running"]["since"])
+    def test_told_to_end_from_outside_it_says_so(self):
+        self.killed(-7200)
+        with self.at(-7100): ops.ended(self.home, "it was told to end from outside")
+        self.loop(); self.assertRegex(self.words(), "^Nyx was not running from .*: it was told to end from outside$")
+    def test_ended_by_a_signal_or_an_error_why_is_not_known(self):
+        self.loop(-7200, SystemExit); self.assertEqual(json.loads(self.said("loop ended"))[1], ""); self.loop(); self.assertIn("why it ended is not known", self.words())
+    def test_after_ctrl_c_there_are_no_words_and_earlier_ones_go(self):
+        self.killed(-9000); self.loop(-7200); self.assertIsNotNone(self.words()); self.loop(); self.assertIsNone(self.words()); self.assertIsNone(self.said("away"))
+    def test_an_end_from_before_it_last_ran_does_not_count(self):
+        with self.at(-9000): ops.ended(self.home, "owner")
+        self.killed(-7200); self.loop(); self.assertIn("why it ended is not known", self.words())
+    def test_a_first_start_and_a_short_gap_say_nothing(self):
+        self.loop(); self.assertIsNone(self.words()); self.killed(-170); self.loop(); self.assertIsNone(self.words())
+    def test_the_words_are_gone_after_a_day(self):
+        self.killed(-7200); self.loop(); self.assertIsNotNone(self.words(23 * 3600)); self.assertIsNone(self.words(24 * 3600 + 60))
+    def test_a_record_that_cant_be_read_ends_no_loop_and_none_is_made(self):
+        for about in ("alive", "loop ended", "away"):
+            self.killed(-7200); st = self.home.state(); st.say(about, "{not"); st.db.close(); self.loop()
+            st = self.home.state(); st.say("away", "[1]"); st.db.close(); self.assertIsNone(self.words())
+        with unittest.mock.patch.object(type(self.home), "state", side_effect=sqlite3.DatabaseError("file is not a database")): ops.alive(self.home); ops.came_back(self.home); ops.ended(self.home, "")
+        (self.home.data / "state.db").unlink(); ops.alive(self.home); ops.came_back(self.home); ops.ended(self.home, "owner"); self.assertFalse((self.home.data / "state.db").exists())
+    def window(self, show):
+        cycles = unittest.mock.Mock(); cycles.wait.side_effect = lambda *given, **named: time.sleep(0.05) or 0
+        with unittest.mock.patch.object(desktop, "tied", lambda *given, **named: cycles): return desktop.run(self.home, show=show)
+    def test_a_window_its_owner_closed_one_told_to_end_and_one_that_failed(self):
+        self.window(lambda url, folder, shown: None); self.assertEqual(json.loads(self.said("loop ended"))[1], "owner")
+        def told(url, folder, shown): shown.opened(lambda: None); signal.raise_signal(signal.SIGTERM)
+        self.window(told); self.assertEqual(json.loads(self.said("loop ended"))[1], "it was told to end from outside"); ops.came_back(self.home); st = self.home.state(); st.unsay("loop ended"); st.db.close()
+        def fails(url, folder, shown): raise RuntimeError
+        with self.assertRaises(RuntimeError): self.window(fails)
+        self.assertIsNone(self.said("loop ended")); self.assertEqual(desktop.run(self.home, loop=False, show=lambda url, folder, shown: None), 0); self.assertIsNone(self.said("loop ended"))   # without a loop of its own it knows of none
+
+
+class SwitchedOff(test_background.Background):
+    def test_switched_off_it_was_its_owner_who_ended_it(self):
+        import run
+        self.home = run.Home(self.top / "config", self.top / "data"); self.home.state().db.close(); self.on(); said = lambda: (st := self.home.state()).said_of("loop ended")
+        self.assertIsNone(said()); self.off(); self.assertEqual(json.loads(said())[1], "owner")
+
+
+for name in [name for name in vars(test_background.Background) if name.startswith("test_")]: setattr(SwitchedOff, name, None)   # those run in their own file
+
+
+if __name__ == "__main__":
+    unittest.main()

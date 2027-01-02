@@ -135,6 +135,53 @@ def beating(home, say, over, every=60, beat=None):
     return made
 
 
+GAP = 180   # seconds without a round of the loop that are no more than a start anew
+
+
+def loop_said(home, do):
+    """Something noted of the loop itself, with the record. None is made where there is none, and no trouble with it ends the loop or keeps it from ending."""
+    if not (home.data / "state.db").exists():
+        return
+    with contextlib.suppress(sqlite3.Error, OSError, ValueError, TypeError):
+        st = home.state()
+        try:
+            with st.whole():
+                do(st)
+        finally:
+            st.db.close()
+
+
+def alive(home):
+    """The loop runs at this moment."""
+    loop_said(home, lambda st: st.say("alive", json.dumps(time.time())))
+
+
+def ended(home, by):
+    """The loop ended: `by` is "owner", or why as far as that is known, or "". Said by whoever knows more, it takes the place of what the loop itself said."""
+    loop_said(home, lambda st: st.say("loop ended", json.dumps([time.time(), by])))
+
+
+def came_back(home):
+    """The loop starts: where it had not been running for longer than GAP and its owner had not ended it, that is kept as `away`, [since, until, why or ""], for `service.not_running`."""
+    def read(st, about):
+        try:
+            return json.loads(st.said_of(about) or "null")
+        except ValueError:
+            return None
+    def told(st):
+        since, end, now, by = read(st, "alive"), read(st, "loop ended"), time.time(), ""
+        st.unsay("loop ended")
+        if not isinstance(since, float):   # it never ran, or that can't be read
+            return
+        if isinstance(end, list) and len(end) == 2 and isinstance(end[0], float) and end[0] >= since:   # an older one is of an earlier run
+            since, by = end
+        if by == "owner":
+            st.unsay("away")
+        elif now - since > GAP:
+            st.say("away", json.dumps([since, now, by]))
+    loop_said(home, told)
+
+
 def loop(home, say, every=60, start=None, sleep=None):
     """Keep Nyx running. Each minute, every application that is not being worked on is given a program of its own,
     `nyx run --due <application>`, which does that application's due jobs and ends: so a long task of one application
@@ -148,9 +195,11 @@ def loop(home, say, every=60, start=None, sleep=None):
         import desktop   # as the window starts its loop: the program ends when this one is gone, however that went
         return desktop.tied([sys.executable, str(pathlib.Path(__file__).with_name("nyx.py")), *(words or ("run", "--due")), name], home=home, stdin=subprocess.DEVNULL)
     start, sleep, started = start or program, sleep or time.sleep, {}
-    running = marked(home, "loop")
+    running, by = marked(home, "loop"), ""
     try:
+        came_back(home)
         while True:
+            alive(home)
             try:
                 names = list(run.applications(home))
             except Exception as error:   # the loop outlives a list it can't read
@@ -161,7 +210,11 @@ def loop(home, say, every=60, start=None, sleep=None):
                     if (name, words) not in started or started[name, words].poll() is not None:   # one at work is left to it
                         started[name, words] = start(name, *words)
             sleep(every)
+    except KeyboardInterrupt:
+        by = "owner"
+        raise
     finally:
+        ended(home, by)   # first: what it waits for below can take longer than it is given
         for one in started.values():
             if one.poll() is None:
                 one.terminate()
@@ -685,8 +738,10 @@ def stay_on(home, script, on):
                 asked("launchctl", "bootout", f"gui/{os.getuid()}/{AGENT}", wait=180)
             else:
                 asked("systemctl", "--user", "disable", "--now", loop.name, wait=180)
-            if loop_state() in ("on", "starting"):
+            if (stands := loop_state()) in ("on", "starting"):
                 return "the service was not seen to stop", False
+            if stands == "off":
+                ended(home, "owner")
             loop.unlink(missing_ok=True)
             if not MAC:
                 asked("systemctl", "--user", "daemon-reload")
