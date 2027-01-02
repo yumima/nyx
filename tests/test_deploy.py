@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An application goes live on its owner's press alone: exactly the commit they saw, after its tests, and what came of it is never told better than it is."""
-import pathlib, re, subprocess, sys, unittest, unittest.mock
+import json, pathlib, re, subprocess, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import decide, deploy, nyx, run, service, state, ui
 import test_decide
@@ -39,6 +39,22 @@ class Deploy(test_decide.Decide):
         self.up(); self.answers = lambda addresses: {one: ("answered with 500", None) for one in addresses}; self.assertEqual(self.go()["result"], deploy.SILENT); self.assertNotIn(URL, run.applications(self.home)["example"].config["monitor"]["urls"])
         with unittest.mock.patch.object(deploy.run, "shell", return_value=(None, "half")): self.assertEqual(self.go()["result"], deploy.UNKNOWN)
         self.assertIsNone(self.stands()["live"]); self.up(address=""); self.assertIn("nobody looked", self.go()["reason"])
+    def test_a_job_that_posts_is_told_the_address_only_while_it_is_known_to_be_live_there(self):
+        config = {"name": "example", "outputs": {"posts": {}}}; told = lambda: deploy.told(self.home, config, {"makes": ["posts"]}); name = "\n\nThe application's name is example."
+        self.up(); self.assertEqual(told(), name); self.go(); self.assertIn(f"People use it at {URL},", told())
+        kept = self.record(lambda st: st.said_of("deploys/example")); service.stop(self.home, OWNER); self.assertIn(URL, told()); self.home.stop_file.unlink()   # a stop takes nothing down
+        for came in (deploy.FAILED, deploy.SILENT, deploy.UNKNOWN, deploy.RUNS): self.record(lambda st: st.say("deploys/example", json.dumps([{**json.loads(kept)[0], "came": came}, *json.loads(kept)]))); self.assertEqual(told(), name, came)
+        self.record(lambda st: st.say("deploys/example", "[{")); self.assertEqual(told(), name); self.record(lambda st: st.say("deploys/example", kept)); self.assertIn(URL, told())
+        self.up(address="https://new.example.com"); self.assertEqual(told(), name); self.go(); self.assertIn("https://new.example.com", told()); self.assertNotIn(URL, told())   # an address named since then was never asked
+    def test_an_address_that_answered_an_earlier_deployment_is_not_told_for_one_where_nobody_looked(self):
+        told = lambda: deploy.told(self.home, {"name": "example", "outputs": {"posts": {}}}, {"makes": ["posts"]}); name = "\n\nThe application's name is example."
+        self.up(); self.go(); self.assertIn(URL, told()); self.up(address=""); self.assertEqual(self.go()["result"], deploy.LIVE); self.assertEqual(told(), name)
+        self.up(); self.assertEqual(self.home.host()["applications"]["example"]["watch"], URL); self.assertEqual(told(), name)   # named again and still watched, and the newest was never asked there
+        self.go(); self.assertIn(URL, told())
+    def test_a_record_that_is_no_list_of_deployments_has_the_name_told_alone(self):
+        self.up(); self.go()
+        for record in ("", "null", "7", '"live"', "{}", '{"came": "live"}', "[7]", "[{}]"):
+            self.record(lambda st: st.say("deploys/example", record)); self.assertEqual(deploy.told(self.home, {"name": "example", "outputs": {"posts": {}}}, {"makes": ["posts"]}), "\n\nThe application's name is example.", record)
     def test_one_that_was_cut_off_is_not_known_to_have_ended(self):
         self.up(); self.record(lambda st: st.say("deploys/example", '[{"commit": "a", "at": 1, "came": "running", "why": "", "by": "the-owner", "words": "", "back": false}]')); self.assertEqual(self.stands()["history"][0]["came"], deploy.UNKNOWN); self.go(); self.assertEqual([one["came"] for one in self.stands()["history"]], [deploy.LIVE, deploy.UNKNOWN])
     def test_an_earlier_commit_that_was_live_is_the_way_back(self):

@@ -22,9 +22,9 @@ class Networks(Fixture):
     def act(self, name, at, picture=SENT, fails=False, **content): return self.ask(name, {"do": "act", "location": self.root + at, "id": "a1", "content": {"text": "Out now.", "picture": {"sha256": "x"}, **content}, **({"picture": picture} if picture else {})}, fails=fails)
     def sent(self): return [(path, body, headers) for method, path, body, headers in self.asked if method == "POST"]
     def test_a_job_that_posts_is_told_the_name_and_the_address_and_no_other_job_is(self):
-        home = types.SimpleNamespace(host=lambda: {"applications": {"shop": {"address": "https://shop.example"}}}); config = {"name": "shop", "outputs": {"posts": {}}}
+        st = types.SimpleNamespace(said_of=lambda about: '[{"came": "live"}]', db=types.SimpleNamespace(close=lambda: None)); home = types.SimpleNamespace(host=lambda: {"applications": {"shop": {"address": "https://shop.example", "watch": "https://shop.example"}}}, state=lambda: st); config = {"name": "shop", "outputs": {"posts": {}}}
         self.assertIn("https://shop.example", deploy.told(home, config, {"makes": ["posts"]})); self.assertEqual(deploy.told(home, config, {"makes": ["item"]}), "")
-        for near in ("http://localhost:8000", "http://127.0.0.1", "http://192.168.1.4:80", "http://shop", "http://shop.local", "http://[::1]:8000"): self.assertNotIn("http", deploy.told(types.SimpleNamespace(host=lambda: {"applications": {"shop": {"address": near}}}), config, {"makes": ["posts"]}), near)
+        for near in ("http://localhost:8000", "http://127.0.0.1", "http://192.168.1.4:80", "http://shop", "http://shop.local", "http://[::1]:8000"): self.assertNotIn("http", deploy.told(types.SimpleNamespace(host=lambda: {"applications": {"shop": {"address": near, "watch": near}}}, state=lambda: st), config, {"makes": ["posts"]}), near)
         self.assertNotIn("http", deploy.told(types.SimpleNamespace(host=lambda: None), config, {"makes": ["posts"]}))
     def test_x(self):
         self.answers |= {("GET", "/2/users/me"): {"data": {"id": "100", "username": "acme"}}, ("POST", "/2/media/upload"): {"data": {"id": "77"}}, ("POST", "/2/media/metadata"): {"data": {"id": "77"}}, ("POST", "/2/tweets"): {"data": {"id": "500"}}}

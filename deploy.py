@@ -81,7 +81,7 @@ def set_up(home, app, command, address, who):
 
 
 def told(home, config, job):
-    """What a job that posts is told of the application: its name, and the address people use it at, where one is live; "" for any other job."""
+    """What a job that posts is told of the application: its name, and the address people use it at, where Nyx's own record says it is live there; "" for any other job."""
     if not set(job["makes"]) & set(config.get("outputs", {})):
         return ""
     address = way(home.host(), config["name"])[1]
@@ -90,8 +90,22 @@ def told(home, config, job):
         seen = ipaddress.ip_address(host).is_global
     except ValueError:   # a name: one that others can find has a dot in it, and is none of a home's or an office's own
         seen = "." in host and not host.endswith((".local", ".localhost", ".lan", ".internal", ".home", ".test", ".home.arpa"))
-    address = address if seen else ""
+    address = address if seen and live_at(home, config["name"], address) else ""
     return f"\n\nThe application's name is {config['name']}." + (f" People use it at {address}, and a post may link there." if address else "")
+
+
+def live_at(home, app, address):
+    """Whether the newest deployment is live and it was this address that answered. A record that can't be read says nothing is."""
+    if home.host()["applications"][app].get("watch") != address:   # written when the address answered: one named since then was never asked
+        return False
+    st = home.state()
+    try:
+        now = live(history(home, st, app))
+    except (ValueError, TypeError, LookupError):   # no JSON, or JSON that is no list of deployments
+        return False
+    finally:
+        st.db.close()
+    return now is not None and now["came"] == LIVE and now.get("address", address) == address   # `watch` outlives the deployment that wrote it; an entry that does not say what was asked leaves it to `watch`
 
 
 def history(home, st, app):
@@ -153,7 +167,7 @@ def carried(home, app, commit, who, ask=None):
             again = any(one["commit"] == commit and one["came"] == LIVE for one in before)
             if not again and run.git(application.path, "rev-parse", application.ref) != commit:
                 return service.answer(run.REFUSED, "the main branch went on since you were shown it: look again")
-            entry = {"commit": commit, "at": time.time(), "came": RUNS, "why": "", "by": who, "words": "", "back": again}
+            entry = {"commit": commit, "at": time.time(), "came": RUNS, "why": "", "by": who, "words": "", "back": again, "address": address}   # the address it is asked at, "" where nobody looks
             def keep(**more):
                 entry.update(more)
                 with state.keeping(st) as record:
