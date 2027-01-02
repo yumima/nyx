@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""An engine outside this computer that the owner names is told the lessons they had told, and no other is: each asking by the settings of that moment, and noted in the ledger before it."""
+import pathlib, sys, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import cases, ledger, nyx, run, service
+import test_flow, test_staff
+from test_reviewed_before import CRITIC, FINDING, found
+
+WORDS = "say what was wrong before"
+FAR = '[engines.{}]\nkind = "{}"\nruns = "outside"\nmonthly_cap = 50\n{}'
+NEAR = 'owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "local"\n'
+CODERS = FAR.format("coder", "coding", 'command = ["true"]\n') + FAR.format("master", "coding", 'command = ["true"]\n')
+TABLE = '[applications.example]\ntests = "open"\nspare = {fix = "master"}\nengines = {fix = "coder"}\n'
+DATA = "\n[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n"
+
+
+def naming(*names): return f"lessons = {list(names)}\n".replace("'", '"')
+
+
+class LessonSent(test_staff.Fixture):
+    def setUp(self):
+        super().setUp(); self.given = {"plain": [], "coder": [], "master": [], "wise": []}
+        settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text() + DATA); self.commit("it may leave")
+    def host(self, *names, text=NEAR + CODERS + TABLE): (self.home.config / "host.toml").write_text(text + naming(*names))
+    def lesson(self, source="first", text=WORDS, marks="", verdict="wrong", job="fix", made=True, origin=None, status="told"):
+        """A lesson of this job, learned from an item with these marks."""
+        application, st = run.applications(self.home)["example"], self.home.state()
+        if made: st.add_item(source, "example", job, "item", {"title": source}, marks); st.set_item(source, run.REJECTED, "judged")
+        st.lesson_proposed(source, "example", job, verdict, text, "the-owner", run.instructed(application, job))
+        if origin is not None: st.note(source, "from", origin)
+        if status: st.lesson_decided(source, status, "the-owner")
+        st.db.close()
+    def hand(self, name, *does):
+        """In a coding engine's place: it keeps what it is told, and does by turn what is given, each with the folder; without, it makes the change."""
+        def engine(app, job, brief, inputs, folder):
+            self.given[name].append(brief); turn = len(self.given[name]) - 1
+            if turn < len(does): return does[turn](pathlib.Path(folder))
+            (pathlib.Path(folder) / "fixed.txt").write_text(f"{name} {turn}\n"); return "done"
+        return engine
+    def go(self, coder=(), plain=test_flow.analyst, **more): return self.happened({"plain": plain, "coder": self.hand("coder", *coder), "master": self.hand("master"), **more})
+    def lines(self): return [(one["engine"], one["reason"], one["count"]) for one in service.log(self.home, limit=None) if one.get("stage") == "lessons"]
+    def heard(self, name, words=WORDS): return [words in brief for brief in self.given[name]]
+    def nothing(self, folder): return "nothing to do"
+
+    def test_the_one_that_is_named_is_told_and_the_ledger_says_so_without_the_words(self):
+        for names, told in ((("coder",), (True, False)), (("coder", "master"), (True, True)), (("master",), (False, True))):
+            with self.subTest(names):
+                self.setUp(); self.host(*names); self.lesson(); self.go([self.nothing]); self.assertEqual((self.heard("coder"), self.heard("master")), ([told[0]], [told[1]]))
+                self.assertEqual(self.lines(), [(name, "first", 1) for name in names]); self.assertNotIn(WORDS, self.home.ledger.read_text()); self.assertEqual(ledger.verify(self.home.ledger), [])
+    def test_without_a_name_no_one_outside_is_told(self):
+        for text in ("", naming()):
+            with self.subTest(text):
+                self.setUp(); (self.home.config / "host.toml").write_text(NEAR + CODERS + TABLE + text); self.lesson(); self.go([self.nothing])
+                self.assertEqual((self.heard("coder"), self.heard("master"), self.lines()), ([False], [False], []))
+    def test_what_must_stay_is_never_told(self):
+        self.host("coder"); self.home.notes_file.write_text("NEVER the owner's note\n"); self.lesson("good"); self.lesson("fair", "ask first", verdict="advice", origin=["good"])
+        self.lesson("waits", "NEVER waits", status=None); self.lesson("retired", "NEVER retired", status="retired"); self.lesson("other", "NEVER another job's", job="finder")
+        held = {"strangers": "strangers' words", "private": "private data", "gone": "not known", "advice": "not known", "mixed": "strangers' words", "address": "an email address"}
+        self.lesson("strangers", "NEVER strangers", "U"); self.lesson("private", "NEVER private", "P"); self.lesson("gone", "NEVER gone", made=False)
+        self.lesson("advice", "NEVER advice", verdict="advice", made=False); self.lesson("mixed", "NEVER mixed", verdict="advice", made=False, origin=["good", "strangers"]); self.lesson("address", "NEVER write to someone@" + "example.org")
+        self.go(); (brief,) = self.given["coder"]; self.assertIn(WORDS, brief); self.assertIn("ask first", brief); self.assertNotIn("NEVER", brief); self.assertEqual(self.lines(), [("coder", "fair, good", 2)])
+        stays = {one["source"]: one["stays"] for one in service.lessons(self.home)}
+        for source, why in held.items(): self.assertIn(why, stays[source], source)
+        self.assertEqual((stays["good"], stays["fair"]), ("", ""))
+    def test_what_changed_after_the_plan_holds_at_the_asking(self):
+        for name, text in {"taken back": NEAR + CODERS + TABLE + naming("master"), "not readable": "owner = ", "gone": None, "another command": NEAR + CODERS.replace('["true"]', '["true", "--more"]', 1) + TABLE + naming("coder")}.items():
+            with self.subTest(name):
+                self.setUp(); self.host("coder"); self.lesson(); path = self.home.config / "host.toml"
+                def plans(app, job, brief, inputs):
+                    if job == "finder": path.unlink() if text is None else path.write_text(text)
+                    return test_flow.analyst(app, job, brief, inputs)
+                self.go(plain=plans); self.assertEqual((self.heard("coder"), self.lines()), ([False], []))
+    def test_each_try_goes_by_the_settings_of_its_own_moment(self):
+        self.settings('"echo all good"', '"test ! -f broken.txt"')
+        def breaks(folder): (folder / "fixed.txt").write_text("x\n"); (folder / "broken.txt").write_text("x\n"); return "broke it"
+        def mends(folder): (folder / "broken.txt").unlink(); return "mended it"
+        def breaks_and_unnamed(folder): self.host(); return breaks(folder)
+        for first, told in ((breaks, [True, True]), (breaks_and_unnamed, [True, False])):
+            with self.subTest(told):
+                self.setUp(); self.settings('"echo all good"', '"test ! -f broken.txt"'); self.host("coder"); self.lesson(); self.go([first, mends])
+                self.assertEqual(self.heard("coder"), told); self.assertEqual(len(self.lines()), sum(told))
+    def test_a_review_and_a_revision_go_by_the_engine_that_is_asked_then(self):
+        wise = FAR.format("wise", "model", "strong = true\n")
+        for names in (("coder",), ("wise",), ("master", "wise")):
+            with self.subTest(names):
+                self.setUp(); settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('reads = ["finder"]\nmakes = ["pull-request"]\n', 'reads = ["finder"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC)
+                (self.app / ".nyx/jobs/critic.md").write_text("look closely\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.commit("a critic")
+                self.host(*names, text=NEAR + CODERS + wise + TABLE); self.lesson(); self.lesson("second", "look twice", job="critic")
+                def reads(app, job, brief, inputs): self.given["wise"].append(brief); return found(FINDING)
+                self.go(wise=reads); self.assertEqual([len(self.given[name]) for name in ("coder", "master", "wise")], [nyx.REVISIONS, 1, nyx.REVISIONS + 1])   # the last revision is the one behind's
+                for name, words in (("coder", WORDS), ("master", WORDS), ("wise", "look twice")): self.assertEqual(set(self.heard(name, words)), {name in names}, name)
+                self.assertEqual(sorted(self.lines()), sorted((name, "second" if name == "wise" else "first", 1) for name in names for _ in self.given[name]))
+                self.assertNotIn(WORDS, "".join(self.given["wise"]))
+    def test_under_a_stop_nothing_is_asked_and_nothing_said_to_be_sent(self):
+        self.host("coder"); self.lesson()
+        def stops(app, job, brief, inputs): service.stop(self.home, "the-owner"); return test_flow.analyst(app, job, brief, inputs)
+        self.go(plain=stops); self.go(); self.assertEqual((self.given["coder"], self.lines()), ([], []))
+        st = self.home.state(); self.addCleanup(st.db.close); ask = lambda: run.sending(self.home, st, run.applications(self.home)["example"], "fix", self.home.host(), "coder", {})
+        self.assertEqual((ask(), self.lines()), ("", [])); service.resume(self.home, "the-owner"); self.assertIn(WORDS, ask()); self.assertEqual(len(self.lines()), 1)
+    def test_where_the_line_can_not_be_written_the_engine_is_not_asked(self):
+        self.host("coder"); self.lesson(); real = ledger.append
+        for error in (OSError("the disk is full"), ValueError("refused")):
+            def append(path, entry):
+                if entry.get("stage") == "lessons": raise error
+                return real(path, entry)
+            with unittest.mock.patch.object(ledger, "append", append): self.go()
+            self.assertEqual((self.given["coder"], self.lines()), ([], []))
+        self.go(); self.assertEqual((self.heard("coder"), len(self.lines())), ([True], 1))
+    def noting(self, *looks):
+        """A model outside this computer, named, that does the job notes: it keeps what it is told; each of `looks` is done at its turn."""
+        self.host("plain", text=NEAR.replace('"local"', '"outside"\nmonthly_cap = 50') + '[applications.example]\ntests = "open"\n'); self.lesson(job="notes")
+        def plain(app, job, brief, inputs):
+            if job != "notes": return []
+            self.given["plain"].append(brief); turn = len(self.given["plain"]) - 1
+            if turn < len(looks): looks[turn]()
+            return [{"kind": "item", "content": {"stands": True} if inputs[-1]["id"] == "finding" else {"summary": "a note"}}]
+        return lambda: self.happened({"plain": plain})
+    def test_an_answer_that_was_saved_is_taken_up_without_a_second_line(self):
+        go = self.noting()
+        with unittest.mock.patch.object(run, "propose", side_effect=RuntimeError("it died here")): go()
+        self.assertEqual((self.heard("plain"), self.lines()), ([True], [("plain", "first", 1)])); go(); self.assertEqual((self.heard("plain"), len(self.lines())), ([True], 1))
+        self.assertEqual(len([one for one in self.state_items() if one["job"] == "notes" and one["id"] != "first"]), 1)
+    def test_a_second_look_is_an_asking_of_its_own(self):
+        for look, told in ((lambda: None, [True, True]), (lambda: (self.home.config / "host.toml").write_text("owner = "), [True, False])):
+            with self.subTest(told):
+                self.setUp(); self.settings('purpose = "note what changed"\n', 'purpose = "note what changed"\nverify = true\n'); self.noting(look)()
+                self.assertEqual(self.heard("plain"), told); self.assertEqual(len(self.lines()), sum(told))
+    def test_the_five_newest_go_and_the_sixth_is_said_not_to(self):
+        self.host("coder"); [self.lesson(f"n{n}", f"number {n}") for n in range(6)]; self.go(); (brief,) = self.given["coder"]
+        self.assertEqual([f"number {n}" in brief for n in range(6)], [False] + [True] * 5); self.assertEqual(self.lines(), [("coder", "n5, n4, n3, n2, n1", 5)])
+        reach = {one["source"]: (one["reaches"], one["reach"]) for one in service.lessons(self.home)}
+        self.assertEqual(reach["n0"][0], []); self.assertIn("it is not among the 5 newest, so it is not told", reach["n0"][1]); self.assertEqual(reach["n1"][0], ["coder"]); self.assertIn("it reaches coder now", reach["n1"][1])
+    def test_what_a_models_lesson_was_learned_from_is_kept(self):
+        def plain(app, job, brief, inputs): return [{"kind": "item", "content": {"text": "Keep every note short." if inputs[0]["id"] == "instructions" else "a long note"}}] if job == "notes" else []
+        (self.home.config / "host.toml").write_text(NEAR); self.happened({"plain": plain}); (note,) = [one for one in self.state_items() if one["job"] == "notes"]; service.judge(self.home, note["id"], "wrong", "far too long", "the-owner")
+        with unittest.mock.patch.object(cases, "compare", return_value={"result": "better", "reason": "six of six"}): said = service.study(self.home, "example", "notes", {"plain": plain})
+        self.assertIn("proposed nyx-", said[0]); st = self.home.state(); self.addCleanup(st.db.close); (advice,) = [one for one in st.lessons() if one["verdict"] == "advice"]
+        self.assertEqual((st.noted(advice["source"], "from"), run.stays(st, advice)), ([note["id"]], ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

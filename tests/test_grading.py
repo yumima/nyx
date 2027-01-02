@@ -3,6 +3,7 @@
 import json, pathlib, sys, tempfile, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import cases, coder
+import test_lesson_needed
 
 
 class NeverWithAQuotationMark(unittest.TestCase):
@@ -54,6 +55,16 @@ class Shown(unittest.TestCase):
         shown = coder.shown(self.folder, asked, 4000)
         self.assertEqual(shown.count("1: def allowed(done, most):"), 1)   # its lines are shown once, not six times over
         self.assertIn("limits.py", shown)   # the file it asked for is there, and only once
+
+
+class WithoutItsLessons(type("Needed", (test_lesson_needed.Reach,), {name: value for name, value in vars(test_lesson_needed.LessonNeeded).items() if not name.startswith("test_")})):
+    def test_a_grading_sends_no_lesson_outside_and_says_so(self):
+        self.settings("[build]\n", "[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n[build]\n"); said = "graded without the 1 lesson(s) its engine is told as it works: a grading sends none outside this computer"
+        st = self.home.state(); st.add_item(test_lesson_needed.ID, "example", "notes", "item", {"text": "a note"}, ""); st.lesson_decided(test_lesson_needed.ID, "told", "the-owner"); st.db.close()
+        for host, line in ((test_lesson_needed.engine(runs="outside") + '[applications.example]\nlessons = ["plain"]\n', True), (test_lesson_needed.engine(runs="outside"), False), (test_lesson_needed.engine(), False)):
+            self.host(host); _, shown = self.nyx("cases", str(self.app)); self.assertEqual(said in shown, line, shown); self.assertEqual(len(self.briefs), 8)
+            self.assertEqual({test_lesson_needed.WORDS in brief for brief in self.briefs}, {'"local"' in host})
+        self.assertNotIn('"lessons"', self.home.ledger.read_text() if self.home.ledger.exists() else "")
 
 
 if __name__ == "__main__":

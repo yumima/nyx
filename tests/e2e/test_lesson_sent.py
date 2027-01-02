@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""The owner names an engine outside this computer in host.toml, and from the next asking on it is told the lesson they had told."""
+import pathlib, sys, unittest
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import world
+
+REASON = "the price needs a reason beside it"
+
+
+class LessonSent(world.World):
+    def built(self, words):
+        """The owner asks for a change: its id, and the files its branch holds."""
+        self.nyx("ask", "shop", "builder", words); (change,) = self.items("pull-request"); return change["id"], self.git("ls-tree", "--name-only", change["content"]["branch"]).splitlines()
+    def test_an_engine_is_told_a_lesson_once_the_owner_names_it(self):
+        self.begin(); self.agent(); self.nyx("connect", "engine", "claude-code"); host = self.config / "host.toml"; host.write_text(host.read_text() + '\n[applications.shop]\ntests = "open"\n')
+        settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('visibility = "private"', 'visibility = "public"')); self.merge()
+        agent = self.home / ".local/bin/claude"; agent.write_text(world.AGENT.removesuffix('print("done")\n') + f'if "{REASON}" in task: pathlib.Path("told.txt").write_text("told\\n")\nprint("done")\n')
+        id, files = self.built("Make the price 12."); self.assertNotIn("told.txt", files)
+        self.nyx("judge", id[:8], "wrong", REASON); self.nyx("lesson", id[:8], "tell", code=None); self.nyx("reject", id[:8])
+        second, files = self.built("Make the price 12, once more."); self.assertNotIn("told.txt", files); self.assertIn("told to no one", self.nyx("lessons")); self.nyx("reject", second[:8])
+        host.write_text(host.read_text().replace('tests = "open"\n', 'tests = "open"\nlessons = ["claude-code"]\n'))
+        _, files = self.built("Make the price 12, a third time."); self.assertIn("told.txt", files)
+        self.assertIn("it reaches claude-code now", self.nyx("lessons")); (line,) = [line for line in self.nyx("log").splitlines() if "lessons" in line and "sent" in line]; self.assertIn(id, line); self.assertNotIn(REASON, line)
+
+
+if __name__ == "__main__":
+    unittest.main()

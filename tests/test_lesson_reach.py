@@ -8,6 +8,8 @@ import test_flow
 LOCAL = '[engines.coder]\nkind = "coding"\nruns = "local"\ncommand = ["true"]\n'
 OUTSIDE = LOCAL.replace('runs = "local"', 'runs = "outside"\nmonthly_cap = 50')
 FAR = "so it is told to no one"
+NAMED, BEHIND = '[applications.example]\nlessons = ["{}"]\n', 'engines = {build = "coder"}\nspare = {build = "far"}\n'
+STRANGERS = "it was learned from something made of strangers' words"
 
 
 class LessonReach(test_flow.Fixture):
@@ -95,6 +97,37 @@ class LessonReach(test_flow.Fixture):
         for source in ("first-lesson", "second-lesson"): st.lesson_dropped(source)
         st.db.commit(); st.db.close()
         with unittest.mock.patch.object(engines, "available", side_effect=AssertionError): self.assertEqual(service.lessons(self.home), [])
+    def origins(self):
+        """What both lessons were learned from, for a job that may be done outside: the first from something public, the second from a stranger's words; the second is told."""
+        self.outside(); self.proposed("second-lesson", "say it shortly"); st = self.home.state()
+        for source, marks in (("first-lesson", ""), ("second-lesson", "U")): st.add_item(source, "example", "build", "item", {"title": source}, marks); st.set_item(source, run.REJECTED, "judged")
+        st.lesson_decided("second-lesson", "told", "the-owner"); st.db.close()
+    def shown(self, host, first, second):
+        """Each view says this of the first lesson once it is told, and this of the second, which are the (engines, words) of each."""
+        self.host(host); said = self.tell(); found = {one["source"]: one for one in service.lessons(self.home)}
+        for source, (reaches, words) in (("first-lesson", first), ("second-lesson", second)):
+            one = found[source]; self.assertEqual(one["reaches"], reaches); self.assertIn(words, one["reach"]); self.assertEqual(one["stays"], "" if source == "first-lesson" else STRANGERS)
+            for name, view in {"terminal": self.command("lessons"), "session": self.session(), "page": html.unescape(self.page()), "api": "\n".join(each["reach"] for each in api.answer(self.home, "/lessons", {}))}.items(): self.assertIn(one["reach"], view, name)
+        reach = found["first-lesson"]["reach"]; self.assertIn(f". {reach[0].upper()}{reach[1:]}", said["reason"]); return reach
+    def test_one_outside_that_is_named_is_said_to_be_told_and_what_stays_why(self):
+        self.origins(); self.host(OUTSIDE + NAMED.format("coder")); one = next(one for one in service.lessons(self.home) if one["source"] == "first-lesson")
+        self.assertEqual((one["let"], one["reaches"]), (["coder"], [])); self.assertIn("it goes there once the owner has it told", one["reach"]); self.tell(); self.tell("retire")
+        reach = self.shown(OUTSIDE + NAMED.format("coder"), (["coder"], "it reaches coder now"), ([], f"this one stays here: {STRANGERS}"))
+        self.assertIn("outside this computer, and the owner lets it be told this application's lessons", reach); self.assertNotIn(FAR, reach)
+        (self.app / ".nyx/jobs/build.md").write_text("said better\n"); self.commit("new instructions"); self.assertIn("it has expired, so it is told to no one", self.command("lessons"))
+    def test_one_here_with_a_named_one_behind_it(self):
+        self.origins(); reach = self.shown(LOCAL + OUTSIDE.replace("coder", "far") + NAMED.format("far") + BEHIND, (["coder", "far"], "it reaches coder and far now"), (["coder"], f"it reaches coder now, and stays here: {STRANGERS}"))
+        self.assertIn("on this computer; a lesson goes to no engine outside it but far, which the owner named", reach)
+    def test_one_outside_that_is_not_named_with_a_named_one_behind_it(self):
+        self.origins(); reach = self.shown(OUTSIDE + OUTSIDE.replace("coder", "far") + NAMED.format("far") + BEHIND, (["far"], "it reaches far, which stands behind it"), ([], f"{FAR}; this one stays here: {STRANGERS}"))
+        self.assertNotIn(FAR, reach)
+    def test_a_name_that_lets_no_engine_outside_changes_no_word(self):
+        for host in (LOCAL + NAMED.format("coder"), OUTSIDE + NAMED.format("nobody")):
+            self.host(host); one = self.one(); self.assertEqual(one["let"], []); self.assertNotIn("the owner named", one["reach"]); self.assertNotIn("the owner lets", one["reach"])
+    def test_where_no_engine_does_the_job_the_named_one_is_still_said(self):
+        self.origins(); self.host(OUTSIDE.replace("= 50", "= 0") + NAMED.format("coder")); one = next(one for one in service.lessons(self.home) if one["source"] == "second-lesson")
+        self.assertEqual((one["engine"], one["reaches"]), ("", [])); self.assertIn("a lesson goes to no other but coder, which the owner named; this one stays here", one["reach"]); self.assertNotIn("told to no one", one["reach"])
+        self.settings("[jobs.build]\nenabled = true", "[jobs.build]\nenabled = false"); self.assertIn("its job is switched off; a lesson goes to no engine outside this computer but coder, which the owner named", self.command("lessons"))
 
 
 if __name__ == "__main__":

@@ -3077,7 +3077,7 @@ def judge(home, id, verdict, why, who):
 
 def lessons(home, app=None, st=None):
     """Every lesson with where it stands: proposed (waiting for the owner), told, retired, or expired; and who would hear it
-    now: `engine`, `local` and `unknown`, as `reach` tells them, and `reach`, the same in words. `learned_engine` and `learned_model` are those whose work it was learned from, "" where
+    now: `engine`, `local`, `unknown` and `let`, as `reach` tells them, `reaches`, the engines that are told this one, `stays`, why it goes to none outside this computer or "", and `reach`, the same in words. `learned_engine` and `learned_model` are those whose work it was learned from, "" where
     not known, and `untried` and `needed` say, as `still_needed` does, whether it was tried with what its job uses now."""
     apps, own = run.applications(home), st or home.state()
     try:
@@ -3088,11 +3088,12 @@ def lessons(home, app=None, st=None):
         host = home.host()
         ready = engines.available(host, home)
         reached = {(name, job): reach(own, apps.get(name), job, host, ready) for name, job in {(one["app"], one["job"]) for one in found}}
+        told = {(name, job): reaching(own, apps.get(name), job, host, ready, now) for (name, job), now in reached.items()}   # worked out once for each job and engine
+        found = [one | reached[one["app"], one["job"]] | {"stays": run.stays(own, one), "reaches": [name for name, ids in told[one["app"], one["job"]].items() if one["source"] in ids]} for one in found]
     finally:
         if st is None:
             own.db.close()
-    found = [one | reached[one["app"], one["job"]] | {"reach": reach_words(reached[one["app"], one["job"]])} for one in found]
-    return [one | still_needed(one, host) for one in found]
+    return [one | {"reach": reach_words(one)} | still_needed(one, host) for one in found]
 
 
 def still_needed(one, host):
@@ -3121,32 +3122,57 @@ def still_needed(one, host):
 
 
 def reach(st, application, job, host, ready):
-    """Who would hear a lesson of this job now: {"engine", "local", "unknown", "reviews"}. `engine` is the one that does the job
+    """Who would hear a lesson of this job now: {"engine", "local", "unknown", "reviews", "let"}. `engine` is the one that does the job
     as things stand, or ""; `local` whether it runs on this computer, None when that is not known, and False too where none
     can be used now and every one the job could have runs outside; `unknown` why there is none, or ""; `reviews` whether
-    another engine may do it when it reads a change, since the one that made the change never does."""
+    another engine may do it when it reads a change, since the one that made the change never does; `let` the engines
+    outside this computer that the owner lets be told this application's lessons."""
     config = application.config if application else None
     why = ("the settings of its application can't be used now" if not config else "its job is no longer there" if job not in config["jobs"]
            else "its job is switched off" if not config["jobs"][job]["enabled"] else "")
+    let = [one for one in (host or {}).get("applications", {}).get(config["name"], {}).get("lessons", []) if run.let_out(host, config["name"], one)] if config else []
     if why:
-        return {"engine": "", "local": None, "unknown": why, "reviews": False}
+        return {"engine": "", "local": None, "unknown": why, "reviews": False, "let": let}
     by, named = engine_of(ready, job, config, host, st, config["name"]), run.named_engine(host, config["name"], job)
     could = [named] if named is not None else list((host or {}).get("engines", {}))
     local = run.near(host, by["engine"]) if by["engine"] else False if could and not any(run.near(host, one) for one in could) else None
     reads = any(one["enabled"] and one.get("reviewed_by") == job for one in config["jobs"].values())
-    return {"engine": by["engine"], "local": local, "unknown": by["problem"], "reviews": reads and len(could) > 1 and any(run.near(host, one) for one in could)}
+    return {"engine": by["engine"], "local": local, "unknown": by["problem"], "reviews": reads and len(could) > 1 and any(run.near(host, one) for one in could), "let": let}
+
+
+def reaching(st, application, job, host, ready, now, also=""):
+    """The ids of the lessons each engine is told that may be given this job's work as things stand, {engine: ids}: the one
+    that does it, as `reach` tells it in `now`, and the one that stands behind that, where it can be asked. `also` as in run.heard."""
+    config = application.config if application else None
+    if not config or job not in config["jobs"] or not config["jobs"][job]["enabled"]:
+        return {}
+    names, behind = [now["engine"]] if now["engine"] else [], run.spare_engine(host, config["name"], job) if "pull-request" in config["jobs"][job]["makes"] else None
+    if behind and behind not in names and run.choose(ready, job, config, host, st, config["name"], named=behind)[0] is not None:
+        names.append(behind)
+    return {name: {one["source"] for one in run.heard(st, application, job, host, name, also)} for name in names}
 
 
 def reach_words(one):
-    """The same in words, for every interface."""
+    """The same in words, for every interface. Where the owner let engines outside this computer be told the lessons, also
+    which engines this one reaches (`reaches`), or why it stays here (`stays`)."""
+    let, reaches, stays = one.get("let", []), " and ".join(one.get("reaches", [])), one.get("stays", "")
+    but = f" but {' and '.join(let)}, which the owner named" if let else ""
+    this = "" if not let else f"it reaches {reaches} now, and stays here: {stays}" if reaches and stays else f"this one stays here: {stays}" if stays else f"it reaches {reaches} now" if reaches else ""
+    late = f"it is not among the {run.LESSONS} newest, so it is not told"
     if one["local"] is None:
-        return f"which engine its job uses now is not known: {one['unknown']}; a lesson goes to no engine outside this computer"
+        return f"which engine its job uses now is not known: {one['unknown']}; a lesson goes to no engine outside this computer{but}" + (this and f"; {this}")
     other = "; where it reads a change, another one may do it: never the one that made the change" if one["reviews"] else ""
     if one["local"]:
-        return f"its job uses engine {one['engine']} now, on this computer; a lesson goes to no engine outside it{other}"
+        this = this or (late if let and one.get("state") == "told" else "")
+        return f"its job uses engine {one['engine']} now, on this computer; a lesson goes to no engine outside it{but}" + (this and f"; {this}") + other
     if not one["engine"]:
-        return f"its job has no engine on this computer, and a lesson goes to no other, so it is told to no one; none does the job now: {one['unknown']}"
-    return f"its job uses engine {one['engine']} now, outside this computer: a lesson goes to no such engine, so it is told to no one{other}"
+        return f"its job has no engine on this computer, and a lesson goes to no other{but or ', so it is told to no one'}" + (this and f"; {this}") + f"; none does the job now: {one['unknown']}"
+    if one["engine"] in let:
+        this = this or (late if one.get("state") == "told" else "it has expired, so it is told to no one" if one.get("state") == "expired" else "it goes there once the owner has it told")
+        return f"its job uses engine {one['engine']} now, outside this computer, and the owner lets it be told this application's lessons; {this}{other}"
+    if let and reaches:
+        return f"its job uses engine {one['engine']} now, outside this computer: a lesson goes to no such engine; it reaches {reaches}, which stands behind it" + (stays and f", and stays here: {stays}") + other
+    return f"its job uses engine {one['engine']} now, outside this computer: a lesson goes to no such engine, so it is told to no one" + (this and f"; {this}") + other
 
 
 @recorded
@@ -3170,7 +3196,11 @@ def lesson(home, id, word, who):
             status, heard = "told" if word == "tell" else "retired", ""
             if word == "tell":   # looked up before the word is kept: where that goes wrong, nothing was decided
                 host = home.host()
-                words = reach_words(reach(st, apps[one["app"]], one["job"], host, engines.available(host, home)))
+                ready, application = engines.available(host, home), apps[one["app"]]
+                now = reach(st, application, one["job"], host, ready)
+                told = {**one, "status": "told"}
+                words = reach_words(now | {"state": run.standing(told, run.instructed(application, one["job"]) if one["job"] in config["jobs"] else ""), "stays": run.stays(st, one),
+                                           "reaches": [name for name, ids in reaching(st, application, one["job"], host, ready, now, also=one["source"]).items() if one["source"] in ids]})
                 heard = f". {words[0].upper()}{words[1:]}"
             st.lesson_decided(one["source"], status, who)
             run.record(home, app=one["app"], job=one["job"], stage="lesson", item=one["source"], result=status, by=who)
@@ -3270,6 +3300,7 @@ def studied(home, name, job, asked, unasked):
                 result = cases.compare(config, application.files, job, engine, None, (taught(now), taught([("advice", text), *now])))
                 st.lesson_dropped(source)   # the same words, proposed before and no longer standing: they wait anew, for the instructions the job has now
                 st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(wrong)} judged wrong", written, *st.makers().get(wrong[0][1], ("", "")))
+                st.note(source, "from", [id for _, id, _ in wrong])   # what it was learned from: by that run.stays tells whether it may leave this computer
                 st.lesson_tested(source, f"{result['result']}: {result['reason']}")
                 if result["result"] != "skipped":
                     st.lesson_tried({"source": source, "verdict": "advice", "text": text}, f"{result['result']}: {result['reason']}", *run.maker_of(host, chosen))
