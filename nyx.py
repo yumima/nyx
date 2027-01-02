@@ -18,7 +18,7 @@
   nyx run --due <app>       one application's due jobs, once: what the loop starts for each application, each minute
   nyx run --asked <app>     what the loop starts beside it: what you asked of a job that plans or writes is given to that job at once, whatever else is being worked on
   nyx suggest --due <app>   what the loop starts beside both: the application's chief is asked about each plan and change that waits, and its yes is carried out; for the rest, and with no chief, a strong engine is asked for a suggestion
-  nyx suggest --goals <app>   and beside them: a goal whose tasks are all over is checked, with the tests run and the project read by the chief
+  nyx suggest --goals <app>   and beside them: a goal whose tasks are all over is checked, with the tests run and the project read by the chief; and a change that waits for the main branch's own tests is tested again once those pass
   nyx run <app> <job>       that one job, now; its tests run again even for a commit already tested
   nyx ask <app> <job> <words>   ask a job that reads owner for work, in your own words; it is done now and what it makes waits like any proposal
   nyx chief <application>   how the chief you named for it in host.toml stands, what mends it where it can't be asked, and what was said in the last 90 days
@@ -1910,6 +1910,8 @@ def command(home, name, rest, run, service):
     if name == "suggest" and len(rest) == 2 and rest[0] == "--goals":   # a program of its own: it runs the tests and has the project read, which can take half an hour, and no merge waits behind it
         import goal
         try:
+            for line in service.tested_anew(home, rest[1]):
+                print(line, flush=True)
             for line in goal.look(home, rest[1]):
                 print(line, flush=True)
         except state.Busy:

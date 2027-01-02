@@ -190,20 +190,36 @@ def clash(application, item):
 PASSED, BREAKS, UNTELLABLE = "passed", "breaks", "can't be told"
 
 
+def measured(home, application, at):
+    """The application's tests run on this commit, in a copy that is removed after."""
+    path, folder = application.path, home.data / "work" / application.config["name"] / "together"
+    run.cleared(path, folder)
+    try:
+        folder.parent.mkdir(parents=True, exist_ok=True)
+        run.git(path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), at)
+        return run.tested(home, application, {"id": "together", "tests": "on_commit"}, folder)
+    finally:
+        run.cleared(path, folder)
+
+
+def fine(ran):
+    """Did every command of this run end, and pass?"""
+    return ran["whole"] and not ran["failed"]
+
+
+def alone(home, application, base):
+    """Run the application's tests on the main branch at `base` by itself: (did all of them pass, what the run says of itself)."""
+    try:
+        ran = measured(home, application, base)
+    except (OSError, subprocess.SubprocessError) as error:
+        return False, f"no copy to test it in could be made ({type(error).__name__})"
+    return fine(ran), in_words(ran)
+
+
 def together(home, application, item, base):
     """Run the application's tests on this change and the main branch at `base` put together, in a copy: (how it came, why). It breaks something only where
     the tests fail twice with it and pass on the main branch alone, as with any change; a run that did not finish is no pass."""
-    path, app = application.path, application.config["name"]
-    folder = home.data / "work" / app / "together"
-    def measure(at):
-        run.cleared(path, folder)
-        try:
-            folder.parent.mkdir(parents=True, exist_ok=True)
-            run.git(path, "worktree", "add", "--quiet", "--force", "--detach", str(folder), at)
-            return run.tested(home, application, {"id": "together", "tests": "on_commit"}, folder)
-        finally:
-            run.cleared(path, folder)
-    fine = lambda ran: ran["whole"] and not ran["failed"]
+    path, measure = application.path, lambda at: measured(home, application, at)
     tree = git(path, "merge-tree", "--write-tree", base, item["content"]["commit"])
     made = git(path, "-c", "user.name=Nyx", "-c", "user.email=nyx@localhost", "commit-tree", "--no-gpg-sign", tree.stdout.split("\n")[0], "-p", base, "-m", "nyx: tested together") if tree.returncode == 0 else tree
     if made.returncode:
@@ -212,12 +228,12 @@ def together(home, application, item, base):
         first = measure(made.stdout.strip())
         if fine(first):
             return PASSED, first["totals"]
-        alone = measure(base) if first["started"] else first
-        if first["started"] and run.broken(alone, first):   # twice, so one unlucky run throws no work away
+        without = measure(base) if first["started"] else first
+        if first["started"] and run.broken(without, first):   # twice, so one unlucky run throws no work away
             second = measure(made.stdout.strip())
             if fine(second):
                 return PASSED, second["totals"]
-            if run.broken(alone, second):
+            if run.broken(without, second):
                 return BREAKS, f"together with what is in {codehost.main_branch(application)} now it breaks tests that pass without it"
             first = second
     except (OSError, subprocess.SubprocessError) as error:
