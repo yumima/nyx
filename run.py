@@ -301,6 +301,12 @@ def earned(st, config, job, maker, kind=None):
     return count
 
 
+def goes_on(home, app):
+    """Asked before each next piece of a job's work: under a stop that was put on since the job began nothing more is begun. What is done stays done, and the rest is not seen, so it is taken up once Nyx may run again."""
+    if (stop := stopped(home, app)) is not None:
+        raise because(HALTED, f"stopped: {stop}")
+
+
 def stopped(home, app=None):
     """Why everything, or this application, must stop now, as the guard says it; None when nothing stops it."""
     return guard.stop_reason(app, home.stop_file, lambda app: [], home.stop_of(app) if app else None)   # the files alone: nothing asks the code host for issues with the label (docs/ROADMAP.md)
@@ -1852,6 +1858,7 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     for batch in [*([one] for one in askings if one not in before),
                   *batches([one for one in new if "asked" not in one], room, by_one),   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
                   *([one] for one in before)]:   # one that ran out of time before stands behind all else, so that it keeps nothing waiting
+        goes_on(home, app)
         if slow > 1 and "asked" in batch[0] or broken and "asked" not in batch[0]:   # two out of time in one run point at the engine: the other askings are not given its whole time each, and stay for the next look
             continue
         again = any(batch[0] is one for one in before)
@@ -3226,6 +3233,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         return outcome
     left = list(new)
     while left:
+        goes_on(home, app)
         started = st.starts_since(app, "coding", day)
         if most is not None and started >= most:
             made.append(f"held: coding tasks a day: {most} of {most}")

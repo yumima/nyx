@@ -481,7 +481,7 @@ The guard knows no job, only these kinds. That is what lets a job be anything.
 7. **Stop:**
    - A file on the Nyx computer halts everything; `nyx stop` writes it. `nyx stop <application>` writes a file for that application alone, which the guard reads beside the first, and the others keep running; `nyx resume <application>` removes it, and `nyx resume` alone never does. At the page the button of a project's home says which one it pauses, and the one under Details pauses all projects. Both are lifted in a terminal alone.
    - Every stage checks before it acts, and also stops when it can't check.
-   - A stop is a flag in code, never an instruction in a model's context.
+   - A stop is a flag in code, never an instruction in a model's context. It is looked at before each job and before each next piece of a job's work: what an engine has in hand goes on to its end and is proposed to nobody, and nothing more is begun.
    - The stop is tested monthly.
 8. **Nothing installs itself:** an engine, a connector or a dependency is added by the owner. A pull request that changes dependencies is marked for the authority.
 
