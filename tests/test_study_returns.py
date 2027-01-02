@@ -104,8 +104,8 @@ class Returns(Studied):
             with self.subTest(name):
                 self.setUp(); self.settings("[jobs.critic]", DATA + "[jobs.critic]"); self.home.notes_file.write_text("OWN NOTE\n"); self.host(self.named(far=began)); host, application = self.home.host(), run.applications(self.home)["example"]
                 self.host(self.named(far=now)); self.settings("[jobs.critic]", app + "[jobs.critic]") if app else None; self.assertEqual("OWN NOTE" in self.asks(host, application=application)[1], told)
-    def test_a_review_whose_task_or_test_output_was_cut_is_not_whole(self):
-        for name, given, whole in (("all of it", {}, True), ("the task", {"text": "x" * 9000}, False), ("what the tests said", {"checked": "x" * 9000}, False), ("their output", {"ran": "x" * 9000}, False), ("no room for their output", {"checked": "x" * 800, "ran": "x" * 800}, False)):
+    def test_a_review_whose_task_was_cut_is_not_whole_and_one_with_the_end_of_a_long_test_output_is(self):
+        for name, given, whole in (("all of it", {}, True), ("the task", {"text": "x" * 9000}, False), ("what the tests said", {"checked": "x" * 9000}, True), ("their output", {"ran": "x" * 9000}, True)):
             with self.subTest(name): (_, _, why, read), _ = self.asks(room=9000, **given); self.assertEqual((why, read["whole"]), ("", whole))
     def test_of_two_jobs_whose_changes_it_reads_the_one_whose_findings_leave_is_named(self):
         path = self.app / ".nyx/app.toml"; whole = path.read_text(); at = whole.index("[jobs.fix]"); end = whole.find("\n[", at + 5)

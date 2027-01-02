@@ -2662,12 +2662,12 @@ def never_told(host, application, job_name):
 def asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen):
     """Have the job named in `reviewed_by` read one change before it is proposed, by an engine other than the one that made
     it: (what it found, its answer to each sentence of the task's finish line, "" or which part of the change it was shown,
-    {"whole": whether it was shown all of the change, its task and what its tests said, and every finding is there, "held":
+    {"whole": whether it was shown all of the change and its task, and every finding is there, "held":
     whether it was told what stays on this computer, which its words may repeat}) or (None, None, why it was not reviewed,
     the same, both False). The engine's own words about its change are not shown to it."""
     config, files = application.config, application.files
     app, by, finish = config["name"], config["jobs"][job_name]["reviewed_by"], outcome.get("done", [])
-    held, kept_back, cuts = [], [], []   # the lessons it was told that go to no engine outside, and the owner's notes; what it was not told of them; what it was not shown whole
+    held, kept_back, cuts = [], [], []   # the lessons it was told that go to no engine outside, and the owner's notes; what it was not told of them; its task, where it was not shown whole
 
     def asked():
         stop = stopped(home, app)
@@ -2709,14 +2709,10 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
                 engine = coder.reader(engine, *coder.at(application.path, commit), what="the change")
             size, fitting = lambda text: taken(text, looks), lambda text, most, end=False: within(text, most, end, looks)
             shown = room - 600 - sum(size(each["text"]) for each in line)   # what stands around the texts, the marks where one was cut, and the finish line, which is given whole
-            def cut(text, most):
-                if (kept := fitting(text, most)) == text:
-                    return text
-                cuts.append(text)
-                return kept + "\n(cut here: the rest is longer than can be shown)"
-            task, tests = cut(task, shown // 4), cut(tests, shown // 8)
+            cut = lambda text, most: text if (kept := fitting(text, most)) == text else kept + "\n(cut here: the rest is longer than can be shown)"
+            cuts.extend([task] if (told_of := cut(task, shown // 4)) != task else [])
+            task, tests = told_of, cut(tests, shown // 8)
             left = shown // 8 - size(tests)
-            cuts.extend([ran] if ran and size(ran) > max(left, 0) else [])
             if ran and left > 0:
                 tests += "\n\n" + (ran if (kept := fitting(ran, left, end=True)) == ran else "(cut here: only the end of what they said is shown)\n" + kept)
             first = fitting(change, shown - size(task) - size(tests))
@@ -3623,7 +3619,7 @@ def noted_engine(home, app, job, task, engine):
     return added_to_note(home, app, job, lambda told: told.setdefault("with", {}).update({task: engine}), lambda told: told.get("with", {}).pop(task, None))
 
 
-def marked(do):
+def seen_working(do):
     """For what works on the record for a while: seen from its first moment, before it holds any lock."""
     @functools.wraps(do)
     def marked(home, *given, **named):
@@ -3632,7 +3628,7 @@ def marked(do):
     return marked
 
 
-@marked
+@seen_working
 def cycle(home, engines=None, now=None, due_only=False, only=None, app=None):
     """Run every enabled job of every application once; with due_only, only the jobs whose schedule says so; with `app`,
     one application's; with only = (application, job), that one job now, its tests run again even for a commit already tested.
@@ -3708,7 +3704,7 @@ def waiting_words(st, application, job_name):
     return [one for one in st.unseen(app, job_name, asked) if one not in tried]
 
 
-@marked
+@seen_working
 def at_once(home, app, engines=None):
     """Give what a person asked of one application's jobs to those jobs now, beside a cycle that may work on something else for
     hours, and nothing else. What they make goes the way of everything a job makes. Each asking is tried here once: one
