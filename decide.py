@@ -111,6 +111,8 @@ def unfinished(st, application, item):
     """What a reviewed change still lacks, in its reviewer's words and by its tests, where that alone keeps it from the chief; "" otherwise. It is work, and no decision: it is done before anybody is asked."""
     if item["kind"] != "pull-request" or item["status"] != run.HELD or "U" in item["marks"] or not goes_back(st, application, item):
         return ""
+    if service.waits_for_main(st, item):   # its tests fail as the main branch's own do: that is no work left to do
+        return ""
     look = [part for part in service.rests_on(st, application.config, item) if part["look"]]
     kept = st.noted(item["id"], f"review/{item['content'].get('commit', '')}")
     if not look or not kept or not kept["answers"] or kept["garbled"] or any(part["what"] not in ("Finish line", "Still listed by its reviewer", "Tests of this commit") for part in look):

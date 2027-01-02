@@ -968,6 +968,10 @@ def revised(home, st, application, job_name, engines, host, id):
     if config["jobs"][job_name].get("proof"):
         content = {name: value for name, value in content.items() if name != "alone"} | {"failure": outcome["shown"], **({"alone": outcome["alone"]} if outcome["alone"] else {})}
     st.note(id, f"review/{content['commit']}", kept_review(outcome, reviewed_as("", None, None, REVISED)))
+    if outcome.get("main_fails"):
+        st.say(f"main fails/{id}", json.dumps([content["commit"], "waits", content["base"], time.time(), ""]))
+    else:
+        st.unsay(f"main fails/{id}")
     st.round_made(id, base, content)
     st.askings_for(app, job_name, task["id"], id)
     carry(home, st, application, st.item(id))
@@ -1802,7 +1806,7 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
             unread.append(f"the tests did not run: {barred}")
     commits = [one["id"] for one in new if "commit" in one]   # a commit is seen once every file of it was handed on, not before
     by_file = "pull-request" not in job["makes"] and not set(job["makes"]) <= {"draft", *config.get("outputs", {})}   # a coding engine takes a change as one task, and so does a job that only writes posts: asked file by file it would announce one thing many times. Any other model reads it file by file
-    new = [part for one in new for part in (changes(application, st, job_name, one, by_file) if "commit" in one else [tested(home, application, one)] if "tests" in one else [one])]
+    new = [part for one in new for part in (changes(application, st, job_name, one, by_file) if "commit" in one else [{name: value for name, value in tested(home, application, one).items() if name != "which"}] if "tests" in one else [one])]
     record(home, app=app, job=job_name, stage="sense", result="done", count=len(new), engine=chosen)
     for one in new:
         if "asked" in one and "instead" not in one:   # who asked is Nyx's own record, written where the ledger is written: under the lock. Who wants a plan done another way is recorded as they say it, without their words
@@ -2068,7 +2072,7 @@ def tested(home, application, one, folder=None, failing=None, gives_up=None):
     for a place first, and no time limit runs meanwhile. Stopped while they wait, they go on once Nyx may run again, so
     that what an engine made is not lost; with `gives_up`, seconds, they don't run at all then, nor after waiting that long."""
     commands, folder, app = application.config["tests"].get(one["tests"], []), folder or application.path, application.config["name"]
-    lines, counts, each = [f"{len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, []
+    lines, counts, each, which = [f"{len(commands)} command(s) for {one['tests']}."], {"passed": 0, "failed": 0, "didn't finish": 0, "skipped": 0}, [], []
     def rules():
         """The owner's settings, and why they don't let these tests run, or ""."""
         host = home.host()
@@ -2088,16 +2092,17 @@ def tested(home, application, one, folder=None, failing=None, gives_up=None):
         try:
             served, why = (None, barred) if barred and commands else serve(application.config["build"], folder, reuse=folder == application.path, keeps=kept(home, application), room=room, left=left) if commands else (None, "")
             if why:   # what the tests need isn't there, so none of them ran: that is not a pass and not a failure
-                counts["skipped"], each, commands = len(commands), ["skipped"] * len(commands), []
+                counts["skipped"], each, which, commands = len(commands), ["skipped"] * len(commands), [None] * len(commands), []
                 lines.append(f"\nThe application could not be made ready, so no command ran: {why}")
-            reasons = why.splitlines()[:1] + results(home, application, commands, folder, lines, counts, each, room, failing)
+            reasons = why.splitlines()[:1] + results(home, application, commands, folder, lines, counts, each, room, failing, which)
         finally:
             end_all(*([served] if served else []), *left)   # only what Nyx started is stopped, and it is gone before anything else starts
     skipped = f". {counts['skipped']} skipped: could not run." if counts["skipped"] else ". Nothing was skipped."
     lines.insert(1, "Totals: " + ", ".join(f"{count} {name}" for name, count in counts.items() if name != "skipped") + skipped if sum(counts.values()) else "No command is listed, so nothing ran.")
     whole = bool(commands) and not counts["didn't finish"] and not counts["skipped"] and not why
     return {**one, "text": "\n".join(lines), "totals": lines[1], "whole": whole, "failed": counts["failed"], "not_run": "; ".join(reasons), "reasons": reasons, "each": each,   # each: how every command ended, in their order
-            "ready": not why, "started": not why and any(how != "skipped" for how in each)}   # did any of them run at all
+            "ready": not why, "started": not why and any(how != "skipped" for how in each),   # did any of them run at all
+            "which": which}   # of every command that failed, the tests that did, as `failing_tests` names them
 
 
 def answers(url):
@@ -2277,8 +2282,9 @@ def serve(build, folder, reuse=True, keeps=(), room=None, left=None):
     return started, ""
 
 
-def results(home, application, commands, folder, lines, counts, each, room=None, failing=None):
+def results(home, application, commands, folder, lines, counts, each, room=None, failing=None, which=None):
     """Run these commands and write down how each of them ended. Returns one reason for each that could not run.
+    With `which`, a list, one entry for each command is added to it: the tests that failed in it, as `failing_tests` names them, or None.
     With `failing`, a list, all that each command that failed said is added to it, uncut: what may not be shown has to be taken out before the cut, since a key that is cut in two is not known for one."""
     reasons = []
     for command in commands:
@@ -2289,6 +2295,8 @@ def results(home, application, commands, folder, lines, counts, each, room=None,
                   "didn't finish": "didn't finish (stopped after its time)" if code is None else "didn't finish (a part of its pipe was cut off when the next one ended)" if code == 128 + signal.SIGPIPE else f"didn't finish (it was killed, exit {code})"}[how]
         counts[how] += 1
         each.append(how)
+        if which is not None:
+            which.append(failing_tests(output) if how == "failed" else None)
         if how == "failed" and failing is not None:
             failing.append(f"$ {command}\nresult: {result}\noutput (the end of it):\n{output.strip()}")
         if how == "skipped":
@@ -2380,6 +2388,35 @@ def still(before, after):
     return any(was not in ("passed", "skipped") and now not in ("passed", "skipped") for was, now in zip(before["each"], after["each"]))
 
 
+def failing_tests(output):
+    """The names of the tests that failed, sorted, from all that a failing command said; None where they can't be told. Only what unittest and pytest write is read,
+    and only where as many are named as were counted: a name that is missed would take one broken test for another."""
+    output = plain(output)
+    heads, sums = re.findall(r"^(?:FAIL|ERROR): (\S.*)$", output, re.M), re.findall(r"^FAILED \((.+)\)$", output, re.M)   # unittest's
+    nodes = [found[1] for found in re.finditer(r"^(?:FAILED|ERROR) (\S+::.+?)(?: - .*)?$", output, re.M)]   # pytest's
+    counted = r"\b(\d+) (?:failed|errors?)\b"
+    totals = [line for line in re.findall(r"^=* ?(.*?) in [\d.]+s(?: \([\d:]+\))? ?=*$", output, re.M) if re.search(counted, line)]
+    if (heads or sums) and (nodes or totals):   # the two in one command: what one of them names says nothing of the other
+        return None
+    if heads:
+        parts = [re.fullmatch(r"(failures|errors|skipped|expected failures)=(\d+)", part) for line in sums for part in line.split(", ")]
+        if None in parts or len(heads) != sum(int(part[2]) for part in parts if part[1] in ("failures", "errors")):
+            return None
+        return sorted(heads + re.findall(r"^(\S+) FAILED$", output, re.M))   # with each file that is said to have failed: one that crashed names no test
+    if not nodes or not totals or any(name.count("[") != name.count("]") for name in nodes):   # a name that was cut at a " - " of its own can be another test's too
+        return None
+    return sorted(nodes) if len(nodes) == sum(map(int, re.findall(counted, totals[-1]))) else None
+
+
+def same_failing(before, after):
+    """Are the tests that fail with the change exactly those that fail on the main branch without it? Only where every command ran to its end with it, and each that failed names its failing tests, there and here."""
+    sides = (before["each"], after["each"], before.get("which") or [], after.get("which") or [])
+    if len(set(map(len, sides))) != 1 or any(how not in ("passed", "failed") for how in after["each"]):
+        return False
+    failed = [(was, there, here) for was, now, there, here in zip(*sides) if now == "failed"]
+    return bool(failed) and all(was == "failed" and isinstance(there, list) and there == here for was, there, here in failed)
+
+
 def still_which(before, after, commands):
     """Those commands by name, with how each ended with the change, for whoever is to put it right."""
     return "; ".join(f"`{' '.join(command.split())[:120]}` {now if now != 'failed' else 'fails'} with it, and {was if was != 'failed' else 'fails'} there"
@@ -2404,6 +2441,7 @@ class Later(connectors.NotReady):
 
 
 UNSURE = "a command that doesn't pass on the main branch doesn't pass with it either, so whether it breaks anything within that command can't be told"
+SAME_FAIL = "the tests that fail with it are the very ones that fail on the main branch without it, so it waits until the main branch's tests pass"
 NOW_THERE = "what could not be run with it could be run on the main branch a moment later, so whether the change is at fault can't be told"
 UNMEASURED = "a command doesn't pass with it that could not be run on the main branch, so whether the change breaks it can't be told"
 UNCONFIRMED = "a command that passes on the main branch didn't pass with it, and the second run, which tells a broken test from one unlucky run, could not be made"
@@ -3024,6 +3062,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 if revising is not None and not newer and git(folder, "rev-parse", "HEAD^{tree}") == git(folder, "rev-parse", f"{start}^{{tree}}"):   # the earlier change as it was: nothing came of the asking
                     changed = []
                 checked, broke, unsure, alone, after = "not run on this change" + (f": {barred}" if barred else ""), "", "", "", None
+                waits_main = False   # do just the tests fail with it that fail on the main branch: nothing its engine could put right
                 unfit, elsewhere = "", False   # why its tests can't be run where the main branch's can; whether it is this computer that can't run them
                 ran_at = ""   # the commit the tests were run on; "" where none ran
                 if changed:
@@ -3068,6 +3107,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                             elif unmeasured(before, after):
                                 untold = f"{UNMEASURED}: {before['not_run']}"
                                 unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
+                            elif same_failing(before, after):   # no fault of the change that can be told: it is not handed back
+                                waits_main, checked = True, f"{checked} Nyx could not tell: {SAME_FAIL}."
                             elif still(before, after):   # unknown is unknown: it is handed back once, and then proposed with that said
                                 untold = f"{UNSURE}: {still_which(before, after, application.config['tests']['on_commit'])}"
                                 unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
@@ -3115,7 +3156,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         said_kept(home, app, folder)
         with checkout:
             git(application.path, "worktree", "remove", "--force", str(folder))
-        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "end": end, "commit": commit, "tested": ran_at, "base": built, "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish, "beyond": beyond if files else None, "unlike": "" if files else NOT_PATHS if "files" in plan else A_PROOF if "files" in wanted else "its task names no files", "missing": [one for one in files if len(strayed(changed, [], [one])) == len(changed)] if files else None,
+        return {"branch": branch, "changed": changed, "said": said, "checked": checked, "shown": shown if proof and changed else "", "alone": alone, "cause": cause, "end": end, "commit": commit, "tested": ran_at, "base": built, "main_fails": waits_main and bool(changed), "ran": after["text"][-TAIL:] if after else "", "done": finish, "garbled": "done" in wanted and not finish, "beyond": beyond if files else None, "unlike": "" if files else NOT_PATHS if "files" in plan else A_PROOF if "files" in wanted else "its task names no files", "missing": [one for one in files if len(strayed(changed, [], [one])) == len(changed)] if files else None,
                 "first": f"Changed beyond the files its task names: {listed(beyond)}.\n\n" if beyond else "The files its task names can't be read as a list of paths, so what it changed was not compared with them.\n\n" if "files" in plan and files is None else ""}
 
     handing, handed = threading.Lock(), []
@@ -3224,6 +3265,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 st.note(pull, f"review/{content['commit']}", kept_review(outcome, outcome["review"]))   # by its commit: it says nothing of a revision
                 st.step(pull, "task", lambda: json.loads(json.dumps(one, default=str)))   # under the id `propose` gives the item: what the change was made for, should it be done again
                 st.askings_for(app, job_name, one["id"], pull, built=True)
+                if outcome.get("main_fails"):   # kept first: at no moment is it offered as one that can be merged, or sent back
+                    st.say(f"main fails/{pull}", json.dumps([content["commit"], "waits", content["base"], time.time(), ""]))
                 made.append(propose(home, st, application, job_name, {"kind": "pull-request", "content": content, **({"from": one["item"]} if "item" in one else {})}, maker=maker_of(host, chosen)))
                 record(home, app=app, job=job_name, stage="decide", result="proposed", item=pull, end=LOST if made[-1] in (REFUSED, "dropped") else WELL)
                 if isinstance(one.get("item"), str):

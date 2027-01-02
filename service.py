@@ -1075,6 +1075,11 @@ def rests_on(st, config, item):
     short = ("its tests fail, as a proof's must" if proof else "tests failed on this commit") if ended == "failed" else "tests passed on this commit" if ended else "how its tests ended is not clear"
     tests = (part("Tests of this commit", short, [tests], ended != ("failed" if proof else "passed")) if ran and ran == commit else part("Tests of this commit", "its tests are not known", [f"not known: they were run on {str(ran)[:12]}, not on this commit"], True) if ran
              else part("Tests of this commit", "tests not run", ["they were not run on this commit" + (f": {tests}" if tests else "")], True))
+    if anew := main_fails(st, item) if before is None and ran and ran == commit else None:   # newer than what its content says of its tests
+        looked = [f"looked at again on {datetime.datetime.fromtimestamp(anew['at']):%Y-%m-%d %H:%M}: {anew['why']}"] if anew["why"] else []
+        tests = (part("Tests of this commit", "waits for the main branch's tests", [tests["lines"][0], *looked], True) if anew["stands"] == "waits"
+                 else part("Tests of this commit", "passed together with the main branch", [f"passed together with the main branch: {anew['why']}"]) if anew["stands"] == "passed"
+                 else part("Tests of this commit", "tests failed together with the main branch", [anew["why"]], True))
     if before is not None:
         finish["lines"].insert(0, f"its branch was taken back to {commit[:12]}, the commit before its revision: all of this is of that one")
     return [finish, tests, plan, still, part("Taking it back", "", [WAY_BACK])]
@@ -1250,6 +1255,12 @@ def needed(home, st, item, apps, known):
     place = linked(item["ref"])
     if st.said_of(f"no/{id}") is not None:
         return wants(True, "You said no to this, and the code host did not hear it yet.", [(REJECT, "Nyx tries again to close it and to remove its branch")], place)
+    anew = main_fails(st, item) if kind == "pull-request" and item["status"] == run.HELD and not st.said_of(f"closed/{id}") and refused_there(st, item)[0] != "back" else None
+    if anew and anew["stands"] == "waits":
+        return wants(False, "Nothing to do. The main branch's own tests fail, and the same ones fail with this change. It is tested again by itself once they pass, and that decides" + (", once you let Nyx run again." if stop is not None else "."), [no], place)
+    if anew and anew["stands"] == "breaks":
+        import decide   # here, not at the top: it reads this module
+        return wants(True, f"This can't be merged as it is: {anew['why']}.", [*([(AGAIN, "this change is closed, and its plan is built anew from what is in the main branch now")] if decide.goes_back(st, application, item) else []), no], place, note=beside(home, st, application, item))
     host = home.host() or {}
     chiefs = [name for name in config["authority"].get("reviewers", []) if name.casefold() != str(host.get("owner")).casefold()]   # the owner who reviews it themselves is asked
     chiefs = chiefs if host.get("applications", {}).get(app, {}).get("review_rule") != "waived" else []   # what they ask for there is not read
@@ -1425,6 +1436,8 @@ def proposal_waits(home, st, item, application, no, known):
                 return wants(True, "Go on with this change? It can't be merged now.", [(APPROVE, f"your yes is kept, and you merge it once it can be: {after.reason}"), no], note=note)
             if not after.allowed:
                 return wants(True, f"This can't be merged, whatever you answer: {after.reason}.", [no], note=note)
+            if waits_for_main(st, item):
+                return wants(True, "Go on with this change? It can't be merged now: it waits for the main branch's tests.", [(APPROVE, "your yes is kept, and it is tested again by itself once the main branch's own tests pass: they fail now, and the same ones fail with this change"), no], note=note)
             return wants(True, "Merge this change?", [(MERGE, f"it goes into {run.main_name(home, application)} as one commit under your name" + (", and is pushed to the project's remote" if application.ref.startswith("origin/") else "")), no], note=note)
         if "code_host" not in config:
             return wants(True, f"Go on with this {thing}? No code host is named for it.", [(APPROVE, "it stays a branch of the checkout, and you are shown the command that merges it" if thing == "change" else "it can be opened once a code host is named"), no], note=note)
@@ -2015,6 +2028,16 @@ def tested_with(st, item):
     return kept[1] if kept and kept[0] == item["content"].get("commit") else ""
 
 
+def main_fails(st, item):
+    """How this very commit stands, with which just the tests failed that fail on the main branch too: {"stands": "waits" until those pass there, then "passed" or "breaks" by
+    the tests of the two together, "base": the commit of the main branch that was looked at last, "at": when, "why": what came of it}. None for any other change."""
+    kept = json.loads(st.said_of(f"main fails/{item['id']}") or "null")
+    return dict(zip(("stands", "base", "at", "why"), kept[1:])) if kept and kept[0] == item["content"].get("commit") else None
+
+
+def waits_for_main(st, item): return (main_fails(st, item) or {}).get("stands") == "waits"
+
+
 def unmet(home, st, application, item):
     """Has this change to be tested together with what reached the main branch since its tests? Not where it can't go there anyway."""
     base = merging.newest(application)
@@ -2079,6 +2102,84 @@ def tested_together(home, item):
                 return why
             finally:
                 st.db.close()
+
+
+MAIN_AGAIN = 3600   # seconds after which the main branch's tests are run again though it has no new commit: they can fail for a date, or for this computer
+
+
+def tested_anew(home, app):
+    """What waits for the main branch's own tests: once those pass, each such change is tested together with the main branch as it is then, and that decides.
+    Until there is a result it goes on waiting, also where this is broken off. Returns a line for each that was looked at."""
+    import decide   # here, not at the top: it reads this module
+    said = []
+    def waiting(application, id=None, st=None):
+        """Those that wait so, the oldest first, or the one with this id, as the record has them now; none under a stop."""
+        if application is None or application.config is None or run.stopped(home, app) is not None:
+            return []
+        with contextlib.ExitStack() as opened:
+            if st is None:
+                st = home.state()
+                opened.callback(st.db.close)
+            return [item for item in st.items(run.HELD, app=app) if id in (None, item["id"]) and item["kind"] == "pull-request" and waits_for_main(st, item)
+                    and st.said_of(f"no/{item['id']}") is None and not st.said_of(f"closed/{item['id']}")
+                    and (run.last_round(st, item["id"]) or {"stands": ""})["stands"] not in ("asked", "made")]   # one that is being revised gives way to its revision
+    if not waiting(run.applications(home).get(app)):
+        return said
+    with contextlib.ExitStack() as held:
+        try:
+            held.enter_context(state.working(home.data / "together", app))
+        except state.Busy:
+            return said
+        with state.lock(home.data):
+            st = home.state()
+            try:
+                if 0 <= time.time() - float(st.said_of(f"main looked/{app}") or 0) < LOOKS:
+                    return said
+                st.say(f"main looked/{app}", str(time.time()))
+            finally:
+                st.db.close()
+        application = run.applications(home, fetch=True, only=app).get(app)   # with no lock held, here and below: a remote and tests take as long as they take
+        asked = waiting(application)
+        base, st = merging.newest(application) if asked else "", home.state()
+        try:
+            kept = {item["id"]: main_fails(st, item) for item in asked}
+        finally:
+            st.db.close()
+        due = [item for item in asked if base and kept[item["id"]] and (kept[item["id"]]["base"] != base or not 0 <= time.time() - kept[item["id"]]["at"] < MAIN_AGAIN)]
+        if not due:
+            return said
+        passes, words = merging.alone(home, application, base)
+        for item in due:
+            id, name = item["id"], f"{app} {item['job']} {item['id'][:8]}"
+            if [one["content"] for one in waiting(application, id)] != [item["content"]]:   # answered meanwhile, or a stop is on: nothing is tested for it
+                continue
+            came, why = merging.together(home, application, item, base) if passes else ("waits", f"the main branch's own tests do not all pass yet: {words}")
+            with state.lock(home.data, patient=True):
+                st = home.state()
+                try:
+                    run.record(home, app=app, job=item["job"], stage="test", item=id, result=came, reason=why[:400])
+                    there = run.applications(home).get(app)
+                    now = next(iter(waiting(there, id, st)), None)
+                    if now is None or now["content"] != item["content"]:
+                        said.append(f"{name} is not as it was when its tests began")
+                        continue
+                    keep = lambda stands: st.say(f"main fails/{id}", json.dumps([item["content"]["commit"], stands, base, time.time(), why]))
+                    if came == merging.PASSED:
+                        with st.whole():
+                            keep("passed")
+                            st.say(f"together/{id}", json.dumps([item["content"]["commit"], base]))
+                        said.append(f"{name} passed together with the main branch")
+                    elif came == merging.BREAKS:
+                        again = built_again(home, st, there, now, why, None) if decide.chief_of(home.host(), app) and "U" not in now["marks"] and decide.goes_back(st, there, now) else None
+                        if again is None or again["result"] != run.DONE:   # its owner is asked
+                            keep("breaks")
+                        said.append(f"{name} is built again: {why}: {again['result']}" if again else f"{name} can't be merged: {why}")
+                    else:
+                        keep("waits")
+                        said.append(f"{name} waits for the main branch's tests: {why}")
+                finally:
+                    st.db.close()
+    return said
 
 
 def moved_there(home, st, application, item):
@@ -2320,7 +2421,7 @@ def merge(home, id, fingerprint, who, without=""):
                     stands_there(st, found, word, why)
                     if word != "yes":   # pressed again it would be refused again: what helps is offered in its place
                         return answer(run.REFUSED, why)
-                more, failed = into_main(home, application, found, who, without=without, rule=left_by_rule(home, st, application, found))
+                more, failed = into_main(home, application, found, who, without=without, tested=tested_with(st, found) or "", rule=left_by_rule(home, st, application, found))
                 if failed:
                     if not there and (why := merging.clash(application, found)):   # what helps is offered in its place
                         stands_there(st, found, "back", why)
@@ -2558,6 +2659,8 @@ def again(home, id, who):
                 offered = {option["label"] for option in need(home, found, apps)["options"]}
                 if FIX in offered:
                     return fixed_by(home, st, apps[found["app"]], found, who)
+                if AGAIN in offered and (kept := main_fails(st, found)) and kept["stands"] == "breaks":   # Nyx's own tests said so: its code host has no say in it
+                    return built_again(home, st, apps[found["app"]], found, kept["why"], None, who)
                 if AGAIN in offered:
                     why = "" if found["ref"] else merging.clash(apps[found["app"]], found)
                     word, why = codehost.mergeable(home, apps[found["app"]], found) if found["ref"] else ("back" if why else "yes", why)   # asked anew: it may stand otherwise by now
