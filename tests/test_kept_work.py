@@ -2,7 +2,7 @@
 """What a coding engine finished outlives the end of Nyx: the next run goes on from it and asks no engine again, builds anew what it can't go on from, and never proposes one task's work twice or without its tests."""
 import contextlib, copy, json, os, pathlib, shutil, signal, sqlite3, subprocess, sys, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import codehost, engines, ledger, nyx, ops, run, service, state
+import codehost, engines, ledger, nyx, ops, run, service, state, ui
 import test_flow, test_not_run, test_place_free
 from test_cut_short_anywhere import killed_at
 from test_reviewed_before import CRITIC, FINDING, WISE, found
@@ -83,7 +83,7 @@ class KeptWork(test_not_run.Base):
     def test_ended_by_a_signal_while_the_tests_run_says_nothing_of_the_change_or_its_engine(self):
         """The signal ends the test's own program too: what comes of that is no result."""
         self.addCleanup(engines.OVER.clear)
-        with self.measuring(after=lambda count, folder: engines.OVER.set()), contextlib.suppress(engines.NotAsked): self.build(self.does())
+        with self.measuring(after=lambda count, folder: engines.OVER.set()), self.assertRaises(SystemExit): self.build(self.does())
         engines.OVER.clear(); self.assertEqual((self.pulls(), len(self.notes()), len(self.branches()), self.stuck(), self.decided("breaks tests"), self.decided("made nothing")), ([], 1, 1, [], [], [])); self.build(self.does()); self.one_change()
     def test_ended_twice_it_still_comes_to_one_asking_and_one_change(self):
         self.cut(); self.cut(); self.assertEqual((len(self.asked), len(self.branches())), (1, 1)); self.build(self.does()); self.one_change()
@@ -227,6 +227,137 @@ class KeptWork(test_not_run.Base):
                 finally: os._exit(0)
             killed += os.waitpid(pid, 0)[1] == signal.SIGKILL
         self.assertEqual(killed, run.IN_A_ROW + 1); self.assertEqual(len(self.decided("set aside")), 1); self.assertEqual([one["content"]["paths"] for one in self.pulls()], [["good.txt"]]); self.assertLessEqual(len(asked.read_text()), 3)
+    def both(self, wise, coder=None): return self.happened({"plain": lambda *_: [], "coder": coder or self.does(), "wise": wise})
+    def test_what_nyx_ends_with_itself_is_no_answer_and_the_review_is_done_at_the_next_start(self):
+        """Nyx knows that it is being ended, and the work is beside its main thread, as what was pressed on a page is."""
+        self.addCleanup(engines.OVER.clear)
+        def ends(*given): engines.OVER.set(); raise engines.Away("the engine was ended")
+        def revision(*given): return ends() if len(self.asked) > 1 else self.does()(*given)
+        for name, wise, coder in (("in the review", ends, None), ("in the revision", lambda *_: found(FINDING), lambda *given: (self.asked.append(1), ends())[1] if self.asked else self.does()(*given))):
+            with self.subTest(name):
+                self.setUp(); self.critic(); work = threading.Thread(target=self.both, args=(wise, coder)); work.start(); work.join(60); engines.OVER.clear()
+                self.assertEqual((self.pulls(), len(self.notes()), len(self.branches())), ([], 1, 1)); self.both(lambda *_: found()); (pull,) = self.pulls(); self.assertIn("Reviewed by critic", pull["content"]["summary"]); self.assertEqual(self.notes(), [])
+    def programs(self):
+        """A builder and a reviewer that are real programs; the reviewer says that it reads, and reads on for long."""
+        self.critic(); self.reads = self.root / "reads"; (self.root / "code.sh").write_text("echo fixed > fixed.txt\necho did\n"); (self.root / "read.sh").write_text(f"cat > /dev/null\ntouch '{self.reads}'\nsleep 60\n")
+        host = self.home.config / "host.toml"; host.write_text(host.read_text().replace('command = ["true"]', f'command = ["sh", "{self.root}/code.sh"]').replace("[engines.wise]\n", f'[engines.wise]\ncommand = ["sh", "{self.root}/read.sh"]\n')); self.assertEqual(nyx.read_host(host)[1], [])
+    def reading(self):
+        until = time.monotonic() + 60
+        while not self.reads.exists(): self.assertLess(time.monotonic(), until); time.sleep(0.02)
+    def read_at_the_next_start(self):
+        self.assertEqual((self.pulls(), len(self.notes()), len(self.branches())), ([], 1, 1)); self.assertEqual(self.notes()[0]["unread"], 0); host = self.home.config / "host.toml"; host.write_text(host.read_text().replace(f'command = ["sh", "{self.root}/read.sh"]\n', ""))
+        self.both(lambda *_: found(), lambda *_: self.fail("its engine was asked again")); (pull,) = self.pulls(); self.assertIn("Reviewed by critic", pull["content"]["summary"])
+    def test_the_window_closed_while_a_program_reviews_proposes_nothing(self):
+        self.programs(); self.addCleanup(engines.OVER.clear); beside = ui.Beside(self.home); beside.go(lambda: run.cycle(self.home, engines.available(self.home.host(), self.home), only=("example", "build")))
+        self.reading(); beside.end(); [one.join(30) for one in beside.started]; engines.OVER.clear(); self.read_at_the_next_start()
+    def test_ended_from_outside_nothing_is_proposed_whichever_of_the_two_hears_it_first(self):
+        """A service's stop signals Nyx and its reviewer together."""
+        plain = {name: value for name, value in os.environ.items() if name not in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS")} | {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}
+        for first in ("nyx", "its reviewer"):
+            with self.subTest(first):
+                self.setUp(); self.programs(); plain |= {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}
+                program = subprocess.Popen([sys.executable, str(pathlib.Path(run.__file__).with_name("nyx.py")), "run", "example", "build"], env=plain, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                self.reading(); there, family = engines.running(), {program.pid}
+                while more := {pid for pid, (parent, *_) in there.items() if parent in family} - family: family |= more
+                if first != "nyx":
+                    for pid in family - {program.pid}:
+                        with contextlib.suppress(OSError): os.kill(pid, signal.SIGTERM)
+                    time.sleep(0.5)
+                program.terminate(); self.assertEqual(program.wait(60), 143); self.read_at_the_next_start()
+    def test_a_review_that_a_signal_ends_while_nyx_lives_is_done_again_and_told_in_the_end(self):
+        for who in ("reviewer", "the one that revises"):
+            with self.subTest(who):
+                self.setUp(); self.critic(); died = engines.Signalled("the coding engine ended with -15"); made = []
+                def wise(*_):
+                    if who == "reviewer": raise died
+                    return found(FINDING)
+                def coder(*given):
+                    if made: raise died
+                    made.append(1); return test_flow.coder(*given)
+                for number in range(1, run.SIGNALS):
+                    came = self.both(wise, coder); self.assertIn(run.TO_READ, came["build"]); (note,) = self.notes(); self.assertEqual((note["unread"], note["resumed"], note["signalled"], self.pulls()), (number, 0, 0, []))
+                    st = self.home.state(); self.assertTrue(run.due("weekly", *st.last_ran("example", "build")[:1], time.time())); st.db.close()   # a finished change does not wait for the job's next time
+                self.both(wise, coder); (pull,) = self.pulls(); self.assertIn("ended with -15", pull["content"]["summary"]); self.assertEqual(self.notes(), [])
+    def test_a_revision_that_was_made_ends_the_row(self):
+        self.critic(); died = engines.Signalled("ended"); self.both(lambda *_: (_ for _ in ()).throw(died)); self.assertEqual(self.notes()[0]["unread"], 1)
+        with self.answers(([FINDING], [], "", READ), (None, None, "ended", {"whole": False, "held": False, "ended": True})): self.build(self.does(self.REVISES))
+        (note,) = self.notes(); self.assertEqual((note["unread"], note["revisions"]), (1, 1))
+    def test_tests_that_end_with_nyx_say_nothing(self):
+        """In whatever they were run for: a goal, a merge, something going live."""
+        self.settings('"echo all good"', '"kill -TERM $$"'); application = run.applications(self.home)["example"]; self.addCleanup(engines.OVER.clear); at = lambda: run.tested(self.home, application, {"tests": "on_commit"})
+        with unittest.mock.patch.object(engines, "GRACE", 0.01): self.assertFalse(at()["whole"])   # Nyx goes on: they did not finish
+        threading.Timer(0.7, engines.OVER.set).start()
+        with self.assertRaises(SystemExit): at()
+    def test_an_engine_that_ends_with_nyx_gives_no_answer_to_whoever_asked_it(self):
+        """A goal, a suggestion, a study and a case ask one too, and each takes an error of it for its answer."""
+        import cases
+        self.addCleanup(engines.OVER.clear); folder = self.root / "asked"; folder.mkdir(); program = lambda words: engines.spoken({"kind": "model", "runs": "local", "command": ["sh", "-c", words, "{task}"]}, self.home.data); listed = {"cases/build.toml": b'[[case]]\ninput = "x"\ncontains = ["y"]\n'}
+        graded = lambda words: cases.run(run.applications(self.home)["example"].config, listed | {"jobs/build.md": b"do it"}, "build", program(words))
+        with unittest.mock.patch.object(engines, "GRACE", 0.01): self.assertEqual(graded("kill -TERM $$")["result"], "failed")   # Nyx goes on
+        with self.assertRaises(engines.Signalled), unittest.mock.patch.object(engines, "GRACE", 0.01): engines.coding({"command": ["sh", "-c", "kill -TERM $$", "{task}"]})("example", "build", "", [], folder)
+        timer = threading.Timer(0.7, engines.OVER.set); timer.start()
+        with self.assertRaises(SystemExit): graded("kill -TERM $$")   # its signal came first
+        with self.assertRaises(SystemExit): graded("echo y")   # and where it is not even started
+    def test_what_has_to_stay_is_asked_after_each_review(self):
+        secret, far = "the penguins are sold", '[engines.far]\nkind = "model"\nruns = "outside"\nmonthly_cap = 50\nstrong = true\n'
+        repeats = {**FINDING, "wrong": secret}
+        for name, at, later in (("by the one that revises", "revision", engines.Failed("away")), ("by the reviewer, in the last review", "last", None), ("and the next finds nothing", "revision", found())):
+            with self.subTest(name):
+                self.setUp(); self.critic(); self.home.notes_file.write_text(secret + "\n"); host = self.home.config / "host.toml"; reviews, made = [], []
+                def loosened(): host.write_text(host.read_text().replace("[applications.example]", far + "[applications.example]")); self.assertIsNotNone(self.home.host())
+                def wise(app, job, brief, inputs):
+                    reviews.append(secret in brief)
+                    if at == "last":
+                        if len(reviews) == nyx.REVISIONS + 1: loosened()
+                        return found(repeats)
+                    if len(reviews) == 1: return found(repeats)
+                    if isinstance(later, Exception): raise later
+                    return later
+                def coder(app, job, brief, inputs, folder):
+                    made.append(1); (pathlib.Path(folder) / "fixed.txt").write_text(f"{len(made)}\n")
+                    if at == "revision" and len(made) == 2: loosened()
+                    return f"mended: {secret}" if len(made) > 1 else "made it"
+                self.both(wise, coder); self.assertTrue(reviews[0]); (pull,) = self.pulls(); self.assertNotIn(secret, json.dumps(pull["content"])); self.assertIn("made it", pull["content"]["summary"]); self.assertIn("left out", pull["content"]["summary"])
+                st = self.home.state(); self.assertNotIn(secret, json.dumps(st.noted(pull["id"], f"review/{pull['content']['commit']}"))); st.db.close(); self.assertIs(self.kept_of()[1]["held"], True)
+    def cut_before_the_guard(self):
+        real = run.carry
+        def carry(home, st, application, item):
+            if item["kind"] == "pull-request": raise SystemExit(143)
+            return real(home, st, application, item)
+        with unittest.mock.patch.object(run, "carry", carry), self.assertRaises(SystemExit): self.build(self.does())
+        (pull,) = self.pulls(); (note,) = self.notes(); self.assertEqual((pull["status"], note["pull"]), ("new", pull["id"])); return pull
+    def test_switched_off_before_the_guard_was_asked_it_waits_and_goes_on_once_it_is_on(self):
+        pull = self.cut_before_the_guard(); path = self.app / ".nyx/app.toml"; whole = path.read_text(); at = whole.index("enabled = true", whole.index("[jobs.build]")); path.write_text(whole[:at] + "enabled = false" + whole[at + 14:]); self.commit("off"); self.both(lambda *_: found())
+        self.assertEqual(([one["status"] for one in self.pulls()], len(self.notes()), len(self.branches())), (["new"], 1, 1)); path.write_text(whole); self.commit("on"); self.build(self.does())
+        (now,) = self.pulls(); self.assertEqual((now["id"], now["status"] != "new", now["status"] != run.REFUSED, self.notes(), len(self.asked)), (pull["id"], True, True, [], 1))
+    def test_a_reviewer_named_before_the_guard_was_asked_reads_it_before_it_is_proposed(self):
+        first = self.cut_before_the_guard(); self.critic(); self.both(lambda *_: found()); old, new = sorted(self.pulls(), key=lambda one: one["id"] != first["id"])
+        self.assertEqual(old["status"], run.REPLACED); self.assertIn("Reviewed by critic", new["content"]["summary"]); self.assertEqual((self.decided("built anew"), self.notes()), (["the application's settings were changed since"], []))
+    def test_whether_it_can_go_on_is_asked_again_just_before_its_turn(self):
+        host = self.home.config / "host.toml"; host.write_text(host.read_text().replace('runs = "local"\ncommand', 'runs = "outside"\nmonthly_cap = 50\nat_once = 2\ncommand')); self.planned(two=True, after=False); given, moved = [], []
+        def engine(app, job, brief, inputs, folder): given.append(inputs[0]["id"]); (pathlib.Path(folder) / f"{inputs[0]['id'][-4:]}.txt").write_text("x\n"); return "did"
+        def ends(*_): time.sleep(1); raise SystemExit(143)
+        with unittest.mock.patch.object(run, "tested", ends), contextlib.suppress(SystemExit): self.build(engine)
+        self.assertEqual((len(self.notes()), len(given)), (2, 2))
+        def goes_on(count, folder):   # while the first is tested, the main branch changes the file of each
+            if moved: return
+            moved.append(1); [(self.app / f"{one[-4:]}.txt").write_text("the main branch's\n") for one in dict.fromkeys(given)]; self.commit("the same files")
+        with self.measuring(before=goes_on): self.build(engine)
+        self.assertEqual((self.decided("built anew"), len(self.decided("gone on with")), len(self.pulls())), (["the main branch changed the same files since"], 1, 2))
+    def test_one_whose_task_is_given_no_more_is_let_go_of_with_a_line(self):
+        self.settings('reads = ["plan"]\nmakes = ["pull-request"]', 'reads = ["code"]\nmakes = ["pull-request"]') if 'reads = ["plan"]\nmakes = ["pull-request"]' in (self.app / ".nyx/app.toml").read_text() else self.settings('reads = ["owner", "plan"]\nmakes = ["pull-request"]', 'reads = ["code"]\nmakes = ["pull-request"]')
+        self.cut(); (self.app / "more.txt").write_text("x\n"); self.commit("another file"); self.build(self.does()); self.assertEqual(self.decided("let go of"), ["an engine had finished it before Nyx ended, and its job is not given this task any more: it was not proposed"])
+    def test_a_finding_that_is_read_again_after_an_end_is_kept_once(self):
+        self.critic()
+        with self.answers(([FINDING], [], "", READ)), unittest.mock.patch.object(run, "coded", self.ends_in_a_revision()), self.assertRaises(SystemExit): self.build(self.does())
+        with self.answers(([FINDING], [], "", READ), ([], [], "", READ)): self.build(self.does(self.REVISES))
+        self.assertEqual(self.kept_of(), ([run.found_words([FINDING])], READ))
+    def ends_in_a_revision(self):
+        real = run.coded
+        def coded(*given, revising=None, **more):
+            if revising is not None: raise SystemExit(143)
+            return real(*given, **more)
+        return coded
     def test_one_piece_of_work_is_one_turn_however_often_it_was_gone_on_with(self):
         self.critic()
         for _ in range(4):

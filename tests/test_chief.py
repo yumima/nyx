@@ -144,6 +144,12 @@ class Chief(Fixture):
         real = chief.run.main_ref
         with unittest.mock.patch.object(chief.run, "main_ref", lambda path, fetch: (real(path, False)[0], not fetch)):
             self.assertIn("as it was last fetched", self.ask("Is it in?")["answer"]); self.assertIn("(its remote did not answer", self.nyx("example", "Is it in?")[1])
+    def test_a_signal_that_reached_it_just_before_nyx_is_told_as_an_end_from_outside_and_not_as_its_failure(self):
+        self.addCleanup(engines.OVER.clear); self.program.write_text("import os, signal; os.kill(os.getpid(), signal.SIGTERM)"); last = lambda: chief.turns(self.home, "example")[-1]["ended"]
+        with unittest.mock.patch.object(engines, "GRACE", 0.01): self.ask("What is it?")
+        self.assertEqual(last(), "died"); asking = chief.begin(self.home, "example", "And then?"); threading.Timer(1, engines.OVER.set).start()
+        with self.assertRaises(SystemExit): asking.answer()
+        self.assertEqual(last(), "stopped")
     def test_one_of_this_computer_waits_its_turn_and_a_stop_ends_the_wait(self):
         self.host(runs='"local"', monthly_cap=None); asking, got = chief.begin(self.home, "example", "What is it?"), []
         with chief.state.line(self.home.data):   # another engine is at work
