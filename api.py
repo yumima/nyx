@@ -12,7 +12,8 @@ only this account can read: what it answers holds what the page shows, customers
     GET /items/<id>  one item, its ledger lines and, for a proposed pull request, its change
     GET /log?limit=50     GET /report?days=7
     GET /ready       of each application, whether it can be built, marketed and operated, and what is missing, each with its next step
-    /status, /ready, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
+    GET /measures    six measures counted from Nyx's own record, of the last 30 days ("now") and the 30 before ("before")
+    /status, /ready, /measures, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
     /status holds, for each job, its engine and whether it was named or follows from the order
     /inbox holds everything that is open, what is the owner's to answer first. Each item has "need": whether it is theirs, the question, the answers offered with what each does, and where it is answered;
     and "suggestion": the answer a strong engine suggests, why, what would make it wrong, the line that gives it and Nyx's own sentences beside it, or why there is none; null for what goes on by itself
@@ -25,6 +26,8 @@ only this account can read: what it answers holds what the page shows, customers
     "unknown", of how many that is not known, and "last", the newest with its "end", null when not known, "at" and "reason", or null when there is none. In /status it is by job within each application, and "" is the application itself, held up by a stop or by its settings
     in /report, each engine in "by_engine" has "cost", what its merged changes cost: "askings", how many times it was given a coding task, also where nothing came of it; "timed", of how many of those the time is known, and "seconds", those together, null when it is known of none;
     "merged", how many merged pull requests there are of which the asking that first made them is kept, and "before", how many of which it is not, so that what they cost is not known, also where a revision's asking is kept. "helpers" counts the askings of other engines that went into its merged ones, such as a revision's, and "helped" the merged ones of other engines its own went into. "cost" is null for a job that is given no coding task and made no pull request
+    in /measures, each figure has for both times a "state": counted, and "count" is the number, of "of" where it is a part of something, while of "unknown" more it is not known; unknown, and "why" says why it can't be told; or nothing, where there was nothing to count, and "why" says of what.
+    "count" is null for the last two. "each" is the count for each of them, null where they are fewer than five, and "from" holds what it was counted from: items, askings, and ledger lines, where "line" is true and "at" is that line's own ts. "begins" is when the record begins, null where there is none
     in /report, waiting counts what of it is the owner's to answer and queued what goes on by itself
     in /inbox, an effect that may have been sent has "unsure": the question, where to look, why it is not known, its exact words, and the commands that answer it on the Nyx computer
     in /items/<id>, an open pull request has "shares" where others not yet closed change the same files: of each its "id", "ref", "status" and "paths", those both change, null where that can't be told; and "shares_told", the same in words
@@ -40,10 +43,11 @@ import os
 import secrets
 import urllib.parse
 
+import measures
 import ready
 import service
 
-PATHS = ("/status", "/ready", "/inbox", "/drafts", "/jobs", "/agents", "/asks", "/lessons", "/commits", "/records", "/items/<id>", "/log?limit=50", "/report?days=7")
+PATHS = ("/status", "/ready", "/measures", "/inbox", "/drafts", "/jobs", "/agents", "/asks", "/lessons", "/commits", "/records", "/items/<id>", "/log?limit=50", "/report?days=7")
 MOST = 1000   # ledger lines in one answer
 
 
@@ -88,6 +92,8 @@ def answer(home, path, query):
         return plain[path](home, app)
     if path == "/ready":
         return ready.found(home, app)
+    if path == "/measures":
+        return measures.found(home, app)
     if path in plain:
         return plain[path](home)
     if path == "/log":
@@ -124,6 +130,8 @@ def handler(home, port):
                 found = answer(home, url.path, urllib.parse.parse_qs(url.query))
             except service.Unlisted as error:   # said with the names that are listed, never answered as an application with nothing in it
                 return self.send(404, {"refused": str(error)})
+            except service.ledger.Broken as error:   # the record can't be read, and nothing is answered as if it held nothing
+                return self.send(500, {"refused": str(error)})
             self.send(404, {"refused": "no such path", "paths": list(PATHS)}) if found is None else self.send(200, found)
 
         def refuse(self):
