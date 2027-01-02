@@ -1809,7 +1809,9 @@ def command(home, name, rest, run, service):
         print("owner       " + (now["owner"] or 'not named: put owner = "your account" in host.toml'))
         print("items       " + (" · ".join(f"{count} {state}" for state, count in now["items"].items() if count) or "none"))
         said = lambda app, about: f"{app:<16} " + ((f"STOPPED: {now['alone'][app]}. nyx resume {app}" if app in now["alone"] and not now["stop"] else " · ".join(f"{job} {mode} ({service.by_words(about['engines'][job])})" for job, mode in about["jobs"].items()) or "no job is switched on") if about["usable"] else f"NOT USABLE: {about['problems'][0]}") + (f" · DOWN: {', '.join(now['down'][app])}" if app in now["down"] else "")
-        def reviewed(about):   # under an application's line: how much review changed of what each of its jobs had merged
+        def reviewed(about):   # under an application's line: which of its jobs wait and why, and how much review changed of what each had merged
+            for line in service.waits_lines(about):
+                print(f"  {line}")
             for job, share in about["review"].items():
                 if service.review_words(share):
                     print(f"  {job}: {service.review_words(share)}")

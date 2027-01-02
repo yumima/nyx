@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """A pull request is revised as its reviewer asks, by one further commit on its branch and twice at most, and is then handed back with the reason."""
-import pathlib, shutil, subprocess, sys, time, unittest, unittest.mock
+import contextlib, html, io, pathlib, shutil, subprocess, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import codehost, run, service, state
+import api, codehost, nyx, run, service, session, state, ui
 import test_codehost
 from test_flow import analyst, coder
 
@@ -216,6 +216,33 @@ class Revisions(Fixture):
             did = service.approve(self.home, found["id"], found["fingerprint"], "the-owner"); told = service.came(self.home, "approve", found["id"], f"{did['result']}: {did['reason']}")
             self.assertEqual((told["tone"], told["done"]), ("soon", "Your yes is kept.")); self.assertIn("adds this revision once code.example answers", told["next"]); self.assertFalse(self.need()["yours"])
         self.flow(self.engine()); self.revised(first)
+    def test_a_revision_of_a_proof_waits_while_the_main_branchs_own_tests_fail(self):
+        def adds(app, job, brief, inputs, folder): (pathlib.Path(folder) / "tests").mkdir(exist_ok=True); (pathlib.Path(folder) / "tests/test_new.txt").write_text("new\n"); return "added a test"
+        self.flow(adds); (self.item,) = service.inbox(self.home); self.assertIn("open for the authority", self.item["reason"]); self.assertEqual(self.item["content"]["paths"], ["tests/test_new.txt"]); first = self.item["content"]["commit"]; self.ask()
+        self.settings("[jobs.fix]", "[jobs.fix]\nproof = true"); real, runs, began = run.on_main, [], time.time()
+        def counted(*given): runs.append(given); return real(*given)
+        def later(hours):
+            with unittest.mock.patch.object(run.time, "time", lambda: began + hours * 3600): self.flow(self.engine())
+        words = "not revised yet: the main branch's own tests don't all pass on commit "
+        waits = lambda: service.status(self.home)["applications"]["example"]["waits"]
+        def told_everywhere():
+            """Every view says why the job waits, though its own turn found nothing new, and none tells it as passed."""
+            self.assertIn(words, self.now()["reason"]); why = self.now()["reason"].partition("not revised yet: ")[2]
+            self.assertEqual(waits(), {"fix": why}); self.assertEqual(api.answer(self.home, "/status", {})["applications"]["example"]["waits"], {"fix": why})
+            about = next(one for one in service.jobs(self.home) if one["job"] == "fix"); self.assertEqual((about["ok"], service.standing(about, "")), (False, "skipped"))
+            self.assertIn(words.partition(": ")[2], about["last"]); self.assertTrue(f"skipped: {why}".startswith(about["last"])); self.assertIn(about["last"], html.unescape(ui.page(self.home, "token", view="agents")))
+            with contextlib.redirect_stdout(io.StringIO()) as out: nyx.command(self.home, "status", [], run, service)
+            self.assertIn(f"  fix waits: {why}\n", out.getvalue())
+            typed, shown = ["/status", "/quit"], []; session.run(self.home, lambda prompt: typed.pop(0), shown.append); self.assertIn(f"    fix waits: {why}", shown)
+        with unittest.mock.patch.object(run, "on_main", counted):
+            self.flow(self.engine()); self.assertEqual(len(runs), 1); told_everywhere()
+            run.cycle(self.home, {"plain": analyst, "coder": self.engine()}, only=("example", "fix")); self.assertEqual(len(runs), 2); told_everywhere()   # a person runs it, moments after that try
+            later(1); told_everywhere(); told = len(service.timeline(self.home, self.item["id"])); later(2)
+            self.assertEqual((len(runs), self.started), (2, [])); told_everywhere(); self.assertEqual(len(service.timeline(self.home, self.item["id"])), told)   # said once
+            later(25); self.assertEqual((len(runs), self.started, self.rounds()[-1]["stands"]), (3, [], "asked")); told_everywhere(); self.as_before(first)
+            with unittest.mock.patch.object(run, "barred", lambda *given: "off"): later(26)
+            self.assertIn("not revised yet: off", self.now()["reason"]); self.assertEqual(waits(), {})   # it waits for another reason, which its pull request says
+            later(27); told_everywhere(); self.words.clear(); later(28); self.assertEqual((len(runs), waits()), (3, {}))   # taken back by who asked: nothing waits
     def test_a_merge_after_a_revision_counts_one_right(self):
         first = self.begun(); self.flow(says); self.revised(first); self.host.pulls[0].update(state="closed", merged_at="2030-01-01T00:00:00Z")
         self.flow(says); self.assertEqual(self.now()["status"], "done"); self.assertEqual(service.records(self.home)[("example", "fix")]["right"], 1)

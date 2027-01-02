@@ -211,10 +211,16 @@ def by_words(about):
     return resting(about["problem"]) or f"no engine: {about['problem']}" if about["problem"] else f"{about['engine']}, {'named' if about['named'] else 'by the order'}"
 
 
+def waiting_on_main(st, name, config):
+    """Why each job with `proof` of an application waits while the main branch's own tests fail, with what is new to it or with a revision of its pull request alone, {job: words}; {} where its settings can't be used."""
+    return {job: why for job, values in config["jobs"].items() if values["enabled"] and values.get("proof")
+            and (why := st.said_of(f"red-said/{name}/{job}") or run.red_revisions(st, name, job)[1])} if config else {}
+
+
 def status(home, app=None):
     """Where things stand: the stop, the ledger, the owner, how many items are in each state, the addresses that are
     down, and each application's jobs, with the engine of each as `engine_of` tells it and, as `review`, how much review
-    changed of what each had merged, where it had something merged. `goals` names the application of each goal that fell short and waits for its owner's word. `ends` is how the work of its last days ended, as `ends`
+    changed of what each had merged, where it had something merged. `waits` is why a job with `proof` waits while the main branch's own tests fail, {job: words}. `goals` names the application of each goal that fell short and waits for its owner's word. `ends` is how the work of its last days ended, as `ends`
     tells it, by job and under "" for the application itself; it stands also where its settings can't be used. With `app`, the items and the applications are that application's alone."""
     apps = chosen(home, app)
     st = home.state()
@@ -225,12 +231,14 @@ def status(home, app=None):
     ready = engines.available(host, home)
     demoted = {name: st.demoted(name) for name in apps}
     does = {name: {job: engine_of(ready, job, one.config, host, st, name) for job, values in one.config["jobs"].items() if values["enabled"]} if one.config else {} for name, one in apps.items()}
+    waits = {name: waiting_on_main(st, name, one.config) for name, one in apps.items()}
     st.db.close()
     reviewed, ended = reviews(home, app), ends(home, WEEK_OF_ENDS, app)
     return {"goals": short, "down": fallen, "stop": guard.stop_reason(None, home.stop_file), "alone": {name: why for name, why in stopped_alone(home, apps).items() if app in (None, name)}, "ledger": verified(home), "owner": owner(home), "items": counts,
             "applications": {name: {"usable": config is not None, "problems": wrong,
                                     "jobs": {job: nyx.mode_now(values["mode"], demoted[name].get(job)) for job, values in config["jobs"].items() if values["enabled"]} if config else {},
                                     "engines": does[name],
+                                    "waits": waits[name],
                                     "ends": {job: one for (which, job), one in sorted(ended.items()) if which == name},
                                     "review": {job: reviewed[name, job] for job, values in config["jobs"].items() if values["enabled"] and (name, job) in reviewed} if config else {}}
                              for name, (config, wrong) in ((name, (one.config, one.problems)) for name, one in apps.items())}}
@@ -292,6 +300,7 @@ def projects(home, open_items=None):
 
 def jobs(home, apps=None, lines=None, app=None):
     """Every enabled job: its mode and schedule, when it last ran, and the last thing the ledger says about it.
+    Of a job that waits while the main branch's own tests fail that is why it waits, whatever the ledger says since of a source or a pull request of its: it is written once, and goes on standing.
     `apps` and `lines` are the applications and the ledger when the caller has just read them. With `app`, of that application alone; a name nothing is known by raises Unlisted."""
     apps = chosen(home, app, apps)
     st, last = home.state(), {}
@@ -300,6 +309,7 @@ def jobs(home, apps=None, lines=None, app=None):
             last[(line.get("app"), line["job"])] = line
     found = []
     for name, one in apps.items():
+        waits = waiting_on_main(st, name, one.config)
         for job, values in (one.config["jobs"] if one.config else {}).items():
             if values["enabled"]:
                 at, ok = st.last_ran(name, job)
@@ -308,6 +318,8 @@ def jobs(home, apps=None, lines=None, app=None):
                 said = (f"{line.get('result', '')}: {line['reason']}" if line.get("reason") else "nothing new" if line.get("count") == 0
                         else f"read {line['count']} new" if line.get("stage") == "sense" and "count" in line
                         else f"made {line['count']}" if "count" in line else line.get("result", ""))
+                if job in waits:
+                    said, ok, ended = f"skipped: {waits[job][:ledger.LONGEST]}", False, "skipped"   # as its own line in the ledger has it. Where a revision alone waits, the job's own turn found nothing new and went through: that is not how it stands
                 found.append({"app": name, "job": job, "mode": nyx.mode_now(values["mode"], st.demoted(name).get(job)), "schedule": values["schedule"], "ran": at, "ok": ok, "came": ended, "last": said})
     st.db.close()
     return found
@@ -3642,6 +3654,11 @@ def ends_words(one):
 def ends_shown(one):
     """The same where little is shown: "" also while it is not known of any how it ended."""
     return ends_words(one) if any(one["kinds"].values()) else ""
+
+
+def waits_lines(about):
+    """What `status` tells of an application's jobs that wait while the main branch's own tests fail, a line for each."""
+    return [f"{job} waits: {why}" for job, why in about["waits"].items()]
 
 
 def ended_lines(about):
