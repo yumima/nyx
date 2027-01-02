@@ -302,6 +302,12 @@ def earned(st, config, job, maker, kind=None):
     return count
 
 
+def goes_on(home, app):
+    """Asked before each next piece of a job's work: under a stop that was put on since the job began nothing more is begun. What is done stays done, and the rest is not seen, so it is taken up once Nyx may run again."""
+    if (stop := stopped(home, app)) is not None:
+        raise because(HALTED, f"stopped: {stop}")
+
+
 def stopped(home, app=None):
     """Why everything, or this application, must stop now, as the guard says it; None when nothing stops it."""
     return guard.stop_reason(app, home.stop_file, lambda app: [], home.stop_of(app) if app else None)   # the files alone: nothing asks the code host for issues with the label (docs/ROADMAP.md)
@@ -1880,6 +1886,7 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     for batch in [*([one] for one in askings if one not in before),
                   *batches([one for one in new if "asked" not in one], room, by_one),   # a few at a time and never more than the engine can hold, so what is done stays done; an asking by itself
                   *([one] for one in before)]:   # one that ran out of time before stands behind all else, so that it keeps nothing waiting
+        goes_on(home, app)
         if slow > 1 and "asked" in batch[0] or broken and "asked" not in batch[0]:   # two out of time in one run point at the engine: the other askings are not given its whole time each, and stay for the next look
             continue
         again = any(batch[0] is one for one in before)
@@ -2422,12 +2429,13 @@ def failing_tests(output):
     output = plain(output)
     heads, sums = re.findall(r"^(?:FAIL|ERROR): (\S.*)$", output, re.M), re.findall(r"^FAILED \((.+)\)$", output, re.M)   # unittest's
     nodes = [found[1] for found in re.finditer(r"^(?:FAILED|ERROR) (\S+::.+?)(?: - .*)?$", output, re.M)]   # pytest's
-    counted = r"\b(\d+) (?:failed|errors?)\b"
-    totals = [line for line in re.findall(r"^=* ?(.*?) in [\d.]+s(?: \([\d:]+\))? ?=*$", output, re.M) if re.search(counted, line)]
+    counted = r"\b(\d{1,9}) (?:failed|errors?)\b"
+    ends = (re.fullmatch(r"(.*?) in [\d.]+s(?: \([\d:]+\))?", line.strip("= ")) for line in output.splitlines() if " in " in line)
+    totals = [found[1] for found in ends if found and re.search(counted, found[1])]
     if (heads or sums) and (nodes or totals):   # the two in one command: what one of them names says nothing of the other
         return None
     if heads:
-        parts = [re.fullmatch(r"(failures|errors|skipped|expected failures)=(\d+)", part) for line in sums for part in line.split(", ")]
+        parts = [re.fullmatch(r"(failures|errors|skipped|expected failures)=(\d{1,9})", part) for line in sums for part in line.split(", ")]
         if None in parts or len(heads) != sum(int(part[2]) for part in parts if part[1] in ("failures", "errors")):
             return None
         return sorted(heads + re.findall(r"^(\S+) FAILED$", output, re.M))   # with each file that is said to have failed: one that crashed names no test
@@ -3211,8 +3219,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                             else:
                                 if second:   # the first was one unlucky run: the second is how its tests ended, and the first stays named beside it, so that an unsteady test is not hidden
                                     once = f"Nyx: {ONCE}: {unlucky(before, after, application.config['tests']['on_commit'])}"
-                                    after = second
-                                    checked = f"{after['totals']} {once}."
+                                    first, after = after["totals"], second
+                                    checked = f"{after['totals']}{checked[len(first):] if after['not_run'] else ''} {once}."   # what could not be run stays said, with why
                                 if unmeasured(before, after):
                                     untold = f"{UNMEASURED}: {before['not_run']}"
                                     unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
@@ -3232,6 +3240,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else f"{UNFIT}: {unfit}" if unfit else unsure)
                 if not why or attempt + 1 == TRIES or (most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most):
                     break
+                goes_on(home, app)
                 # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
                 record(home, app=app, job=job_name, stage="decide", result="tried again", reason=why[:400])
                 seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
@@ -3323,6 +3332,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         return outcome
     left = list(new)
     while left:
+        goes_on(home, app)
         started = st.starts_since(app, "coding", day)
         if most is not None and started >= most:
             made.append(f"held: coding tasks a day: {most} of {most}")
@@ -3835,7 +3845,8 @@ def turn(home, st, application, job_name, engines, host, now, again=False, just=
         st.unsay(f"red-said/{name}/{job_name}")   # another reason stands in its place now, so it is said again after this one
         reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
         st.run_ended(name, job_name, False, time.time() - began, mark, came="skipped" if end_of(error) in (LIMIT, HALTED) else "failed")   # a limit it reached on its way, or a stop, is no fault
-        ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
+        if stopped(home, name) is None:   # else it did not have its time: what is left is taken up as soon as Nyx may run again, and until then no job has a turn
+            ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
         record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason, end="" if getattr(error, "counted", False) else end_of(error))   # "": this very error was counted where the asking it ended was
         return f"skipped: {reason}"
 

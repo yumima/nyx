@@ -208,12 +208,12 @@ def fine(ran):
 
 
 def alone(home, application, base):
-    """Run the application's tests on the main branch at `base` by itself: (did all of them pass, what the run says of itself)."""
+    """Run the application's tests on the main branch at `base` by itself: (did all of them pass, what the run says of itself, did any of them fail)."""
     try:
         ran = measured(home, application, base)
     except (OSError, subprocess.SubprocessError) as error:
-        return False, f"no copy to test it in could be made ({type(error).__name__})"
-    return fine(ran), in_words(ran)
+        return False, f"no copy to test it in could be made ({type(error).__name__})", False
+    return fine(ran), in_words(ran), any(how in ("failed", "didn't finish") for how in ran["each"])
 
 
 def together(home, application, item, base):

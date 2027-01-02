@@ -1078,7 +1078,7 @@ def rests_on(st, config, item):
              else part("Tests of this commit", "tests not run", ["they were not run on this commit" + (f": {tests}" if tests else "")], True))
     if anew := main_fails(st, item) if before is None and ran and ran == commit else None:   # newer than what its content says of its tests
         looked = [f"looked at again on {datetime.datetime.fromtimestamp(anew['at']):%Y-%m-%d %H:%M}: {anew['why']}"] if anew["why"] else []
-        tests = (part("Tests of this commit", "waits for the main branch's tests", [tests["lines"][0], *looked], True) if anew["stands"] == "waits"
+        tests = (part("Tests of this commit", "waits for the main branch's tests", [tests["lines"][0], *looked], True) if anew["stands"] in (STILL, UNRUN)
                  else part("Tests of this commit", "passed together with the main branch", [f"passed together with the main branch: {anew['why']}"]) if anew["stands"] == "passed"
                  else part("Tests of this commit", "tests failed together with the main branch", [anew["why"]], True))
     if before is not None:
@@ -1257,7 +1257,12 @@ def needed(home, st, item, apps, known):
     if st.said_of(f"no/{id}") is not None:
         return wants(True, "You said no to this, and the code host did not hear it yet.", [(REJECT, "Nyx tries again to close it and to remove its branch")], place)
     anew = main_fails(st, item) if kind == "pull-request" and item["status"] == run.HELD and not st.said_of(f"closed/{id}") and refused_there(st, item)[0] != "back" else None
-    if anew and anew["stands"] == "waits":
+    if anew and anew["stands"] in (STILL, UNRUN) and not known.get("knowingly"):
+        despite = (anew["why"] if anew["stands"] == UNRUN
+                   else "the main branch's own tests fail, and the same ones fail with it. Another change waits for its place, and may be the one that mends them" if in_the_way(st, config, item) else "")
+        if despite:   # nothing would come of waiting: the owner alone may merge it, and is told what they merge
+            asks = needed(home, st, item, apps, {**known, "knowingly": True})
+            return asks | {"ask": f"Merge this change although {despite}?" if any(one["label"] == MERGE for one in asks["options"]) else f"{despite[:1].upper()}{despite[1:]}. {asks['ask']}"}   # said whatever way it is merged
         return wants(False, "Nothing to do. The main branch's own tests fail, and the same ones fail with this change. It is tested again by itself once they pass, and that decides" + (", once you let Nyx run again." if stop is not None else "."), [no], place)
     if anew and anew["stands"] == "breaks":
         import decide   # here, not at the top: it reads this module
@@ -1983,6 +1988,9 @@ def looked_there(home, app):
                         st.unsay(f"owners merge/{item['id']}")
                     continue
                 stands_there(st, item, word, why)
+                if mine and (main_fails(st, item) or {}).get("stands") == "breaks":   # Nyx's own tests found it since that yes was given: it was no yes to this
+                    st.unsay(f"owners merge/{item['id']}")
+                    mine = None
                 if word == "back" and decide.chief_of(home.host(), app) and "U" not in item["marks"] and decide.goes_back(st, application, item):   # nothing is decided by this: as it is it can never be merged
                     came = built_again(home, st, application, item, why, None)
                     said.append(f"{app} {item['job']} {item['id'][:8]} is built again: {why}: {came['result']}")
@@ -2030,13 +2038,26 @@ def tested_with(st, item):
 
 
 def main_fails(st, item):
-    """How this very commit stands, with which just the tests failed that fail on the main branch too: {"stands": "waits" until those pass there, then "passed" or "breaks" by
+    """How this very commit stands, with which just the tests failed that fail on the main branch too: {"stands": "waits" until those pass there, or "unrun" where that, or how the two do together, can't be told, then "passed" or "breaks" by
     the tests of the two together, "base": the commit of the main branch that was looked at last, "at": when, "why": what came of it}. None for any other change."""
     kept = json.loads(st.said_of(f"main fails/{item['id']}") or "null")
     return dict(zip(("stands", "base", "at", "why"), kept[1:])) if kept and kept[0] == item["content"].get("commit") else None
 
 
-def waits_for_main(st, item): return (main_fails(st, item) or {}).get("stands") == "waits"
+STILL, UNRUN = "waits", "unrun"   # how it stands while the main branch's tests fail, and where nothing tells how it would do with it
+
+
+def waits_for_main(st, item): return (main_fails(st, item) or {}).get("stands") in (STILL, UNRUN)
+
+
+def in_the_way(st, config, item):
+    """Is a later change held back for want of a place, where this one takes one? It can be the change that this one waits for."""
+    for one in st.items(run.HELD, app=item["app"]):
+        if one["kind"] == "pull-request" and not one["ref"] and not st.said_of(f"closed/{one['id']}") and not waits_for_main(st, one):   # one that fails the same tests mends them not
+            before = run.ahead(st, one)
+            if any(other["id"] == item["id"] for other in before) and guard.over("open_pull_requests", config, guard.Situation.read({"open_pull_requests": len(before)})):
+                return True
+    return False
 
 
 def unmet(home, st, application, item):
@@ -2149,12 +2170,14 @@ def tested_anew(home, app):
         due = [item for item in asked if base and kept[item["id"]] and (kept[item["id"]]["base"] != base or not 0 <= time.time() - kept[item["id"]]["at"] < MAIN_AGAIN)]
         if not due:
             return said
-        passes, words = merging.alone(home, application, base)
+        passes, words, fails = merging.alone(home, application, base)
         for item in due:
             id, name = item["id"], f"{app} {item['job']} {item['id'][:8]}"
             if [one["content"] for one in waiting(application, id)] != [item["content"]]:   # answered meanwhile, or a stop is on: nothing is tested for it
                 continue
-            came, why = merging.together(home, application, item, base) if passes else ("waits", f"the main branch's own tests do not all pass yet: {words}")
+            came, why = merging.together(home, application, item, base) if passes else (STILL, f"the main branch's own tests do not all pass yet: {words}") if fails else (UNRUN, f"whether the main branch's own tests pass can't be told: {words}")
+            if came == merging.UNTELLABLE:
+                why = f"whether it works together with the main branch can't be told: {why}"
             with state.lock(home.data, patient=True):
                 st = home.state()
                 try:
@@ -2174,9 +2197,10 @@ def tested_anew(home, app):
                         again = built_again(home, st, there, now, why, None) if decide.chief_of(home.host(), app) and "U" not in now["marks"] and decide.goes_back(st, there, now) else None
                         if again is None or again["result"] != run.DONE:   # its owner is asked
                             keep("breaks")
+                            st.unsay(f"owners merge/{id}")   # a yes that waits for the code host was given before this was known
                         said.append(f"{name} is built again: {why}: {again['result']}" if again else f"{name} can't be merged: {why}")
                     else:
-                        keep("waits")
+                        keep(STILL if came == STILL else UNRUN)
                         said.append(f"{name} waits for the main branch's tests: {why}")
                 finally:
                     st.db.close()
