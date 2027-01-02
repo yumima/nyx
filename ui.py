@@ -2100,7 +2100,7 @@ class Beside:
         self.asked = {}   # for each application, the last asking of its chief: its turn holds the answer before anything of it is written down
         self.sent = collections.OrderedDict()   # the last forms sent to a chief, each with its Press
         self.runs = None   # the version this program runs, read when it was started: an update may put another in its place
-        self.looks, self.unnoted = False, ""   # is a newer version being looked for, and why what the last look found was not kept
+        self.looks, self.unnoted = False, ("", 0.0)   # is a newer version being looked for, and why what the last look found was not kept, with the time of that: replaced whole, as it is read without the lock
 
     def go(self, work):
         """Do this in a thread of its own."""
@@ -2119,16 +2119,16 @@ class Beside:
         def looking():
             try:
                 failed, kept = version.look(self.home)
-                self.unnoted = "" if kept else version.unnamed(failed) or "what was found could not be written down"
+                self.unnoted = "" if kept else version.unnamed(failed) or "what was found could not be written down", time.time()
             except Exception as error:   # said where the owner looks, not lost with the thread
-                self.unnoted = f"it ended on {type(error).__name__}"
+                self.unnoted = f"it ended on {type(error).__name__}", time.time()
             finally:
                 self.looks = False
                 over.set()
         try:
             self.go(looking)
         except RuntimeError:
-            self.looks, self.unnoted = False, NOT_BEGUN
+            self.looks, self.unnoted = False, (NOT_BEGUN, time.time())
             return None
         return over
 
@@ -2648,7 +2648,7 @@ def project(about, needs, drafts, made=(), start=None, kinds=(), inbox=()):
 def version_part(home, token, beside, looking):
     """Which version runs, when a newer one was last looked for and what came of it, and what is new in the newest one that is known. It asks no network: its button does."""
     now, (tag, words), note = version.running(), version.newer(), version.kept(home)
-    runs, unnoted = beside and beside.runs or now, beside.unnoted if beside else ""
+    runs, (unnoted, since) = beside and beside.runs or now, beside.unnoted if beside else ("", 0.0)
     def named(one):
         return f"Nyx {e(one.version[1:])}"
     day = time.strftime("%b %d %Y", time.localtime(runs.at)) if runs.at else ""
@@ -2663,7 +2663,7 @@ def version_part(home, token, beside, looking):
         here += f" {placed} is in place now. It runs once Nyx is closed and opened again."
     if looking:
         looked = '<span class="dot busy"></span>Looking for a newer version.'
-    elif unnoted:
+    elif unnoted and not (note and note.get("at", 0) > since):   # a later look that was kept, as one in a terminal, goes before it
         looked = f"Whether a newer version is out is not known: {e(unnoted)}."
     elif note is None:
         looked = "Nyx has not looked for a newer version yet."
@@ -2674,7 +2674,7 @@ def version_part(home, token, beside, looking):
     elif tag:
         looked = f'Nyx last looked {moment(note["at"])}.'
     else:
-        looked = f'No newer version was out when Nyx last looked, {moment(note["at"])}.'
+        looked = f'Nyx last looked {moment(note["at"])}. It knows of no newer version than the one that is here.'   # not that none was out then: an update may have put it here since
     news = (f'<p><b>Nyx {e(tag[1:])} is out.</b></p><details open><summary>What is new in {e(tag[1:])}</summary>'
             f'<pre class="said" tabindex="0">{e(words or "Its maker wrote nothing about it.")}</pre></details>') if tag else ""
     return f'<p>{here}</p><p role="status">{looked}</p>{news}{"" if looking else button("look-newer", token, "Check now")}'
