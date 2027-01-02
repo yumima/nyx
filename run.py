@@ -467,6 +467,35 @@ def answered(home, st, config, item, word, who=None, apps=None):
     st.suggestion_answered(item["id"], suggest.mark(st, item, service.answerable(home, st, item, applications(home) if apps is None else apps, {"before its merge": True} if who is None else {})), word)
 
 
+def by_hand(id, location):
+    """What an item says that a person is to post themselves."""
+    return f"post it yourself at {location}, then say so: nyx posted {id[:8]} [address], or nyx posted {id[:8]} --not \"<why>\""
+
+
+def kept_result(home, st, item):
+    """Bring an item in line with its finished action, where Nyx ended between the two: (its new state, the reason), or
+    None where there is nothing to bring in line. It asks nobody and sends nothing; the ledger gets its line only where it has none yet."""
+    id, kind, result = item["id"], item["kind"], st.result(item["id"])
+    if result is None or kind == "pull-request" or item["status"] not in ("new", WAITING, HELD):   # how a pull request stands is read at the code host
+        return None
+    line = {"stage": "act", "result": DONE, "ref": result["ref"]}
+    if result.get("by_hand"):
+        status, reason = YOURS, by_hand(id, json.loads(st.said_of(f"way/{id}") or "{}").get("location", "its place"))   # the way it was handed over, whatever the settings say now
+        line = {"stage": "by-hand", "result": YOURS}
+    elif kind in nyx.PROPOSALS:
+        status, reason = DONE, f"opened for the authority at {result['ref']}"
+        line["result"] = "opened"
+    else:
+        alone = id not in st.approved() and item["job"] != nyx.MONITOR
+        status, reason = DONE, BY_ITSELF if alone else "carried out"
+        line |= {"by": "nyx, alone"} if alone else {}
+    import service   # here, not at the top: it reads this module
+    if not any(one.get("stage") == line["stage"] and one.get("result") == line["result"] for one in service.timeline(home, id)):
+        record(home, app=item["app"], job=item["job"], item=id, kind=kind, **line)
+    st.set_item(id, status, reason, result["ref"] or None)
+    return status, reason
+
+
 def carry(home, st, application, item):
     """Ask the guard about one item and do what it allows. Returns the item's new state and the reason."""
     anew(home)
@@ -474,6 +503,8 @@ def carry(home, st, application, item):
     app, job, kind, id = item["app"], item["job"], item["kind"], item["id"]
     if kind in config.get("outputs", {}) and item["status"] in (DONE, UNDONE, UNKNOWN, NOT_POSTED, REJECTED, LET_GO):   # an effect that is over, or that may have been sent, is never sent again, whoever comes here with it
         return item["status"], item["reason"]
+    if settled_now := kept_result(home, st, item):   # before the guard: the day's limit, which this effect itself may have used up, would hold it back
+        return settled_now
     there = None   # what the code host says of a proposal without a reference: asked once for each look
     if item["status"] == UNKNOWN and kind in nyx.PROPOSALS:   # it may be there: the code host is asked before anything else is decided
         there = codehost.find(home, application, item) if "code_host" in config and not codehost.not_ready(home, application, home.host()) else None
@@ -595,7 +626,7 @@ def carry(home, st, application, item):
     elif decision.allowed and output and output["connector"] == nyx.BY_HAND:   # a person carries it out: handed over, and nothing is sent
         st.say(f"way/{id}", json.dumps(agreed(config, item)["way"]))
         st.once(id, app, job, kind, lambda: {"ref": "", "undo": None, "by_hand": True}, lambda id: state.ABSENT)   # the daily limit counts it from now. It does nothing outside, so one that was cut short is done again
-        status, reason = YOURS, f"post it yourself at {output['location']}, then say so: nyx posted {id[:8]} [address], or nyx posted {id[:8]} --not \"<why>\""
+        status, reason = YOURS, by_hand(id, output["location"])
         record(home, app=app, job=job, stage="by-hand", item=id, kind=kind, result=YOURS)
     elif decision.allowed and output and connectors.not_ready(where, output):   # certain: nothing was started
         status, reason = HELD, f"nothing can carry this out yet: {connectors.not_ready(where, output)}"
@@ -3515,7 +3546,7 @@ def moved_on(home, st, application):
 def attended(home, st, host, name, application, engines, now, due_only, only):
     """One application's part of a cycle, by whoever has the right to work on it: what is held is tried again, then its jobs."""
     config, happened = application.config, []
-    for item in [one for one in st.items(HELD, app=name) if one["job"] != nyx.MONITOR] + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request"] \
+    for item in [one for one in st.items(HELD, app=name) if one["job"] != nyx.MONITOR] + [one for one in st.items(WAITING, app=name) if one["kind"] == "pull-request" or one["job"] != nyx.MONITOR and (st.begun(one["id"]) or st.approved_by(one["id"], agreed(config, one)))] \
             + [one for one in st.items(UNKNOWN, app=name) if one["kind"] in nyx.PROPOSALS]:   # the code host is asked again whether it is there
         carry(home, st, application, st.item(item["id"]))   # not a letter of the monitor: it tries that itself, once it asked the address again. Whatever was in the way may be gone, and a proposal may have been merged; read anew, since a person may have answered meanwhile
     taken_over(home, st, application, host)

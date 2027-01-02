@@ -2301,6 +2301,13 @@ def merge(home, id, fingerprint, who, without=""):
             st.db.close()
 
 
+def went_out(id, status, back):
+    """The answer to a no that came after the effect was carried out, or handed over to be posted; `back` says whether `undo` can take it back."""
+    if status == run.YOURS:
+        return answer(run.REFUSED, f"it is yours to post, so a no says why: nyx posted {id[:8]} --not \"<why>\"")
+    return answer(run.REFUSED, "it went out already, so a no changes nothing" + (f"; nyx undo {id[:8]} takes it back" if back else ", and Nyx can't take it back"))
+
+
 def left_open(st, id):
     """How an effect that was started and never finished stands when a person's no ends it, in a few words."""
     return ("its network had taken it, and Nyx no longer asks what became of it" if st.taken_as(id) is not None
@@ -2575,6 +2582,9 @@ def reject(home, id, who, letting=False):
             if (found["status"] in OPEN or unsure) and unlisted(apps, found["app"]):
                 if not who or who != owner(home):
                     return answer(run.REFUSED, f"{who!r} is not the owner of this computer, who alone may let go of what {found['app']} left behind")
+                over = run.kept_result(home, st, found)
+                if over and over[0] == run.DONE:   # what is a person's to post is let go like any other
+                    return went_out(found["id"], over[0], False)
                 left_behind(home, st, found, who)
                 return answer(run.LET_GO, LETS_GO)
             if letting:
@@ -2591,6 +2601,8 @@ def reject(home, id, who, letting=False):
             why = withdrawable(home, st, config, found) if kept else ""
             if why:
                 return answer(run.REFUSED, why)
+            if over := run.kept_result(home, st, found):   # Nyx ended before the item said so
+                return went_out(found["id"], over[0], undoable(home, st.item(found["id"]), apps))
             run.answered(home, st, config, found, "no", who, apps)
             if found["kind"] == "pull-request":   # what Nyx opened and the branch it made go with it
                 left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN or st.said_of(f"closed/{found['id']}") else ""   # one that may be there is looked for by its branch
