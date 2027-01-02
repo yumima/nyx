@@ -2401,13 +2401,13 @@ def failing_tests(output):
     output = plain(output)
     heads, sums = re.findall(r"^(?:FAIL|ERROR): (\S.*)$", output, re.M), re.findall(r"^FAILED \((.+)\)$", output, re.M)   # unittest's
     nodes = [found[1] for found in re.finditer(r"^(?:FAILED|ERROR) (\S+::.+?)(?: - .*)?$", output, re.M)]   # pytest's
-    counted = r"\b(\d+) (?:failed|errors?)\b"
+    counted = r"\b(\d{1,9}) (?:failed|errors?)\b"
     ends = (re.fullmatch(r"(.*?) in [\d.]+s(?: \([\d:]+\))?", line.strip("= ")) for line in output.splitlines() if " in " in line)
     totals = [found[1] for found in ends if found and re.search(counted, found[1])]
     if (heads or sums) and (nodes or totals):   # the two in one command: what one of them names says nothing of the other
         return None
     if heads:
-        parts = [re.fullmatch(r"(failures|errors|skipped|expected failures)=(\d+)", part) for line in sums for part in line.split(", ")]
+        parts = [re.fullmatch(r"(failures|errors|skipped|expected failures)=(\d{1,9})", part) for line in sums for part in line.split(", ")]
         if None in parts or len(heads) != sum(int(part[2]) for part in parts if part[1] in ("failures", "errors")):
             return None
         return sorted(heads + re.findall(r"^(\S+) FAILED$", output, re.M))   # with each file that is said to have failed: one that crashed names no test
@@ -3142,6 +3142,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 why = lacking or (f"it breaks tests that pass without it, {broke}" if broke else f"{UNFIT}: {unfit}" if unfit else unsure)
                 if not why or attempt + 1 == TRIES or (most is not None and keep(lambda st: st.starts_since(app, "coding", day)) >= most):
                     break
+                goes_on(home, app)
                 # Told why, once, with its change still in its folder: what Nyx measured is worth more to it than starting over.
                 record(home, app=app, job=job_name, stage="decide", result="tried again", reason=why[:400])
                 seen = [{"id": "tests", "text": after["text"][-TAIL // 2:]}] if after and not lacking.startswith("it changed") else []   # what the tests said is data like the rest: it may hold a stranger's words
@@ -3742,7 +3743,8 @@ def turn(home, st, application, job_name, engines, host, now, again=False, just=
         st.unsay(f"red-said/{name}/{job_name}")   # another reason stands in its place now, so it is said again after this one
         reason = str(error) if isinstance(error, (connectors.NotReady, engines_failed)) else type(error).__name__
         st.run_ended(name, job_name, False, time.time() - began, mark, came="skipped" if end_of(error) in (LIMIT, HALTED) else "failed")   # a limit it reached on its way, or a stop, is no fault
-        ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
+        if stopped(home, name) is None:   # else it did not have its time: what is left is taken up as soon as Nyx may run again, and until then no job has a turn
+            ran(name, job_name, now, ok=False)   # it waits for its next time; it is not tried again each minute
         record(home, app=name, job=job_name, stage="decide", result="skipped", reason=reason, end="" if getattr(error, "counted", False) else end_of(error))   # "": this very error was counted where the asking it ended was
         return f"skipped: {reason}"
 
