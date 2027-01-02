@@ -195,18 +195,20 @@ for case, base in ((Built, test_not_run.Base), (Waits, test_fits_main.Fits), (Re
 
 
 class AtTheHost(test_decide_host.AtHost):
+    def waiting_yes(self):
+        """A pull request with the owner's yes, which waits for the code host's checks: it, and what writes down how it stands with the main branch."""
+        self.owner_alone(); self.runs = [("tests", "in_progress", None)]; self.opened(); item = service.item(self.home, "1")
+        kept = lambda stands: self.record(lambda st: st.say("main fails/1", json.dumps([self.sha, stands, item["content"].get("base", ""), run.time.time(), "it breaks tests"])))
+        kept(service.UNRUN); self.assertEqual(service.merge(self.home, "1", item["fingerprint"], "the-owner")["result"], service.WAITS)
+        return item, kept
+    def not_merged(self):
+        self.runs = [("tests", "completed", "success")]; self.later(); self.look(); self.assertNotEqual(self.status("1"), run.DONE); self.assertFalse(any(method == "PUT" for method, *_ in self.asked))
     def test_a_yes_that_waits_for_the_code_host_ends_when_nyx_finds_that_the_change_breaks_tests(self):
-        for seen_first in (True, False):   # by the look that found it, and by the one that would merge
-            with self.subTest(seen_first):
-                if not seen_first: self.doCleanups(); self.setUp()
-                self.owner_alone(); self.runs = [("tests", "in_progress", None)]; self.opened(); item = service.item(self.home, "1")
-                kept = lambda stands: self.record(lambda st: st.say("main fails/1", json.dumps([self.sha, stands, item["content"].get("base", ""), run.time.time(), "it breaks tests"])))
-                kept(service.UNRUN); self.assertEqual(service.merge(self.home, "1", item["fingerprint"], "the-owner")["result"], service.WAITS)
-                if seen_first:
-                    with unittest.mock.patch.object(merging, "alone", lambda *given: (True, "fine", False)), unittest.mock.patch.object(merging, "together", lambda *given: (merging.BREAKS, "it breaks tests")), unittest.mock.patch.object(service, "MAIN_AGAIN", 0), unittest.mock.patch.object(service, "LOOKS", 0): service.tested_anew(self.home, "example")
-                    self.assertIsNone(self.record(lambda st: service.owners_merge(st, item)))
-                else: kept("breaks")
-                self.runs = [("tests", "completed", "success")]; self.later(); self.look(); self.assertNotEqual(self.status("1"), run.DONE); self.assertFalse(any(method == "PUT" for method, *_ in self.asked))
+        item, _ = self.waiting_yes()
+        with unittest.mock.patch.object(merging, "alone", lambda *given: (True, "fine", False)), unittest.mock.patch.object(merging, "together", lambda *given: (merging.BREAKS, "it breaks tests")), unittest.mock.patch.object(service, "MAIN_AGAIN", 0): service.tested_anew(self.home, "example")
+        self.assertIsNone(self.record(lambda st: service.owners_merge(st, item))); self.not_merged()
+    def test_a_yes_that_still_waits_merges_no_change_that_is_known_to_break_tests(self):
+        item, kept = self.waiting_yes(); kept("breaks"); self.assertIsNotNone(self.record(lambda st: service.owners_merge(st, item))); self.not_merged()
 
 
 for name in [name for name in dir(test_decide_host.AtHost) if name.startswith("test_")]: setattr(AtTheHost, name, None)
