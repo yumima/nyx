@@ -2554,6 +2554,19 @@ def why_not(error):
     return isinstance(error, (connectors.NotReady, engines_failed)) and str(error) or type(error).__name__
 
 
+def reader_of(engines, by, config, host, st, chosen):
+    """Which engine the job `by` reads a change with that the engine `chosen` made, never that one itself: (the engine, its
+    name, WELL), or (None, why there is none, which of ENDS that is)."""
+    app = config["name"]
+    bare = {name: {key: value for key, value in job.items() if key != "reviewed_by"} for name, job in config["jobs"].items()}
+    bare[by]["reads"] = [*bare[by]["reads"], "code"]   # it is shown the change, so the guard judges it as a job that reads the code
+    judged, others = {**config, "jobs": bare}, {name: each for name, each in engines.items() if name != chosen}
+    engine, name = choose(others, by, judged, host, st, app)
+    if named_engine(host, app, by) == chosen or engine is None and choose(engines, by, judged, host, st, app)[1] == chosen:
+        return None, f"engine {chosen!r} made the change, and no other strong engine can review it", unchosen(others, by, judged, host, app)   # another one may be there, and only out of its month
+    return (None, name, unchosen(others, by, judged, host, app)) if engine is None else (engine, name, WELL)
+
+
 def asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen):
     """Have the job named in `reviewed_by` read one change before it is proposed, by an engine other than the one that made
     it: (what it found, its answer to each sentence of the task's finish line, "" or which part of the change it was shown)
@@ -2567,14 +2580,9 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
             return None, None, f"stopped: {stop}", HALTED
         if not config["jobs"][by]["enabled"]:
             return None, None, f"{by} is switched off", OWNERS
-        bare = {name: {key: value for key, value in job.items() if key != "reviewed_by"} for name, job in config["jobs"].items()}
-        bare[by]["reads"] = [*bare[by]["reads"], "code"]   # it is shown the change, so the guard judges it as a job that reads the code
-        judged, others = {**config, "jobs": bare}, {name: each for name, each in engines.items() if name != chosen}
-        engine, name = choose(others, by, judged, host, st, app)
-        if named_engine(host, app, by) == chosen or engine is None and choose(engines, by, judged, host, st, app)[1] == chosen:
-            return None, None, f"engine {chosen!r} made the change, and no other strong engine can review it", unchosen(others, by, judged, host, app)   # another one may be there, and only out of its month
+        engine, name, end = reader_of(engines, by, config, host, st, chosen)
         if engine is None:
-            return None, None, name, unchosen(others, by, judged, host, app)
+            return None, None, name, end
         began, part = time.time(), ""
         try:
             commit, room = outcome["commit"], getattr(engine, "room", engines_module.ROOM)

@@ -71,6 +71,35 @@ class LessonReach(test_flow.Fixture):
         self.assertIn("another one may do it", said(near + far)); self.assertIn("uses engine near now", said(near + far))
         self.assertNotIn("another one", said(near)); self.assertNotIn("another one", said(far)); self.assertNotIn("another one", said(near + far + '[applications.example.engines]\nreads = "near"\n'))
         self.assertNotIn("another one", said(near + LOCAL, "build"))
+    def reading(self):
+        """A job that reads each change of `build`, with two lessons that are told: one learned from something public, one from a stranger's words."""
+        path = self.app / ".nyx/app.toml"; path.write_text(path.read_text() + '\n[jobs.reads]\nenabled = true\npurpose = "read a change"\nreads = ["build"]\nmakes = ["report"]\nstrong = true\nmode = "draft"\nschedule = "on_new"\n')
+        for kind, text in (("jobs", "read it\n"), ("cases", "")): (self.app / ".nyx" / kind / ("reads.md" if kind == "jobs" else "reads.toml")).write_text(text)
+        self.outside(); self.settings("[jobs.build]\nenabled = true", '[jobs.build]\nenabled = true\nreviewed_by = "reads"'); self.commit("a reader")
+        application, st = run.applications(self.home)["example"], self.home.state(); self.assertEqual(application.problems, []); st.lesson_dropped("first-lesson")
+        for source, marks in (("read-well", ""), ("read-strange", "U")):
+            st.add_item(source, "example", "reads", "report", {"title": source}, marks); st.set_item(source, run.REJECTED, "judged")
+            st.lesson_proposed(source, "example", "reads", "wrong", f"about {source}", "the-owner", run.instructed(application, "reads")); st.lesson_decided(source, "told", "the-owner")
+        st.db.commit(); st.db.close()
+    def test_the_engine_that_reads_a_change_is_said_in_every_view(self):
+        self.reading(); model = lambda name, text=OUTSIDE: text.replace("coder", name).replace('kind = "coding"', 'kind = "model"\nstrong = true')
+        two, named, far = model("alpha") + model("beta"), '[applications.example.engines]\nreads = "{}"\n', "; where it reads a change, beta does it, never the one that made the change"
+        behind = OUTSIDE + two + NAMED.format("beta") + 'engines = {build = "coder"}\nspare = {build = "alpha"}\n'   # alpha reads what coder made, and beta what alpha made
+        for case, host, readers, reaches, words, never in (
+                ("the reader alone is named", two + NAMED.format("beta"), ["beta"], ["beta"], f"a lesson goes to no such engine; it reaches beta{far}", "not told"),
+                ("the first alone is named", two + NAMED.format("alpha"), ["beta"], ["alpha"], f"it reaches alpha now{far}, and this is not told to beta", FAR),
+                ("the first is here", model("alpha", LOCAL) + model("beta") + NAMED.format("beta"), ["beta"], ["alpha", "beta"], f"it reaches alpha and beta now{far}", "not told"),
+                ("one behind the maker", behind, ["alpha", "beta"], ["beta"], "it reaches beta; where it reads a change, alpha or beta does it, never the one that made the change, and this is not told to alpha", "stands behind"),
+                ("the reader has the job", two + NAMED.format("beta") + named.format("beta"), ["beta"], ["beta"], "it reaches beta now", "where it reads"),
+                ("the maker has the job", two + NAMED.format("alpha") + named.format("alpha"), [], ["alpha"], "it reaches alpha now", "where it reads"),
+                ("no one is named", two, ["beta"], [], f"a lesson goes to no such engine, {FAR}", "where it reads")):
+            with self.subTest(case):
+                self.host(host); found = {one["source"]: one for one in service.lessons(self.home)}; one, strange = found["read-well"], found["read-strange"]
+                self.assertEqual((one["engine"], one["readers"], one["reaches"]), ("beta" if case == "the reader has the job" else "alpha", readers, reaches)); self.assertIn(words, one["reach"]); self.assertNotIn(never, one["reach"])
+                self.assertEqual(strange["reaches"], ["alpha"] if case == "the first is here" else []); self.assertEqual(STRANGERS in strange["reach"], case != "no one is named")
+                for name, view in {"terminal": self.command("lessons"), "session": self.session(), "page": html.unescape(ui.boxed(service.detail(self.home, "example", "job/reads"))), "api": "\n".join(each["reach"] for each in api.answer(self.home, "/lessons", {}))}.items():
+                    for each in (one, strange): self.assertIn(each["reach"], view, name)
+                self.assertIn(one["reach"][1:], service.lesson(self.home, "read-well", "tell", "the-owner")["reason"])
     def test_a_job_switched_off_or_gone_and_an_application_that_can_not_be_read_leave_it_not_known(self):
         path = self.app / ".nyx/app.toml"; whole = path.read_text()
         self.settings("[jobs.build]\nenabled = true", "[jobs.build]\nenabled = false"); self.unknown("its job is switched off")

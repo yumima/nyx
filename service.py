@@ -3122,31 +3122,48 @@ def still_needed(one, host):
 
 
 def reach(st, application, job, host, ready):
-    """Who would hear a lesson of this job now: {"engine", "local", "unknown", "reviews", "let"}. `engine` is the one that does the job
+    """Who would hear a lesson of this job now: {"engine", "local", "unknown", "reviews", "readers", "let"}. `engine` is the one that does the job
     as things stand, or ""; `local` whether it runs on this computer, None when that is not known, and False too where none
     can be used now and every one the job could have runs outside; `unknown` why there is none, or ""; `reviews` whether
-    another engine may do it when it reads a change, since the one that made the change never does; `let` the engines
+    another engine may do it when it reads a change, since the one that made the change never does; `readers` those that
+    read a change as things stand, as `change_readers` tells them; `let` the engines
     outside this computer that the owner lets be told this application's lessons."""
     config = application.config if application else None
     why = ("the settings of its application can't be used now" if not config else "its job is no longer there" if job not in config["jobs"]
            else "its job is switched off" if not config["jobs"][job]["enabled"] else "")
     let = [one for one in (host or {}).get("applications", {}).get(config["name"], {}).get("lessons", []) if run.let_out(host, config["name"], one)] if config else []
     if why:
-        return {"engine": "", "local": None, "unknown": why, "reviews": False, "let": let}
+        return {"engine": "", "local": None, "unknown": why, "reviews": False, "readers": [], "let": let}
     by, named = engine_of(ready, job, config, host, st, config["name"]), run.named_engine(host, config["name"], job)
     could = [named] if named is not None else list((host or {}).get("engines", {}))
     local = run.near(host, by["engine"]) if by["engine"] else False if could and not any(run.near(host, one) for one in could) else None
     reads = any(one["enabled"] and one.get("reviewed_by") == job for one in config["jobs"].values())
-    return {"engine": by["engine"], "local": local, "unknown": by["problem"], "reviews": reads and len(could) > 1 and any(run.near(host, one) for one in could), "let": let}
+    return {"engine": by["engine"], "local": local, "unknown": by["problem"], "reviews": reads and len(could) > 1 and any(run.near(host, one) or one in let for one in could),
+            "readers": change_readers(st, config, job, host, ready) if reads else [], "let": let}
+
+
+def change_readers(st, config, by, host, ready):
+    """The engines the job `by` reads changes with as things stand: for each job whose changes it reads, the one that reads
+    what that job's engine made, and the one that reads what was made by the engine standing behind that."""
+    found, app = [], config["name"]
+    for job, values in config["jobs"].items():
+        if values["enabled"] and values.get("reviewed_by") == by:
+            behind = run.spare_engine(host, app, job)
+            for engine, maker in (run.choose(ready, job, config, host, st, app), run.choose(ready, job, config, host, st, app, named=behind) if behind else (None, "")):
+                reader, name, _ = run.reader_of(ready, by, config, host, st, maker) if engine is not None else (None, "", "")
+                if reader is not None and name not in found:
+                    found.append(name)
+    return found
 
 
 def reaching(st, application, job, host, ready, now, also=""):
     """The ids of the lessons each engine is told that may be given this job's work as things stand, {engine: ids}: the one
-    that does it, as `reach` tells it in `now`, and the one that stands behind that, where it can be asked. `also` as in run.heard."""
+    that does it and those that read a change for it, as `reach` tells them in `now`, and the one that stands behind the
+    first, where it can be asked. `also` as in run.heard."""
     config = application.config if application else None
     if not config or job not in config["jobs"] or not config["jobs"][job]["enabled"]:
         return {}
-    names, behind = [now["engine"]] if now["engine"] else [], run.spare_engine(host, config["name"], job) if "pull-request" in config["jobs"][job]["makes"] else None
+    names, behind = list(dict.fromkeys([*([now["engine"]] if now["engine"] else []), *now["readers"]])), run.spare_engine(host, config["name"], job) if "pull-request" in config["jobs"][job]["makes"] else None
     if behind and behind not in names and run.choose(ready, job, config, host, st, config["name"], named=behind)[0] is not None:
         names.append(behind)
     return {name: {one["source"] for one in run.heard(st, application, job, host, name, also)} for name in names}
@@ -3162,6 +3179,10 @@ def reach_words(one):
     if one["local"] is None:
         return f"which engine its job uses now is not known: {one['unknown']}; a lesson goes to no engine outside this computer{but}" + (this and f"; {this}")
     other = "; where it reads a change, another one may do it: never the one that made the change" if one["reviews"] else ""
+    reads = one.get("readers", []) if let else []
+    if reads:   # then by name, with those that are not told this one
+        missing = " or ".join(name for name in reads if name not in one.get("reaches", []))
+        other = "" if reads == [one["engine"]] else f"; where it reads a change, {' or '.join(reads)} does it, never the one that made the change" + (missing and f", and this is not told to {missing}")
     if one["local"]:
         this = this or (late if let and one.get("state") == "told" else "")
         return f"its job uses engine {one['engine']} now, on this computer; a lesson goes to no engine outside it{but}" + (this and f"; {this}") + other
@@ -3171,7 +3192,8 @@ def reach_words(one):
         this = this or (late if one.get("state") == "told" else "it has expired, so it is told to no one" if one.get("state") == "expired" else "it goes there once the owner has it told")
         return f"its job uses engine {one['engine']} now, outside this computer, and the owner lets it be told this application's lessons; {this}{other}"
     if let and reaches:
-        return f"its job uses engine {one['engine']} now, outside this computer: a lesson goes to no such engine; it reaches {reaches}, which stands behind it" + (stays and f", and stays here: {stays}") + other
+        return f"its job uses engine {one['engine']} now, outside this computer: a lesson goes to no such engine; it reaches {reaches}{'' if reads else ', which stands behind it'}" + (stays and f", and stays here: {stays}") + other   # a job that reads changes makes none, so none stands behind it
+    this = this or (late if one.get("state") == "told" and set(reads) & set(let) else "")
     return f"its job uses engine {one['engine']} now, outside this computer: a lesson goes to no such engine, so it is told to no one" + (this and f"; {this}") + other
 
 

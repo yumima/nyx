@@ -96,6 +96,23 @@ class LessonSent(test_staff.Fixture):
                 for name, words in (("coder", WORDS), ("master", WORDS), ("wise", "look twice")): self.assertEqual(set(self.heard(name, words)), {name in names}, name)
                 self.assertEqual(sorted(self.lines()), sorted((name, "second" if name == "wise" else "first", 1) for name in names for _ in self.given[name]))
                 self.assertNotIn(WORDS, "".join(self.given["wise"]))
+    def test_what_is_said_of_a_reviewing_job_is_what_is_sent(self):
+        """No job has an engine of its own: the first in the list makes the change, and the second reads it."""
+        both = 'owner = "the-owner"\n' + FAR.format("one", "model", "strong = true\n") + FAR.format("two", "model", "strong = true\n")
+        for names, told in ((("two",), True), (("one",), False), ((), False)):
+            with self.subTest(names):
+                self.setUp(); settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('reads = ["finder"]\nmakes = ["pull-request"]\n', 'reads = ["finder"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC)
+                (self.app / ".nyx/jobs/critic.md").write_text("look closely\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.commit("a critic")
+                self.host(*names, text=both + "[applications.example]\n"); self.lesson(job="critic"); given = []
+                def one(app, job, brief, inputs): return []
+                def two(app, job, brief, inputs): given.append(brief); return found()
+                one.ask = lambda *any, **more: "{}"   # a model that can change files by Nyx's own hand
+                ready, application, st = {"one": one, "two": two}, run.applications(self.home)["example"], self.home.state(); self.addCleanup(st.db.close)
+                with unittest.mock.patch.object(service.engines, "available", return_value=ready): (said,) = service.lessons(self.home, st=st)
+                outcome = {"commit": run.git(application.path, "rev-parse", application.ref), "checked": "", "ran": ""}
+                findings, _, why = run.asked_to_review(self.home, st, application, "fix", {"id": "t", "text": "a task"}, outcome, ready, self.home.host(), "one")
+                self.assertEqual((findings, len(given)), ([], 1), why); self.assertEqual((WORDS in given[0], self.lines()), (told, [("two", "first", 1)] if told else []))
+                self.assertEqual((said["engine"], said["readers"], "two" in said["reaches"]), ("one", ["two"], told))
     def test_under_a_stop_nothing_is_asked_and_nothing_said_to_be_sent(self):
         self.host("coder"); self.lesson()
         def stops(app, job, brief, inputs): service.stop(self.home, "the-owner"); return test_flow.analyst(app, job, brief, inputs)
