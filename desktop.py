@@ -467,7 +467,7 @@ def run(home, loop=True, show=show):
         made.server_close()
         def told():
             if shown.cycles is not None and (shown.outside or closed):
-                ops.ended(home, "it was told to end from outside" if shown.outside else "owner")
+                ops.ended(home, "it was told to end from outside" if shown.outside else "owner", [shown.cycles.pid, os.getpid()])
         told()   # before what works for it is ended, which hears only a signal and asks there whose it was
         made.beside.end()
         shown.end()

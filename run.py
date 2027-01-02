@@ -1737,14 +1737,17 @@ def ended_aside(home, st, application, job_name, one, host, note, first):
         st.say(built_key(app, job_name, one["id"]), json.dumps({**note, "aside": True}))
 
 
+STARTED_BY = os.getppid()   # read at the start: once the loop that started this program is gone, it has another
+
+
 def told_to_end(st, error, since):
-    """Did this work end because Nyx was told to end or to stop: "owner" where its owner did, "signal" where a signal from outside came, "" where neither did. An end of the loop takes its programs along by a signal, so the loop's own word on who ended it, where it is newer than `since`, comes first."""
+    """Did this work end because Nyx was told to end or to stop: "owner" where its owner did, "signal" where a signal from outside came, "" where neither did. An end of the loop takes its programs along by a signal, so the word on who ended that loop, where it is newer than `since`, comes first; one on another loop says nothing of this."""
     if isinstance(error, KeyboardInterrupt):
         return "owner"
     if isinstance(error, SystemExit) or engines_module.OVER.is_set():
         try:
-            at, by = json.loads(st.said_of("loop ended") or "null")
-            return "owner" if by == "owner" and at >= since else "signal"
+            at, by, whose = json.loads(st.said_of("loop ended") or "null")
+            return "owner" if by == "owner" and at >= since and {os.getpid(), STARTED_BY} & set(whose) else "signal"
         except (ValueError, TypeError):
             return "signal"
     return "owner" if end_of(error) == HALTED else ""
@@ -2861,7 +2864,7 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
                     handed_over(home, application.config["name"], job_name, one, chosen, behind[1], reason if new else "its try failed")
                     engine, chosen = behind
                     new, its, reason = revised(engine, chosen)
-        if made == nyx.REVISIONS or reason:
+        if made >= nyx.REVISIONS or reason:   # more where a note says so: the limit may be lower by now
             count = sum(each.get("more", 1) for each in findings)
             stands = [*([f"{count} finding(s) still stand{after}, listed at the end"] if findings else []), *([f"{len(unmet)} sentence(s) of the task's finish line do not hold{after}"] if unmet else [])]
             return (outcome, f"{by} reviewed this before it was opened, and {', and '.join(stands)}." + (f" It was not revised further: {reason}." if reason else "") + (f" It was reviewed only in part, since {why}." if why else "")
@@ -3573,13 +3576,13 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     while left:
         goes_on(home, app)
         started = st.starts_since(app, "coding", day)
-        ready = [one for one in left if one["id"] in resumed]   # an engine had finished these: first, in a wave of their own, and by no day's number, since none is asked for them
+        ready = [one for one in left if one["id"] in resumed]   # an engine had finished these: first, and by no day's number, since none is asked for them
         if most is not None and started >= most and not ready:
             made.append(f"held: coding tasks a day: {most} of {most}")
             if st.news(f"limit/{app}/{job_name}", f"{datetime.date.today()}"):   # said once a day, however often the job looks
                 record(home, app=app, job=job_name, stage="decide", result="held", reason=f"coding tasks a day: {most} of {most}", end=LIMIT)
             break
-        wave = side_by_side(st, host, ready or left, width if most is None or ready else min(width, most - started), lambda one: given_to[one["id"]])
+        wave = side_by_side(st, host, ready or left, 1 if ready else width if most is None else min(width, most - started), lambda one: given_to[one["id"]])
         left = [one for one in left if not any(one is each for each in wave)]
         wave, wave_began = taking(st, app, job_name, wave), time.time()
         if not wave:

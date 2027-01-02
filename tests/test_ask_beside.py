@@ -87,7 +87,7 @@ class Beside(test_asked_at_once.AtOnce):
             answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return body
         def page(id):
             before = len(self.asked); token = re.search(r'name="token" value="([^"]+)"', request("GET", "/?view=needs"))[1]; request("POST", "/instead", token=token, id=id, text=words, fingerprint=service.item(self.home, id)["fingerprint"])
-            self.until(lambda: len(self.asked) > before); self.until(lambda: not state.worked_on(self.home.data / "jobs", run.job_lock("example", "plan")) and server.RequestHandlerClass); self.until(lambda: self.stands(id))
+            self.until(lambda: len(self.asked) > before); [one.join(60) for one in server.beside.started]; self.until(lambda: self.stands(id))   # the page's own thread to its end: what it still did would fall into the next asking
             return " ".join(service.instead_told(service.item(self.home, id)))
         for way in (terminal, in_session, page):
             with self.subTest(way.__name__):

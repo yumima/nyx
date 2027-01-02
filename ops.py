@@ -172,29 +172,30 @@ def alive(home):
     loop_said(home, told)
 
 
-def ended(home, by):
-    """The loop ended: `by` is "owner", or why as far as that is known, or "". Said by whoever knows more, it takes the place of what the loop itself said; "" takes nothing's place that was said since the loop last ran."""
+def ended(home, by, whose=None):
+    """The loop ended: `by` is "owner", or why as far as that is known, or "". Said by whoever knows more, it takes the place of what the loop itself said; "" takes the place of no word on this same loop said since it last ran, and that of a word on another: that one's end says nothing of this one's. `whose` are the programs the word is of, this one by itself: the loop, and the window it ended with."""
+    whose = [os.getpid()] if whose is None else whose
     def told(st):
         end, last = noted_time(st, "loop ended"), noted_time(st, "alive")
-        if by or not (isinstance(end, list) and len(end) == 2 and end[1] and isinstance(last, float) and end[0] >= last):
-            st.say("loop ended", json.dumps([time.time(), by]))
+        if by or not (isinstance(end, list) and len(end) == 3 and end[1] and set(whose) & set(end[2]) and isinstance(last, float) and end[0] >= last):
+            st.say("loop ended", json.dumps([time.time(), by, whose]))
     loop_said(home, told)
 
 
 def came_back(home):
     """The loop starts: where it had not been running for longer than GAP and its owner had not ended it, that is kept as `away`, [since, until, why or ""], for `service.not_running`.
-    Where the last time noted lies ahead, the clock was set back meanwhile: since when is not known then, None, and never taken for no time at all."""
+    Where the last time noted lies ahead by more than that, the clock was set back meanwhile: since when is not known then, None, and never taken for no time at all."""
     def told(st):
         since, end, now, by = noted_time(st, "alive"), noted_time(st, "loop ended"), time.time(), ""
         st.unsay("loop ended")
         st.say("alive", json.dumps(now))
         if not isinstance(since, float):   # it never ran, or that can't be read
             return
-        if isinstance(end, list) and len(end) == 2 and isinstance(end[0], float) and end[0] >= since:   # an older one is of an earlier run
-            since, by = end
+        if isinstance(end, list) and len(end) == 3 and isinstance(end[0], float) and end[0] >= since:   # an older one is of an earlier run
+            since, by, _ = end
         if by == "owner":
             st.unsay("away")
-        elif since > now or now - since > GAP:
+        elif abs(now - since) > GAP:   # a clock is set back by a second at any time
             st.say("away", json.dumps([None if since > now else since, now, by]))
     loop_said(home, told)
 
@@ -751,14 +752,15 @@ def stay_on(home, script, on):
     loop, script = loop_file(), pathlib.Path(script).resolve()
     if not on:
         if loop.exists():
+            ran = loop_state() in ("on", "starting")   # where it did not, the last end was of another loop, and this is no word on it
             if MAC:
                 asked("launchctl", "bootout", f"gui/{os.getuid()}/{AGENT}", wait=180)
             else:
                 asked("systemctl", "--user", "disable", "--now", loop.name, wait=180)
             if (stands := loop_state()) in ("on", "starting"):
                 return "the service was not seen to stop", False
-            if stands == "off":
-                ended(home, "owner")
+            if stands == "off" and ran:
+                ended(home, "owner", [])
             loop.unlink(missing_ok=True)
             if not MAC:
                 asked("systemctl", "--user", "daemon-reload")

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """What a coding engine finished outlives the end of Nyx: the next run goes on from it and asks no engine again, builds anew what it can't go on from, and never proposes one task's work twice or without its tests."""
-import contextlib, copy, json, os, pathlib, shutil, signal, sqlite3, subprocess, sys, threading, unittest, unittest.mock
+import contextlib, copy, json, os, pathlib, shutil, signal, sqlite3, subprocess, sys, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import codehost, engines, ledger, nyx, ops, run, service, state
 import test_flow, test_not_run, test_place_free
@@ -204,6 +204,29 @@ class KeptWork(test_not_run.Base):
         self.critic(); lesson("first"); self.cut(); self.assertIn("say why, first", self.asked[0][0]); lesson("second")
         with self.answers(([], [], "", READ)): self.build(self.does())
         (pull,) = self.pulls(); st = self.home.state(); told = st.noted(pull["id"], "lessons"); st.db.close(); self.assertEqual((told, len(self.asked)), (["first"], 1))
+    def test_a_note_with_more_revisions_than_the_limit_comes_to_an_end_like_one_at_it(self):
+        self.critic()
+        with self.reviewing(1), self.assertRaises(SystemExit): self.build(self.does())
+        st = self.home.state(); ((about, what),) = st.said_under("built/example"); st.say(about, json.dumps({**json.loads(what), "revisions": nyx.REVISIONS + 1})); st.db.close()
+        with self.reviewing(): self.build(self.does())
+        self.assertIn("still stand", self.one_change()["content"]["summary"])
+    def test_a_sound_change_is_not_set_aside_with_the_one_whose_tests_kill_nyx(self):
+        host = self.home.config / "host.toml"; host.write_text(host.read_text().replace('runs = "local"\ncommand', 'runs = "outside"\nmonthly_cap = 50\nat_once = 2\ncommand')); self.planned(two=True, after=False); real, asked = run.tested, self.root / "asked"; asked.write_text("")
+        bad = min(f"plan/{one['id']}" for one in self.state_items() if one["kind"] == "item" and one["job"] == "plan")
+        def engine(app, job, brief, inputs, folder):
+            with open(asked, "a") as file: file.write("x")
+            (pathlib.Path(folder) / ("bad.txt" if inputs[0]["id"] == bad else "good.txt")).write_text("x"); return "did"
+        def tested(home, application, one, folder=None):
+            if folder and (pathlib.Path(folder) / "bad.txt").exists(): time.sleep(0.5); os.kill(os.getpid(), signal.SIGKILL)
+            time.sleep(0.2); return real(home, application, one, folder)
+        killed = 0
+        for _ in range(run.IN_A_ROW + 3):
+            if (pid := os.fork()) == 0:
+                try:
+                    with unittest.mock.patch.object(run, "tested", tested): self.build(engine)
+                finally: os._exit(0)
+            killed += os.waitpid(pid, 0)[1] == signal.SIGKILL
+        self.assertEqual(killed, run.IN_A_ROW + 1); self.assertEqual(len(self.decided("set aside")), 1); self.assertEqual([one["content"]["paths"] for one in self.pulls()], [["good.txt"]]); self.assertLessEqual(len(asked.read_text()), 3)
     def test_one_piece_of_work_is_one_turn_however_often_it_was_gone_on_with(self):
         self.critic()
         for _ in range(4):
