@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """This repository is public. Nothing about anyone's own applications may be in it."""
-import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest
+import os, pathlib, re, shutil, subprocess, sys, tempfile, unittest, unittest.mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -24,6 +24,12 @@ def publisher():
 def without_addresses(text, account):
     """The text without that account where it is part of a public address or the link home: an application may be called as the account is, and is still looked for everywhere else."""
     return re.sub(rf"(?<![\w-]){re.escape(account)}(?=/[\w.-]|\.github\.io|</(?:a|span)>|\|yumima\)/nyx)", "", text) if account else text
+
+
+def without_holder(path, text, account):
+    """The text without that account where it stands as the holder in a copyright line of a licence notice: the whole word directly after the year, once in a line, and in no other file."""
+    if not account or not (path == "THIRD_PARTY.md" or re.fullmatch(r"(?:LICEN[SC]E|COPYING)(?:[.-][\w.-]+)?", pathlib.PurePosixPath(path).name)): return text
+    return re.sub(rf"(?m)^([ \t]*Copyright[ \t]+(?:\([cC]\)[ \t]*)?\d{{4}}(?:[ \t]*[-–,][ \t]*\d{{4}})*[ \t]+){re.escape(account)}(?=[.,;]?(?:\s|$))", r"\1", text)
 
 
 def repository(path):
@@ -64,7 +70,7 @@ class Public(unittest.TestCase):
         files = [f for f in files if f and (ROOT / f).is_file()]
         self.assertIn("nyx.py", files)
         account = publisher()
-        return {f: found for f in files if (found := leaks(without_addresses(f + "\n" + (ROOT / f).read_text(encoding="utf-8"), account), private))}
+        return {f: found for f in files if (found := leaks(without_addresses(f + "\n" + without_holder(f, (ROOT / f).read_text(encoding="utf-8"), account), account), private))}
 
     def test_an_application_is_looked_for_by_its_folder_and_by_its_own_name(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -88,6 +94,18 @@ class Public(unittest.TestCase):
         told = lambda text: leaks(without_addresses(text, "my-shop"), ["my-shop"])
         for address in ("https://github.com/my-shop/nyx", "https://my-shop.github.io/nyx/", '<a href="/">my-shop</a>'): self.assertEqual(told(address), [])
         for text in ("tested on my-shop", "My-Shop's orders", "my-shop.com", "see not-my-shop/x"): self.assertEqual(told(text), ["a private application's name"])
+        held = lambda text, path="THIRD_PARTY.md", name="my-shop", account="my-shop": leaks(without_addresses(without_holder(path, text, account), account), [name])
+        for line in ("Copyright 2026 my-shop. The words are ours.", "Copyright (c) 2026 my-shop", "  Copyright (C) 2024-2026 my-shop", "Copyright 2024, 2026 my-shop\n"): self.assertEqual(held(line), [], line)
+        for path in ("LICENSE", "LICENCE.txt", "site/fonts/LICENSE-MIT", "COPYING"): self.assertEqual(held("Copyright 2026 my-shop", path), [], path)
+        for line in ("tested on my-shop", "It says Copyright 2026 my-shop", "Copyright my-shop", "Copyright 2026 by my-shop", "Copyright 2026\nmy-shop", "Copyright 2026 my-shop-two", "Copyright 2026 not-my-shop", "Copyright 2026 my-shop.com",
+                     "Copyright 2026 my-shop's friends", "Copyright 2026 my-shop, my-shop", "Copyright 2026 my-shop. Copyright 2026 my-shop", "Copyright 2026 my-shop\ntested on my-shop"): self.assertEqual(held(line), ["a private application's name"], line)
+        for path in ("README.md", "tests/test_x.py", "docs/THIRD_PARTY.md", "licenses.py", "LICENSE/notes.md"): self.assertEqual(held("Copyright 2026 my-shop", path), ["a private application's name"], path)
+        self.assertEqual(held("Copyright 2026 other-shop", name="other-shop"), ["a private application's name"])
+        self.assertEqual(held("Copyright 2026 my-shop", account=""), ["a private application's name"])   # where the account is not known, nothing is let through
+        with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.dict(globals(), ROOT=pathlib.Path(folder)):
+            for args in (["init", "-q"], ["remote", "add", "origin", "https://github.com/my-shop/nyx.git"]): subprocess.run(["git", "-C", folder, *args], check=True, capture_output=True)
+            for path in ("nyx.py", "THIRD_PARTY.md", "LICENSE", "README.md"): (ROOT / path).write_text("" if path == "nyx.py" else "Copyright 2026 my-shop.\n", encoding="utf-8")
+            self.assertEqual(self.found(["my-shop"]), {"README.md": ["a private application's name"]})
 
     def test_it_can_fail(self):
         self.assertEqual(leaks("see /ho" + "me/sam/notes"), ["a home folder"])
