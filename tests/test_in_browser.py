@@ -112,6 +112,21 @@ class InBrowser(Kept):
             with unittest.mock.patch.object(service, "status", lambda *given, more=more, **named: real(*given, **named) | more): measured(state, says)
         for _ in range(2): service.stop(self.home, "the-owner")   # a second stop changes nothing
         measured("stopped", "Resume from the terminal: nyx resume")
+    def test_the_cards_of_what_needs_you_stand_in_two_columns_from_1100(self):
+        """Two beside each other next to the list, the most important at the top left; nothing in a card is cut, and the page is not wider than the window."""
+        for n, title in enumerate(("a first plan", "a second plan that says at some length what it would change, and why that is worth the work", "a third plan")): self.keep(f"kept-{n}", title)
+        tab = self.tab; first = next(one["id"] for one in service.needs(self.home) if one["need"]["yours"])
+        def measured(width, columns):
+            tab.say("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False); tab.go(f"{self.at}/?view=needs")
+            one, two = tab.js("[...document.querySelectorAll('.wanted')].slice(0, 2).map(one => one.getBoundingClientRect()).map(at => ({left: at.left, top: at.top, right: at.right}))")
+            self.assertGreaterEqual(one["left"], tab.js("document.querySelector('.side').getBoundingClientRect().right")); self.assertIn(f"item={first}", tab.js("document.querySelector('.wanted').innerHTML"))
+            if columns == 2: self.assertEqual(one["top"], two["top"]); self.assertGreaterEqual(two["left"], one["right"])
+            else: self.assertEqual(one["left"], two["left"]); self.assertGreater(two["top"], one["top"])
+            self.assertEqual(tab.js("[...document.querySelectorAll('.wanted, .wanted *')].filter(one => one.clientWidth > 0 && one.scrollWidth > one.clientWidth + 1).map(one => one.outerHTML.slice(0, 200))"), [])
+            self.assertLessEqual(tab.js("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)   # below 0 where room is kept for the scroll bar
+        for width, columns in ((1099, 1), (1100, 2), (1280, 2)):
+            with self.subTest(width=width): measured(width, columns)
+        service.stop(self.home, "the-owner"); measured(1100, 2); self.assertTrue(tab.js("!!document.querySelector('header .stopped')"))
     def test_a_page_that_asks_for_itself_is_not_the_tab_that_was_opened_last(self):
         import urllib.request
         def at(path, **more):

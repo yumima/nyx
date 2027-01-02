@@ -247,7 +247,7 @@ class Shown(Kept):
         self.keep("c1", "outbox", {"text": "a first post"}, run.WAITING); self.assertEqual(needs().count('class="cards"'), 0 if needs().count('<section class="wanted">') < 2 else 1)
         self.keep("c2", "outbox", {"text": "a second post"}, run.WAITING); body = needs(); held = body[body.index('<div class="cards">'):]
         order = [one["id"] for one in service.needs(self.home) if one["need"]["yours"]]; places = [held.index(f'/?item={id}') for id in order]; self.assertGreaterEqual(len(order), 2); self.assertEqual(places, sorted(places))
-        self.assertRegex(ui.STYLE, r"@media \(min-width: 1280px\) \{ \.work article:has\(> \.cards\)"); self.assertRegex(ui.STYLE, r"@media \(min-width: 1100px\) \{ \.project \{ display: grid")
+        self.assertRegex(ui.STYLE, r"@media \(min-width: 1100px\) \{ \.work article:has\(> \.cards\)"); self.assertRegex(ui.STYLE, r"@media \(min-width: 1100px\) \{ \.project \{ display: grid")
     def test_a_box_never_says_more_than_the_record(self):
         self.keep("e1", "outbox", {"text": "Hello"}, run.WAITING)
         body = self.ask("GET", "/?" + urllib.parse.urlencode({"view": "needs", "did": "approve", "about": "e1", "said": "done: carried out"}))[1]; self.assertNotIn("Sent to", body); self.assertIn("Nothing was changed.", body)
