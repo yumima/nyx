@@ -149,6 +149,10 @@ class Host(unittest.TestCase):
         self.assertEqual(nyx.host_problems({"owner": "o", "applications": {"example": {"monthly_cap": 3}}}), [])
         for wrong in (-1, "3", True, 1.5):
             self.assertIn("applications.example.monthly_cap", " ".join(nyx.host_problems({"owner": "o", "applications": {"example": {"monthly_cap": wrong}}})))
+    def test_the_engines_that_may_be_told_lessons_are_a_list_of_names(self):
+        for right in ([], ["far"], ["far", "not-listed"]): self.assertEqual(nyx.host_problems({"owner": "o", "applications": {"example": {"lessons": right}}}), [])
+        for wrong in ("far", True, {"fix": "far"}, [""], [1], [["far"]], ["far", "far"]):
+            self.assertEqual(nyx.host_problems({"owner": "o", "applications": {"example": {"lessons": wrong}}}), ["applications.example.lessons must be a list of engines outside this computer that may be told its lessons"], wrong)
     def test_a_host_names_its_owner(self):
         for host in ({}, {"owner": ""}, {"owner": ["the-owner"]}):
             self.assertIn("owner must name the owner's account", nyx.host_problems(host))

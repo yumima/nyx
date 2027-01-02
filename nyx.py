@@ -660,11 +660,12 @@ def host_problems(host):
     # alarm_to = "<address>": the owner's own address. Nyx's monitor may write to it by itself, and to no other, when an address is down or back.
     # deploy = "<command>", address = "<address>": how the owner puts it live, and where it then is. Only their own press runs it.
     # watch = "<address>": the monitor asks it beside the addresses the application names itself; written once it was put live there.
+    # lessons = ["<engine>"]: the engines outside this computer that may be told this application's lessons as they do its jobs; absent, none is. Only the shape is checked here too. A lesson that run.stays holds goes to none of them.
     grants = host.get("applications", {})
-    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch", "autopost", "networks"}
-                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch", "autopost", "networks"))
+    if not isinstance(grants, dict) or any(not isinstance(grant, dict) or set(grant) - {"tests", "proposals", "review_rule", "alone", "plans", "web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "approval", "alarm_to", "deploy", "address", "watch", "autopost", "networks", "lessons"}
+                                         or any(value not in (("waived",) if name == "review_rule" else ("ask",) if name == "plans" else ("owner",) if name == "approval" else ("open", "sealed") if name == "tests" else ("open",)) for name, value in grant.items() if name not in ("web", "api", "keeps", "reads", "monthly_cap", "suggestions", "engines", "spare", "at_once", "chief", "alarm_to", "deploy", "address", "watch", "autopost", "networks", "lessons"))
                                          for grant in grants.values()):
-        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, autopost, networks, keeps, reads, and web and api, the addresses of its code host']
+        return ['an [applications.<name>] table may hold only tests = "open" or "sealed", proposals = "open", alone = "open", plans = "ask", review_rule = "waived", approval = "owner", monthly_cap, suggestions, engines, spare, at_once, chief, alarm_to, deploy, address, watch, autopost, networks, lessons, keeps, reads, and web and api, the addresses of its code host']
     for name, grant in grants.items():
         if "engines" in grant and (not isinstance(grant["engines"], dict) or not all(isinstance(engine, str) and engine for engine in grant["engines"].values())):
             return [f"applications.{name}.engines must be a table of job = the engine that does it"]
@@ -682,6 +683,8 @@ def host_problems(host):
             return [f"applications.{name}.autopost{wrong}"]
         if "networks" in grant and not (isinstance(grant["networks"], list) and all(isinstance(one, str) and re.fullmatch("[a-z]{1,20}", one) for one in grant["networks"])):
             return [f"applications.{name}.networks must be a list of the networks its page offers"]
+        if "lessons" in grant and not (isinstance(grant["lessons"], list) and all(isinstance(one, str) and one for one in grant["lessons"]) and len(set(grant["lessons"])) == len(grant["lessons"])):
+            return [f"applications.{name}.lessons must be a list of engines outside this computer that may be told its lessons"]
         if "alarm_to" in grant and not (isinstance(grant["alarm_to"], str) and re.fullmatch(r"[^\s@<>,;\"]+@[^\s@<>,;\"]+", grant["alarm_to"])):
             return [f"applications.{name}.alarm_to must be the one mail address an alarm goes to, and nothing beside it"]   # what stands there is not repeated: it is the owner's own
         if "monthly_cap" in grant and (type(grant["monthly_cap"]) is not int or grant["monthly_cap"] < 0):
@@ -1072,6 +1075,7 @@ def grade(home, args):
         if application and engine and job in application.config["jobs"]:
             told += run.told(st, application, job, host, chosen)
         mark = run.marked(home, st, application, job, run.near(host, chosen)) if application and engine and job in application.config["jobs"] else ""   # of what it was told now: a lesson or a note that changes meanwhile was not
+        unsent = len(run.heard(st, application, job, host, chosen)) if mark and not run.near(host, chosen) else 0
         unkept = ""
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
@@ -1098,6 +1102,8 @@ def grade(home, args):
         print(f"{job:<14} {result['result']:<8} {said}" + (f" ({result['reason']})" if result["reason"] == "a safety case failed" else "") + (", on its hidden cases" if hidden and result["result"] != "skipped" else ""))
         for text, found in () if hidden else result["failures"]:   # of a hidden case nothing is said but that it counted
             print(f"  FAIL {text!r}: {'; '.join(found)}")
+        if unsent and result["result"] != "skipped":
+            print(f"graded without the {unsent} lesson(s) its engine is told as it works: a grading sends none outside this computer")
         if unkept:   # after the job's own result, which comes first
             print(unkept)
     st.db.close()

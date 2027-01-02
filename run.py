@@ -12,6 +12,7 @@ import base64
 import collections
 import concurrent.futures
 import contextlib
+import contextvars
 import dataclasses
 import hashlib
 import http.client
@@ -945,10 +946,11 @@ def revised(home, st, application, job_name, engines, host, id):
         return
     st.say(f"revise-why/{id}", "")
     brief = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace"))
-    brief += own_notes(files) + remembered(home, host, chosen) + told(st, application, job_name, host, chosen) + cases.known(config, files, [task])
+    brief += own_notes(files) + cases.known(config, files, [task])
+    learned = lambda st, name, one, goes=False: remembered(home, host, name) + sending(home, st, application, job_name, host, name, one, goes)
     with noted(home, app, job_name):
         try:
-            outcome = coded(home, st, application, job_name, engine, brief, [task], host, chosen, revising={"commit": commit, "asked": last["asked"]})
+            outcome = coded(home, st, application, job_name, engine, brief, [task], host, chosen, revising={"commit": commit, "asked": last["asked"]}, learned=learned)
         except Exception as error:
             error.chosen = chosen   # for `revise`, which counts how often it failed
             raise
@@ -1398,11 +1400,28 @@ def over(st, app, name, own):
     return f"application {app!r}: asked engine {name!r} {mine} of {own} times this month, its own monthly_cap" if own is not None and mine >= own else ""
 
 
+TOLD = contextvars.ContextVar("told", default=None)   # the lessons in the brief an engine is at work with: see `retold`
+
+
+@contextlib.contextmanager
+def retold(words, anew):
+    """Work with an engine whose brief holds `words`, the lessons it is told. One piece of work can take many requests, each
+    with that same brief: a model's steps, an answer asked for again, a second look. Before each of them, the first too, and
+    only once the caps allow it, `counted` calls anew(the record), which reads the owner's settings and writes the ledger's
+    line, and puts what it returns in the place of `words`. Where that fails, nothing is sent."""
+    before = TOLD.set({"words": words, "anew": anew} if words else None)
+    try:
+        yield
+    finally:
+        TOLD.reset(before)
+
+
 def counted(st, app, name, engine, cap, own=None):
     """An engine that runs outside this computer, with every asking counted in Nyx's own record and none made past the
     owner's cap for the month. For a model each request is an asking, a job's or one of a coding task's. What it costs
     in money Nyx can't know, and doesn't take from the engine's word. With `own`, the application's own cap, its askings
-    of this engine alone are held to it as well, and the lower cap ends the asking."""
+    of this engine alone are held to it as well, and the lower cap ends the asking. Every request passes here, so the
+    lessons it holds are asked for anew here: see `retold`."""
     def used(tokens_in, tokens_out):   # what the address counted for one answer, kept for what the month cost
         with state.keeping(st) as record:
             record.used(name, tokens_in, tokens_out)
@@ -1413,6 +1432,10 @@ def counted(st, app, name, engine, cap, own=None):
                     raise because(LIMIT, f"engine {name!r}: asked {cap} of {cap} times this month")
                 if over(record, app, name, own):
                     raise because(LIMIT, over(record, app, name, own))
+                told = TOLD.get()
+                if told:   # behind the caps: of a request that is not made no line says that lessons went with it
+                    now = told["anew"](record)
+                    args = [one.replace(told["words"], now) if isinstance(one, str) else one for one in args]   # the instructions alone are text: a model's system, or the brief
                 record.start(app, f"asked {name}")
             return call(*args, **more, **({"used": used} if getattr(call, "meters", False) else {}))
         asked.looks = getattr(call, "looks", False)
@@ -1655,7 +1678,10 @@ def taker_mark(home, st, application, job_name, host, chosen):
     """Who would do a job's tasks now, and what it is told: (a mark of the engine as the owner set it up, one of what this
     engine is told). A mended command, address, model or room is another engine to a task that was set aside."""
     room = (host or {}).get("engines", {}).get(chosen, {}).get("room")
-    return state.digest([entry_of(host, chosen), room]), marked(home, st, application, job_name, near(host, chosen))
+    mark = marked(home, st, application, job_name, near(host, chosen))
+    if not near(host, chosen) and (sent := heard(st, application, job_name, host, chosen)):
+        mark = state.digest([mark, [(one["verdict"], one["text"]) for one in sent]])
+    return state.digest([entry_of(host, chosen), room]), mark
 
 
 def got_nowhere(home, st, application, job_name, one, error, host, chosen):
@@ -1815,23 +1841,25 @@ def worked(home, st, application, job_name, engines, host, again, just=None, rea
     began, whole = time.time(), not any(isinstance(one.get("text"), str) and len(one["text"]) > room for one in new)   # an input that was cut was not looked at whole
     brief, made = cases.brief(config, job_name, files[f"jobs/{job_name}.md"].decode("utf-8", "replace")), []
     import deploy, pictures, staff   # here, not at the top: they read this module
-    learned = lambda name: remembered(home, host, name) + told(st, application, job_name, host, name) if name else ""   # each engine its own: what one on this computer is told may be what must not leave
-    brief += staff.told(host, config, job_name) + own_notes(files) + deploy.told(home, config, job) + pictures.offered(home, application, job) + ("" if "pull-request" in job["makes"] else learned(chosen)) + cases.known(config, files, new)
+    learned = lambda st, name, one, goes=False: remembered(home, host, name) + sending(home, st, application, job_name, host, name, one, goes)   # each engine its own, and at each asking: what one on this computer is told may be what must not leave
+    brief += staff.told(host, config, job_name) + own_notes(files) + deploy.told(home, config, job) + pictures.offered(home, application, job)
+    last = cases.known(config, files, new)   # behind what is learned, which is asked for at each asking
     if unread:   # what is missing is unknown, and the engine must not take it for nothing
-        brief += "\n\nNot read this time, so what it holds is unknown: " + "; ".join(unread) + "."
+        last += "\n\nNot read this time, so what it holds is unknown: " + "; ".join(unread) + "."
     if "pull-request" in job["makes"]:
         failed = {row["input"] for row in st.stuck_of(app, job_name)}
         new.sort(key=lambda one: one["id"] in failed)   # one that failed ends the run: it doesn't stand in front of the others
-        return coded(home, st, application, job_name, engine, brief, new, host, chosen, engines=engines or {}, whose=whose, behind=spare, learned={name: learned(name) for name in {chosen, spare[1]} if name})
+        return coded(home, st, application, job_name, engine, brief + last, new, host, chosen, engines=engines or {}, whose=whose, behind=spare, learned=learned)
     fresh = []   # the runs whose answer was given just now, and not taken from what an interrupted one had saved
     def answered(batch, run):
         fresh.append(run)
         before = plans_before(home, st, config, job_name, host, chosen) if "asked" in batch[0] and "instead" not in batch[0] and planned(config, job_name) else []
+        words = learned(st, chosen, batch[0])
         since = time.time()
         try:
-            with outside(home, host, chosen):
+            with outside(home, host, chosen), retold(words, lambda record: learned(record, chosen, batch[0], goes=True)):
                 try:
-                    answer = engine(app, job_name, brief + wish(batch[0]) + (CHOICES if "asked" in batch[0] and planned(config, job_name) else "") + (PLANNED if before else ""),
+                    answer = engine(app, job_name, brief + words + last + wish(batch[0]) + (CHOICES if "asked" in batch[0] and planned(config, job_name) else "") + (PLANNED if before else ""),
                                     [*(given(one) for one in batch), *([{"id": "earlier", "text": "\n".join(before)}] if before else []), *(hearing.standing(st, app, job_name) if by_one(batch[0]) and job.get("same") == ["title"] else [])])
                 except engines_module.CutOff as error:   # it was asked for a shorter one already: asked again at the next look it would keep all that comes after it waiting
                     answer = str(error)   # kept in the place of proposals, so that it is never taken for an answer that proposed nothing
@@ -2580,6 +2608,19 @@ def why_not(error):
     return isinstance(error, (connectors.NotReady, engines_failed)) and str(error) or type(error).__name__
 
 
+def reader_of(engines, by, config, host, st, chosen):
+    """Which engine the job `by` reads a change with that the engine `chosen` made, never that one itself: (the engine, its
+    name, WELL), or (None, why there is none, which of ENDS that is)."""
+    app = config["name"]
+    bare = {name: {key: value for key, value in job.items() if key != "reviewed_by"} for name, job in config["jobs"].items()}
+    bare[by]["reads"] = [*bare[by]["reads"], "code"]   # it is shown the change, so the guard judges it as a job that reads the code
+    judged, others = {**config, "jobs": bare}, {name: each for name, each in engines.items() if name != chosen}
+    engine, name = choose(others, by, judged, host, st, app)
+    if named_engine(host, app, by) == chosen or engine is None and choose(engines, by, judged, host, st, app)[1] == chosen:
+        return None, f"engine {chosen!r} made the change, and no other strong engine can review it", unchosen(others, by, judged, host, app)   # another one may be there, and only out of its month
+    return (None, name, unchosen(others, by, judged, host, app)) if engine is None else (engine, name, WELL)
+
+
 def asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen):
     """Have the job named in `reviewed_by` read one change before it is proposed, by an engine other than the one that made
     it: (what it found, its answer to each sentence of the task's finish line, "" or which part of the change it was shown)
@@ -2593,14 +2634,9 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
             return None, None, f"stopped: {stop}", HALTED
         if not config["jobs"][by]["enabled"]:
             return None, None, f"{by} is switched off", OWNERS
-        bare = {name: {key: value for key, value in job.items() if key != "reviewed_by"} for name, job in config["jobs"].items()}
-        bare[by]["reads"] = [*bare[by]["reads"], "code"]   # it is shown the change, so the guard judges it as a job that reads the code
-        judged, others = {**config, "jobs": bare}, {name: each for name, each in engines.items() if name != chosen}
-        engine, name = choose(others, by, judged, host, st, app)
-        if named_engine(host, app, by) == chosen or engine is None and choose(engines, by, judged, host, st, app)[1] == chosen:
-            return None, None, f"engine {chosen!r} made the change, and no other strong engine can review it", unchosen(others, by, judged, host, app)   # another one may be there, and only out of its month
+        engine, name, end = reader_of(engines, by, config, host, st, chosen)
         if engine is None:
-            return None, None, name, unchosen(others, by, judged, host, app)
+            return None, None, name, end
         began, part = time.time(), ""
         try:
             commit, room = outcome["commit"], getattr(engine, "room", engines_module.ROOM)
@@ -2609,7 +2645,9 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
             tests, ran, line = outcome["checked"], outcome["ran"], finish_line(finish)
             change = git(application.path, "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{commit}")
             brief = cases.brief(config, by, files[f"jobs/{by}.md"].decode("utf-8", "replace"))
-            brief += own_notes(files) + remembered(home, host, name) + told(st, application, by, host, name) + cases.known(config, files, [*({"text": text} for text in (task, tests, ran, change)), *line]) + REVIEWING + (FINISH_ASKED if finish else "")
+            learned = lambda record, goes=True: sending(home, record, application, by, host, name, one, goes)
+            words = learned(st, goes=False)
+            brief += own_notes(files) + remembered(home, host, name) + words + cases.known(config, files, [*({"text": text} for text in (task, tests, ran, change)), *line]) + REVIEWING + (FINISH_ASKED if finish else "")
             maker = config["jobs"][job_name]
             brief += f"\n\nThe change was made by the job {job_name}, whose purpose is: {maker['purpose']}." + (PROVES if maker.get("proof") else "")
             brief += "\nThis is what that job was told. It is told to that job and not to you:\n\n" + files[f"jobs/{job_name}.md"].decode("utf-8", "replace").strip()
@@ -2631,7 +2669,7 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
             if first != change:
                 part = f"it was shown the first {len(first):,} of the change's {len(change):,} characters" + (" and could only look up the rest" if looks else "")
             inputs = [{"id": "task", "text": task}, {"id": "tests", "text": tests}, {"id": "change", "text": first if first == change else first + "\n(cut here: the rest is longer than can be shown)"}, *line]
-            with outside(home, host, name), noted_review(home, app, job_name, by):
+            with outside(home, host, name), noted_review(home, app, job_name, by), retold(words, learned):
                 said = engine(app, by, brief, inputs)
                 found = findings_of(said)
         except Exception as error:
@@ -2916,8 +2954,10 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
     Where the job names one in `reviewed_by`, another job reads the change first, with one of `engines`: see `read_over`.
     With `revising`, {"commit": the commit of an earlier change, "asked": the reviewer's words}, the one task in `new` is
     done again from that commit, within the same number a day: nothing is proposed, and what `task` returns is returned.
-    `whose` tells of one task which engine does it, (the engine, its name); without it all are `engine`'s. `learned` is what
-    each engine is told besides, by its name, and no other: lessons and notes of the owner may not go to one outside this computer."""
+    `whose` tells of one task which engine does it, (the engine, its name); without it all are `engine`'s. `learned` is the
+    function that says what an engine is told besides, learned(the record, its name, the task, goes), or None: it is asked at each
+    asking, by the name of the engine asked then, since lessons and notes of the owner may not go to one outside this computer.
+    `goes` as in `sending`."""
     whose = whose or (lambda one, all_=(engine, chosen): all_)
     given_to = {one["id"]: whose(one) for one in new}   # asked here, where the record is at hand: a task may be one beside others
     config, made = application.config, []
@@ -3031,13 +3071,14 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
         try:
             again, seen, since = "", [], time.time()
             for attempt in range(TRIES):
+                extra = keep(lambda st: learned(st, chosen, one)) if learned else ""
                 this, asking, took = time.time(), begun(one), None
                 try:
                     try:
-                        with outside(home, host, chosen):
+                        with outside(home, host, chosen), retold(extra, lambda record: learned(record, chosen, one, goes=True)):
                             clock = time.monotonic()   # taken here: the wait in the line for an engine of this computer is not its work
                             try:
-                                said = engine(app, job_name, brief + (learned or {}).get(chosen, "") + wish(one) + tried + ("" if revising is None else REVISE) + again + (FINISH if finish else ""), [*earlier, given(one), *review, *seen, *finish_line(finish)], folder)
+                                said = engine(app, job_name, brief + extra + wish(one) + tried + ("" if revising is None else REVISE) + again + (FINISH if finish else ""), [*earlier, given(one), *review, *seen, *finish_line(finish)], folder)
                             finally:
                                 took = time.monotonic() - clock
                     except Exception as error:   # beside other tasks an engine is a program, which each try asks once
@@ -4060,6 +4101,63 @@ def told(st, application, job_name, host, engine):
 def near(host, engine):
     """Does this engine run on this computer, so that it is told the lessons and the owner's notes?"""
     return (host or {}).get("engines", {}).get(engine, {}).get("runs") == "local"
+
+
+def let_out(host, app, engine):
+    """Did the owner name this engine outside this computer as one that may be told this application's lessons?"""
+    host = host or {}
+    return host.get("engines", {}).get(engine, {}).get("runs") == "outside" and engine in host.get("applications", {}).get(app, {}).get("lessons", [])
+
+
+def stays(st, lesson, application):
+    """Why a lesson goes to no engine outside this computer, whomever the owner named; "" when nothing holds it here. What
+    it was learned from is Nyx's own record: the judged item, or for advice a model wrote each item it was shown. An item's
+    marks are those of the day it was made, so an application that is private now keeps its lessons whatever they say."""
+    for what, pattern in nyx.SECRETS.items():
+        if pattern.search(lesson["text"]):
+            return f"it holds {what}"
+    origins = st.noted(lesson["source"], "from") if lesson["verdict"] == "advice" else [lesson["source"]]
+    items = [st.item(id) for id in origins or []]
+    if not items or None in items:
+        return "what it was learned from is not known"
+    marks = {mark for item in items for mark in item["marks"]}
+    if marks:
+        return "it was learned from something made of strangers' words" if "U" in marks else "it was learned from something made of private data"
+    return "" if ((application and application.config) or {}).get("visibility") == "public" else "its application is not known to be public, so its own code counts as private data"
+
+
+def heard(st, application, job_name, host, engine, also=""):
+    """The lessons this engine is told as it does this job, as rows of the record, newest first: none for one outside this
+    computer that the owner didn't name, and for one they did only those nothing holds here. The one whose source is
+    `also` counts as if the owner had it told."""
+    app, far = application.config["name"], not near(host, engine)
+    if far and not let_out(host, app, engine):
+        return []
+    written, found = instructed(application, job_name), []
+    for one in st.lessons(app):
+        if one["job"] == job_name and standing({**one, "status": "told"} if one["source"] == also else one, written) == "told" and not (far and stays(st, one, application)):
+            found.append(one)
+            if len(found) == LESSONS:
+                break
+    return found
+
+
+def sending(home, st, application, job_name, host, engine, one, goes):
+    """The lessons as the words this engine is told at this very asking, about the input `one`. For an engine outside this
+    computer the owner's settings are read anew: a name they took back, settings that can't be read, or another program,
+    address or model under that name since the work began, and it is told nothing. With `goes`, as `counted` asks it just
+    before a request is made, what goes out stands in the ledger first, by the lessons' ids; where that line can't be
+    written, the error goes on and nothing is sent. Without, a brief is only being written, and no line says it was sent."""
+    if near(host, engine):
+        return told(st, application, job_name, host, engine)
+    app, now = application.config["name"], home.host()
+    if not let_out(now, app, engine) or entry_of(now, engine) != entry_of(host, engine) or stopped(home, app) is not None:   # under a stop it is not asked, so nothing is said to have been sent
+        return ""
+    found = heard(st, application, job_name, now, engine)
+    if found and goes:   # not by `record`, which writes another line in the place of one the ledger refuses: then nothing would say what went
+        anew(home)
+        ledger.append(home.ledger, {"app": app, "job": job_name, "stage": "lessons", "result": "sent", "item": one["item"] if isinstance(one.get("item"), str) else "", "engine": engine, "count": len(found), "reason": ", ".join(each["source"] for each in found)})
+    return taught([(each["verdict"], each["text"]) for each in found])
 
 
 def own_notes(files):
