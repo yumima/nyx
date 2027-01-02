@@ -60,7 +60,8 @@ class SettingsPage(Two):
         self.release("v0.0.2", "<script>alert(1)</script> and <b>bold</b>\n\n</pre><form>\x1b[31m"); self.press(); body = self.raw(); self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; and &lt;b&gt;bold&lt;/b&gt;", body); self.assertIn("&lt;/pre&gt;&lt;form&gt;[31m</pre>", body)
         for drawn in ("<script", "<b>bold", "\x1b"): self.assertNotIn(drawn, body)
         self.release("v0.0.3"); body = self.press(); self.assertIn("Nyx 0.0.3 is out.", body); self.assertIn("Its maker wrote nothing about it.", body); self.assertNotIn("words of the commit", body)
-        self.release("v0.0.4", "y" * 9000); self.assertEqual(max(map(len, re.findall("y+", self.press()))), version.LONGEST)
+        for tag, long, cut in (("v0.0.4", version.LONGEST, False), ("v0.0.5", version.LONGEST + 1, True)):
+            with self.subTest(long): self.release(tag, "y" * long); body = self.press(); self.assertEqual(max(map(len, re.findall("y+", body))), version.LONGEST); self.assertEqual(("This is its beginning." in body, f"git show {tag}" in body), (cut, cut))
     def test_what_cannot_be_asked_for_is_said_with_why_and_what_was_known_stays(self):
         self.release("v0.0.2", "It tells the time."); self.press(); self.far.rename(self.root / "gone")
         def says(*reasons):

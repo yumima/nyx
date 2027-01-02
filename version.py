@@ -10,7 +10,7 @@ import ops
 
 HERE = pathlib.Path(__file__).resolve().parent
 LOOKED = "looked.json"   # when a newer version was last looked for, and why it could not be asked for
-LONGEST = 4000   # characters that are shown of what is new
+LONGEST = 4000   # characters that are shown of what is new; where there are more, the page says so
 
 
 class Running(typing.NamedTuple):
@@ -119,4 +119,4 @@ def newer(repo=None):
     kind, _, text = said.partition("\n")
     if kind != "tag":   # one without words of its own would give its commit's
         return latest, ""
-    return latest, "".join(one for one in text if one == "\n" or one.isprintable()).strip()[:LONGEST]
+    return latest, "".join(one for one in text if one == "\n" or one.isprintable()).strip()
