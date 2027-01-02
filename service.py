@@ -1916,7 +1916,7 @@ def unrun(home, id):
 
 
 def owners_merge(st, item):
-    """The owner's yes to this very commit that waits for the code host: [the commit, who, what it waits for, since, the checks it is given in spite of], or None."""
+    """The owner's yes to this very commit that waits for the code host: [the commit, who, what it waits for, since, the checks it is given in spite of, what `left_by_rule` told when it was given], or None."""
     kept = json.loads(st.said_of(f"owners merge/{item['id']}") or "null")
     return kept if kept and kept[0] == item["content"].get("commit") else None
 
@@ -1974,7 +1974,7 @@ def looked_there(home, app):
                     said.append(f"{app} {item['job']} {item['id'][:8]} is built again: {why}: {came['result']}")
                 elif word == "yes" and mine and mine[1] == owner(home) and mine[1] in application.config["authority"]["people"]:
                     st.unsay(f"owners merge/{item['id']}")
-                    more, failed = into_main(home, application, item, mine[1], without=mine[4])
+                    more, failed = into_main(home, application, item, mine[1], without=mine[4], rule=mine[5] if len(mine) > 5 else {})   # one kept without it: not known
                     came = failed or answer(*run.carry(home, st, application, item))
                     said.append(f"{app} {item['job']} your merge of {item['id'][:8]}: {came['result']}: {came['reason']}")
             finally:
@@ -2315,7 +2315,7 @@ def merge(home, id, fingerprint, who, without=""):
                 if there:
                     word, why = codehost.mergeable(home, application, found, without)
                     if word == "wait":   # said once is enough
-                        st.say(f"owners merge/{found['id']}", json.dumps([found["content"]["commit"], who, why, time.time(), without]))
+                        st.say(f"owners merge/{found['id']}", json.dumps([found["content"]["commit"], who, why, time.time(), without, left_by_rule(home, st, application, found)]))
                         return answer(WAITS, f"it is merged by itself once it can be: {why}")
                     stands_there(st, found, word, why)
                     if word != "yes":   # pressed again it would be refused again: what helps is offered in its place

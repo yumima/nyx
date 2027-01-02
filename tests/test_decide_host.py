@@ -2,7 +2,7 @@
 """The chief and a pull request at the code host: its yes merges exactly the commit it saw once the host's own checks passed, its no has it built again, and every other end is the owner's."""
 import contextlib, io, json, pathlib, sys, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import codehost, decide, merging, nyx, run, service, state, suggest
+import codehost, decide, measures, merging, nyx, run, service, state, suggest
 import test_decide, test_merging
 
 OPEN = 'chief = "wise"\nproposals = "open"\nreview_rule = "waived"\n'
@@ -98,6 +98,21 @@ class AtHost(test_decide.Decide):
         self.owner_alone(); self.runs = [("tests", "in_progress", None)]; item = self.opened(); self.assertEqual(service.merge(self.home, "1", item["fingerprint"], "the-owner")["result"], service.WAITS); found = self.need_as(item)
         self.assertFalse(found["yours"]); self.assertIn("still run: tests", found["ask"]); self.look(); self.assertEqual(self.sent(), []); self.runs = [("tests", "completed", "success")]; self.look(); self.look()
         self.assertEqual((self.status("1"), self.sent()), (run.DONE, [("PUT", "merge")])); self.assertEqual([one["by"] for one in service.log(self.home, limit=None) if one["stage"] == "merge"], ["the-owner"])
+    def waited(self, then=None):
+        """An owner's merge that waited for the checks and was carried out: its ledger line, and the answers the measures count as (a rule's, the owner's, not known)."""
+        self.owner_alone(); self.runs = [("tests", "in_progress", None)]; item = self.opened(); self.assertEqual(service.merge(self.home, "1", item["fingerprint"], "the-owner")["result"], service.WAITS)
+        if then: self.record(then)
+        self.runs = [("tests", "completed", "success")]
+        with unittest.mock.patch.object(service, "left_by_rule", return_value={"rule": "told too late"}): self.look()
+        self.assertEqual(self.status("1"), run.DONE); (line,) = [one for one in service.log(self.home, limit=None) if one["stage"] == "merge"]; found = measures.found(self.home)
+        rule, owner = (measures.named(found, f"autonomy.{key}")["now"] for key in ("rule", "owner")); return line, (rule["count"], owner["count"], rule["unknown"])
+    def test_a_merge_that_waited_keeps_the_rule_that_left_it_to_the_owner(self):
+        with unittest.mock.patch.object(decide, "barred", return_value="it touches files about payments"): line, counted = self.waited()
+        self.assertEqual((line["by"], line["rule"], counted), ("the-owner", "it touches files about payments", (1, 0, 0)))
+    def test_a_merge_that_waited_and_that_a_chief_could_have_said_is_counted_as_the_owners(self):
+        line, counted = self.waited(); self.assertEqual((line["rule"], counted), ("", (0, 1, 0)))
+    def test_a_merge_that_waited_without_its_rule_is_carried_out_and_said_as_not_known(self):
+        line, counted = self.waited(lambda st: st.say("owners merge/1", json.dumps(json.loads(st.said_of("owners merge/1"))[:5]))); self.assertNotIn("rule", line); self.assertEqual(counted, (None, None, 1))
     def test_a_yes_that_waited_is_over_where_the_checks_fail_or_nyx_is_stopped(self):
         self.owner_alone(); self.runs = [("tests", "in_progress", None)]; item = self.opened(); service.merge(self.home, "1", item["fingerprint"], "the-owner"); service.stop(self.home, "the-owner"); self.runs = [("tests", "completed", "success")]; self.look(); self.assertEqual(self.sent(), [])
         service.resume(self.home, "the-owner"); self.runs = [("tests", "completed", "failure")]; self.look(); self.assertEqual(self.sent(), []); self.assertEqual(self.offered()[0], service.AGAIN); self.runs = [("tests", "completed", "success")]; self.later(); self.look(); self.assertEqual((self.sent(), self.offered()[0]), ([], service.MERGE))
