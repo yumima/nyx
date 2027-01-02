@@ -1852,19 +1852,32 @@ def approve(home, id, fingerprint, who, later=None):
                 if later is not None and found["kind"] not in config.get("outputs", {}):
                     return answer(run.REFUSED, "a yes names a time only for an effect: this item takes effect nowhere outside")
                 run.answered(home, st, config, found, "yes", who, apps)
+                rule = left_by_rule(home, st, apps[found["app"]], found) if found["kind"] != "pull-request" else {}   # of a change it is told with git, and kept with its merge
                 st.approve(found["id"], run.agreed(config, found), who, later or 0)
-                run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later is not None else {}))
+                run.record(home, app=found["app"], job=found["job"], stage="yes", item=found["id"], kind=found["kind"], by=who, content=fingerprint, **({"reason": f"for {datetime.datetime.fromtimestamp(later):%Y-%m-%d %H:%M}"} if later is not None else {}), **rule)
             return answer(*run.carry(home, st, apps[found["app"]], found))
         finally:
             st.db.close()
 
 
-def into_main(home, application, item, who, chief=False, without="", tested=""):
-    """Carry out one merge and keep what came of it: (what is to be said, None), or ("", the answer that says why not). `without` is as codehost.mergeable has it, and the owner's alone."""
+def left_by_rule(home, st, application, item):
+    """Whether a rule in code leaves this answer to a person, as the ledger keeps it beside the answer: {"rule": why, or "" where a chief could have given it}.
+    {} where that can't be told: no answer is refused for it, and none goes unrecorded."""
+    try:
+        import decide   # here, not at the top: it reads this module
+        told = {"rule": plain_line(decide.barred(home, st, application, item))[:ledger.LONGEST]}
+        ledger.fit(told)   # words the ledger refuses would take the whole line with them
+        return told
+    except Exception:
+        return {}
+
+
+def into_main(home, application, item, who, chief=False, without="", tested="", rule={}):
+    """Carry out one merge and keep what came of it: (what is to be said, None), or ("", the answer that says why not). `without` is as codehost.mergeable has it, and the owner's alone; `rule` is what `left_by_rule` told of a person's merge."""
     def kept(result, reason):
         run.record(home, app=item["app"], job=item["job"], stage="act", item=item["id"], kind=item["kind"], result=result, reason=reason)
         return "", answer(result, reason)
-    run.record(home, app=item["app"], job=item["job"], stage="merge", item=item["id"], kind=item["kind"], by=who, content=state.digest(item["content"]), **({"reason": f"although {without}"} if without else {}))   # before it is done: what was begun is known, however it ends
+    run.record(home, app=item["app"], job=item["job"], stage="merge", item=item["id"], kind=item["kind"], by=who, content=state.digest(item["content"]), **({"reason": f"although {without}"} if without else {}), **rule)   # before it is done: what was begun is known, however it ends
     try:
         return merging.carried(home, application, item, chief, "" if chief else without, tested), None
     except merging.Apart as error:
@@ -1903,7 +1916,7 @@ def unrun(home, id):
 
 
 def owners_merge(st, item):
-    """The owner's yes to this very commit that waits for the code host: [the commit, who, what it waits for, since, the checks it is given in spite of], or None."""
+    """The owner's yes to this very commit that waits for the code host: [the commit, who, what it waits for, since, the checks it is given in spite of, what `left_by_rule` told when it was given], or None."""
     kept = json.loads(st.said_of(f"owners merge/{item['id']}") or "null")
     return kept if kept and kept[0] == item["content"].get("commit") else None
 
@@ -1961,7 +1974,7 @@ def looked_there(home, app):
                     said.append(f"{app} {item['job']} {item['id'][:8]} is built again: {why}: {came['result']}")
                 elif word == "yes" and mine and mine[1] == owner(home) and mine[1] in application.config["authority"]["people"]:
                     st.unsay(f"owners merge/{item['id']}")
-                    more, failed = into_main(home, application, item, mine[1], without=mine[4])
+                    more, failed = into_main(home, application, item, mine[1], without=mine[4], rule=mine[5] if len(mine) > 5 else {})   # one kept without it: not known
                     came = failed or answer(*run.carry(home, st, application, item))
                     said.append(f"{app} {item['job']} your merge of {item['id'][:8]}: {came['result']}: {came['reason']}")
             finally:
@@ -2302,12 +2315,12 @@ def merge(home, id, fingerprint, who, without=""):
                 if there:
                     word, why = codehost.mergeable(home, application, found, without)
                     if word == "wait":   # said once is enough
-                        st.say(f"owners merge/{found['id']}", json.dumps([found["content"]["commit"], who, why, time.time(), without]))
+                        st.say(f"owners merge/{found['id']}", json.dumps([found["content"]["commit"], who, why, time.time(), without, left_by_rule(home, st, application, found)]))
                         return answer(WAITS, f"it is merged by itself once it can be: {why}")
                     stands_there(st, found, word, why)
                     if word != "yes":   # pressed again it would be refused again: what helps is offered in its place
                         return answer(run.REFUSED, why)
-                more, failed = into_main(home, application, found, who, without=without)
+                more, failed = into_main(home, application, found, who, without=without, rule=left_by_rule(home, st, application, found))
                 if failed:
                     if not there and (why := merging.clash(application, found)):   # what helps is offered in its place
                         stands_there(st, found, "back", why)
@@ -2621,6 +2634,7 @@ def reject(home, id, who, letting=False):
             if over := run.kept_result(home, st, found):   # Nyx ended before the item said so
                 return went_out(found["id"], over[0], undoable(home, st.item(found["id"]), apps))
             run.answered(home, st, config, found, "no", who, apps)
+            rule = left_by_rule(home, st, apps[found["app"]], found)   # before its branch is gone
             if found["kind"] == "pull-request":   # what Nyx opened and the branch it made go with it
                 left = codehost.withdraw(home, apps[found["app"]], found) if found["ref"] or found["status"] == run.UNKNOWN or st.said_of(f"closed/{found['id']}") else ""   # one that may be there is looked for by its branch
                 if left:   # still open there, so it is not over here: the no is given again when the code host answers
@@ -2632,7 +2646,7 @@ def reject(home, id, who, letting=False):
                 why = f"{who} said no, so it is never sent again; {left_open(st, found['id'])}: look at {config['outputs'].get(found['kind'], {}).get('location', 'its place')}"
                 st.say(f"against/{found['id']}", who)   # the no stays one, whatever is found there
                 st.set_item(found["id"], run.UNKNOWN, why, found["ref"])
-                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN)
+                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who, result=run.UNKNOWN, **rule)
                 return answer(run.UNKNOWN, why)
             tried = kept and taker(home, st, config, found)[0] in ("nothing", "to come")
             with st.whole():   # what comes after it is asked about anew, or the no is not kept either
@@ -2644,7 +2658,7 @@ def reject(home, id, who, letting=False):
                 if found["kind"] == "item" and not (kept and "owner" not in config["jobs"].get(found["job"], {}).get("reads", ())):   # a plan that got a no: planned again, it is a new item that waits again, not this one seen again. What a job found by itself stays known, or its next look would bring back what was withdrawn
                     st.let_go(found["id"])
                 st.set_item(found["id"], run.REJECTED, f"rejected by {who}", found["ref"])
-                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who or "", **({"reason": "withdrawn after no change came of it" if tried else "withdrawn before any job took it up"} if kept else {}))
+                run.record(home, app=found["app"], job=found["job"], stage="no", item=found["id"], kind=found["kind"], by=who or "", **({"reason": "withdrawn after no change came of it" if tried else "withdrawn before any job took it up"} if kept else {}), **rule)
                 if found["kind"] == "item":
                     ask_again(home, st, config, found, (run.DONE, run.WAITING) if kept else (run.DONE,))   # after a no to a plan that still waits, the waiting ones stay as they are
             return answer(run.REJECTED, "nothing happens")
@@ -2691,9 +2705,10 @@ def instead(home, id, words, who, fingerprint=None):
             if before and before["stands"] == "asked" and before["words"] == words:
                 return answer("asked already", goes)
             run.answered(home, st, config, found, "words", who, apps)
+            rule = left_by_rule(home, st, apps[found["app"]], found)
             with st.whole():
                 st.ask_instead(found["id"], found["app"], job, words, who, asking_of(found["id"], words))
-                run.record(home, app=found["app"], job=job, stage="instead", item=found["id"], kind=found["kind"], by=who)
+                run.record(home, app=found["app"], job=job, stage="instead", item=found["id"], kind=found["kind"], by=who, **rule)
             return answer("asked", goes)
         finally:
             st.db.close()
