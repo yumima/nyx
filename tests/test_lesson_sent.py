@@ -121,7 +121,12 @@ class LessonSent(test_staff.Fixture):
         def stops(app, job, brief, inputs): service.stop(self.home, "the-owner"); return test_flow.analyst(app, job, brief, inputs)
         self.go(plain=stops); self.go(); self.assertEqual((self.given["coder"], self.lines()), ([], []))
         st = self.home.state(); self.addCleanup(st.db.close); ask = lambda: run.sending(self.home, st, run.applications(self.home)["example"], "fix", self.home.host(), "coder", {}, goes=True)
-        self.assertEqual((ask(), self.lines()), ("", [])); service.resume(self.home, "the-owner"); self.assertIn(WORDS, ask()); self.assertEqual(len(self.lines()), 1)
+        self.assertEqual((ask(), self.lines()), (("", []), [])); service.resume(self.home, "the-owner"); words, ids = ask(); self.assertIn(WORDS, words); self.assertEqual(ids, ["first"]); self.assertEqual(len(self.lines()), 1)
+    def test_the_ids_are_given_with_the_words(self):
+        self.host("coder", text=(NEAR + CODERS + TABLE).replace('[engines.plain]', '[engines.here]\nkind = "coding"\nruns = "local"\ncommand = ["true"]\n[engines.plain]')); self.lesson(); self.lesson("private", "stays here", "P")
+        st = self.home.state(); self.addCleanup(st.db.close)
+        for engine, ids in (("here", ["private", "first"]), ("coder", ["first"]), ("master", [])):
+            words, told = run.sending(self.home, st, run.applications(self.home)["example"], "fix", self.home.host(), engine, {}, goes=False); self.assertEqual((told, words.count("- wrong: ")), (ids, len(ids)), engine)
     def test_where_the_line_can_not_be_written_the_engine_is_not_asked(self):
         self.host("coder"); self.lesson(); real = ledger.append
         for error in (OSError("the disk is full"), ValueError("refused")):

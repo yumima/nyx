@@ -314,12 +314,12 @@ class Commands(Fixture):
         self.assertEqual(service.lesson(self.home, source, "tell", "the-owner")["result"], "told")
         st = self.home.state(); self.assertIn("- advice: Keep every note short.", run.told(st, run.applications(self.home)["example"], "notes", self.home.host(), "plain")); st.db.close()
         again = study("")                                                                                       # the other lane: what it is told already, held against the job without it
-        self.assertEqual(len(again), 3); self.assertIn(f"told {source[:8]}: the job does no better without it", again[-1])
+        self.assertEqual(len(again), 4); self.assertIn("no reviewed change was counted yet", again[0]); self.assertIn(f"told {source[:8]}: the job does no better without it", again[-1])
         self.assertEqual(service.study(self.home, "example", "notes", studied("Another."), unasked=True), [])  # studied within the week: not again unasked
         self.assertIn("study", {line["stage"] for line in service.log(self.home, limit=None)})
         self.assertEqual(service.lesson(self.home, source, "retire", "the-owner")["result"], "retired")         # taken away and told again: its clear win still stands with it
         self.assertEqual(service.lesson(self.home, source, "tell", "the-owner")["result"], "told")
-        self.assertIn("has it already", study("Keep every note short.")[1])
+        self.assertIn("has it already", study("Keep every note short.")[2])
         service.stop(self.home, "the-owner"); self.assertEqual(study("While stopped."), ["skipped: " + service.status(self.home)["stop"]]); service.resume(self.home, "the-owner")
         (self.home.config / "host.toml").write_text('owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "outside"\nmonthly_cap = 5\n')
         self.assertTrue(all(line.startswith("skipped") for line in study("Elsewhere.")))                        # what people said of the work goes to no engine outside this computer

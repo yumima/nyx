@@ -174,5 +174,6 @@ class Grown(unittest.TestCase):
             s = state.State(path)
             self.assertEqual(s.last_runs("a", "j"), [{"at": 1.0, "ok": True, "came": "worked", "took": None}])                 # what wasn't known then is not known now
             self.assertEqual([(one["text"], one["status"], one["tested"]) for one in s.lessons()], [("why", "told", "")])
+            self.assertEqual((s.lessons()[0]["told_at"], s.watched()), (0, {})); s.lesson_watched("s", "one", True, False); self.assertEqual(s.watched(), {"s": {"one": (True, False)}}); s.lesson_decided("s", "told", "w"); self.assertGreater(s.lessons()[0]["told_at"], 0)
             s.run_ended("a", "j", True, 2.5); self.assertEqual(len(s.last_runs("a", "j")), 2)
             s.db.close(); state.State(path).db.close()                                                        # and opening it again changes nothing

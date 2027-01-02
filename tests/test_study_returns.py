@@ -16,7 +16,8 @@ DATA = "\n[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n"
 def kinds(**named): return [{"kind": "item", "content": {"kinds": [{"name": name.replace("_", " "), "changes": changes} for name, changes in named.items()]}}]
 
 
-class Returns(Fixture):
+class Studied(Fixture):
+    """An application whose job `fix` is read by `critic`, with changes put on record and a made-up model that reads them."""
     def setUp(self):
         super().setUp(); self.coded, self.given, self.asked = [], [], []; settings = self.app / ".nyx/app.toml"
         settings.write_text(settings.read_text().replace('reads = ["finder"]\nmakes = ["pull-request"]\n', 'reads = ["finder"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC); (self.app / ".nyx/jobs/critic.md").write_text("look closely\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.host(test_flow.HOST + WISE); self.commit("a critic")
@@ -45,7 +46,15 @@ class Returns(Fixture):
     def box(self, job="fix"): return service.detail(self.home, "example", f"job/{job}")
     TOLD = [{"kind": "item", "content": {"text": LESSON}}]
     THREE = kinds(forgets_the_penguins=["a-change", "b-change", "c-change"])
+    def page(self): return html.unescape(ui.boxed(self.box()))
+    def views(self):
+        """What each place that lists lessons shows: the terminal, the session, the job's page, the API."""
+        out, said = io.StringIO(), []; session.Session(self.home, None, said.append, lambda app, job: []).line("/lessons")
+        with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): nyx.main(["lessons"])
+        return [out.getvalue(), "\n".join(said), self.page(), json.dumps(api.answer(self.home, "/lessons", {}), ensure_ascii=False)]
 
+
+class Returns(Studied):
     def test_what_every_review_of_a_change_found_is_kept_with_it_also_what_was_mended(self):
         line = f"- fixed.txt, line 1: {FINDING['wrong']}; with: {FINDING['input']}"
         for answers, kept in (((found(FINDING), found()), [line]), ((found(),), []), ((found(FINDING),), [line] * (nyx.REVISIONS + 1)), ((engines.Failed("it gave up"),), None), ((found(FINDING), engines.Failed("it gave up")), [line])):
@@ -99,13 +108,9 @@ class Returns(Fixture):
         reader = self.model(kinds()); reader.room = 900000; self.asked.clear(); service.study(self.home, "example", "fix", {"plain": reader}); self.assertEqual(len(self.asked[0][1]), 1 + service.STUDIED)
     def test_a_lesson_from_what_strangers_wrote_stays_here(self):
         self.four(); self.change("e-change", "slow", marks="U"); self.study(self.THREE, self.TOLD); (one,) = self.lessons(); self.assertIn("strangers' words", one["stays"])   # not of its fault, and shown all the same
-    def page(self): return html.unescape(ui.boxed(self.box()))
     def test_every_view_says_for_which_fault_it_was_proposed_and_the_page_lists_what_came_back(self):
         self.assertNotIn("Faults that came back", self.page()); self.four(); self.study(kinds(**{"<b>penguins": ["a-change", "b-change", "c-change"]}), self.TOLD)
-        words, out, said = "for a fault that came back in 3 changes: <b>penguins (a-change, b-change, c-change)", io.StringIO(), []
-        with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): nyx.main(["lessons"])
-        session.Session(self.home, None, said.append, lambda app, job: []).line("/lessons")
-        for view in (out.getvalue(), "\n".join(said), self.page(), api.answer(self.home, "/lessons", {})[0]["about"]): self.assertIn(words, view)
+        for view in self.views(): self.assertIn("for a fault that came back in 3 changes: <b>penguins (a-change, b-change, c-change)", view)
         raw = ui.boxed(self.box()); self.assertNotIn("<b>penguins", raw); self.assertIn("Faults that came back", raw); self.assertIn('<a href="/?item=a-change">', raw); self.assertIn("in 4 changes that people", raw)
 
 

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-"""A model on this computer builds for a shop and reads, for a study, what was said of its changes: the fault that came back is named, and a lesson against it is proposed."""
+"""A model on this computer builds for a shop and reads, for a study, what was said of its changes: the fault that came back is named, and a lesson against it is proposed; and a told lesson is counted in what reviews found."""
 import json, pathlib, re, sys, unittest, unittest.mock
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import test_engines, world
+from test_reviewed_before import CRITIC, FINDING
 
 FAULT, LESSON = "a price without its reason", "Write beside each price why it is that one."
 
@@ -10,6 +11,7 @@ FAULT, LESSON = "a price without its reason", "Write beside each price why it is
 def says(words):
     """What the model answers: the changes it is shown have one fault, and one lesson prevents it; else a change or its trial's word."""
     if "You look for faults that come back" in words: return {"proposals": [{"kind": "item", "content": {"kinds": [{"name": FAULT, "changes": re.findall(r'"id": "([0-9a-f]{8})"', words)}]}}]}
+    if "You read what reviews found" in words: return {"proposals": [{"kind": "item", "content": {"has": [id for id, text in re.findall(r'"id": "([0-9a-f]{8})", "text": "([^"]*)"', words) if "nothing says why" in text]}}]}
     if "You study the mistakes" in words: return {"proposals": [{"kind": "item", "content": {"text": LESSON}}]}
     return test_engines.CHANGE if '{"write"' in words else {"ok": True}
 
@@ -31,6 +33,16 @@ class Study(world.World):
         source = re.search(rf"proposed (nyx-\w+): {re.escape(LESSON)}", said)[1]; self.assertIn("not tested: each try of one of its cases is a coding task", said)
         listed = self.nyx("lessons"); self.assertIn(f"for a fault that came back in 3 changes: {FAULT}", listed); (one,) = [line for line in listed.splitlines() if LESSON in line]; self.assertIn("proposed", one); self.assertIn("on its cases: not tested", listed)
         self.assertIn("told only after a clear win", self.nyx("lesson", source, "tell", code=None)); self.assertIn("proposed", [line for line in self.nyx("lessons").splitlines() if LESSON in line][0]); self.assertNotIn(FAULT, self.nyx("log", "--json"))
+
+    def test_a_told_lesson_is_counted_in_the_reviewed_changes_and_stays_told(self):
+        settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('makes = ["pull-request"]\n', 'makes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC)
+        (self.app / ".nyx/jobs/critic.md").write_text("Look closely.\n"); (self.app / ".nyx/cases/critic.toml").write_text('[[case]]\ninput = "A change."\nmakes = 1\n'); self.merge()
+        self.nyx("connect", "engine", "grok", typed=[self.grok.key, "1"]); studied = []
+        def reads(words): studied.append("You read what reviews found" in words or "You look for faults" in words); return {"proposals": [{"kind": "report", "content": {"findings": [FINDING]}}]}
+        self.grok.says = reads; first = self.built("Make the price 12."); self.nyx("judge", first[:8], "wrong", "nobody can tell why it is 12"); self.nyx("lesson", first[:8], "tell", code=None); self.nyx("reject", first[:8])
+        self.assertIn("no reviewed change was counted yet", self.nyx("lessons")); self.built("Make the price 12, once more."); said = self.nyx("study", "shop", "builder")
+        words = "its fault: 1 of 1 changes before it, 1 of 1 since; with fewer than 10 since, too few to tell"; self.assertIn(f"counted {first[:8]}: {words}", said); listed = self.nyx("lessons"); self.assertIn(words, listed); self.assertIn("told", next(line for line in listed.splitlines() if line.startswith(first[:8])))
+        self.assertTrue(studied); self.assertFalse(any(studied))   # the engine outside read the changes, and was asked nothing for the study
 
 
 if __name__ == "__main__":

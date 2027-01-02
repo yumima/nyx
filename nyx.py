@@ -1907,7 +1907,7 @@ def command(home, name, rest, run, service):
     if name == "lessons" and len(rest) <= 1:
         found = service.lessons(home, rest[0] if rest else None)
         for one in found:
-            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + "".join(f"\n          {words}" for words in (one["about"], one["without"]) if words) + f"\n          {one['reach']}\n          {one['needed']}")
+            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + "".join(f"\n          {words}" for words in (one["about"], one["without"], one["watched"]) if words) + f"\n          {one['reach']}\n          {one['needed']}")
         if not found:
             print("no lessons: a verdict with a reason makes one (nyx judge <id> right|wrong <why>)")
         return 0

@@ -54,7 +54,8 @@ create table if not exists versions (app text, job text, mark text, main text no
 create table if not exists told (id text primary key, brief text not null);
 create table if not exists lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null,
     who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null, tested text not null, without text not null,
-    engine text not null, model text not null, tried text not null, tried_engine text not null, tried_model text not null, tried_at real not null);   -- engine and model: whose work it was learned from, "" where not known; tried: what came of its last comparison, the engine and model it was made with, and when
+    engine text not null, model text not null, tried text not null, tried_engine text not null, tried_model text not null, tried_at real not null, told_at real not null);   -- engine and model: whose work it was learned from, "" where not known; tried: what came of its last comparison, the engine and model it was made with, and when; told_at: when it was first told, 0 where not known
+create table if not exists watched (source text not null, item text not null, since integer not null, had integer not null, at real not null, primary key (source, item));   -- a reviewed change counted once for a lesson: was its maker told the lesson, and had it the lesson's fault
 create table if not exists asks (id text primary key, app text not null, job text not null, text text not null, who text not null, at real not null);
 create table if not exists brought (id text primary key, counts text not null, at real not null);   -- what an effect brought, in numbers, as its connector last told
 create table if not exists used (engine text not null, at real not null, tokens_in integer not null, tokens_out integer not null);   -- what an outside model's address counted for one answer
@@ -1147,12 +1148,14 @@ class State:
     def lesson_proposed(self, source, app, job, verdict, text, who, written, engine="", model=""):
         """Keep the reason of a verdict as a lesson that waits for the owner: one for each judged item, with the mark of
         the instructions the job had then, and the engine and model whose work it was learned from, "" where that is not known.
-        The same words again change nothing; other words wait for a yes of their own, and nothing was tried with them."""
+        The same words again change nothing; other words wait for a yes of their own, and nothing was tried with them or counted for them."""
         if not self.db.execute("select 1 from lessons where source = ? and verdict = ? and text = ?", (source, verdict, text)).fetchone():
-            self.db.execute("insert into lessons (source, app, job, verdict, text, who, at, written, status, decided, tested, without, engine, model, tried, tried_engine, tried_model, tried_at) values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '', '', '', ?, ?, '', '', '', 0) on conflict (source) do update set app = excluded.app, job = excluded.job, verdict = excluded.verdict, text = excluded.text, who = excluded.who, at = excluded.at, written = excluded.written, status = excluded.status, decided = excluded.decided, tested = excluded.tested, without = excluded.without, engine = excluded.engine, model = excluded.model, tried = excluded.tried, tried_engine = excluded.tried_engine, tried_model = excluded.tried_model, tried_at = excluded.tried_at", (source, app, job, verdict, text, who, time.time(), written, engine, model))
+            self.db.execute("delete from watched where source = ?", (source,))
+            self.db.execute("insert into lessons (source, app, job, verdict, text, who, at, written, status, decided, tested, without, engine, model, tried, tried_engine, tried_model, tried_at, told_at) values (?, ?, ?, ?, ?, ?, ?, ?, 'proposed', '', '', '', ?, ?, '', '', '', 0, 0) on conflict (source) do update set app = excluded.app, job = excluded.job, verdict = excluded.verdict, text = excluded.text, who = excluded.who, at = excluded.at, written = excluded.written, status = excluded.status, decided = excluded.decided, tested = excluded.tested, without = excluded.without, engine = excluded.engine, model = excluded.model, tried = excluded.tried, tried_engine = excluded.tried_engine, tried_model = excluded.tried_model, tried_at = excluded.tried_at, told_at = excluded.told_at", (source, app, job, verdict, text, who, time.time(), written, engine, model))
 
     def lesson_dropped(self, source):
         """Forget a lesson that no longer stands, as when its verdict has no reason any more, so the same words can be proposed anew."""
+        self.db.execute("delete from watched where source = ?", (source,))
         self.db.execute("delete from lessons where source = ?", (source,))
 
     def lesson_tested(self, source, result):
@@ -1168,11 +1171,23 @@ class State:
         self.db.execute("update lessons set tried = ?, tried_engine = ?, tried_model = ?, tried_at = ? where source = ? and verdict = ? and text = ?", (words, engine, model, time.time(), lesson["source"], lesson["verdict"], lesson["text"]))
 
     def lesson_decided(self, source, status, who):
-        self.db.execute("update lessons set status = ?, decided = ? where source = ?", (status, who, source))
+        """What the owner said of a lesson. When it was first told is kept, however often it is taken away and told again."""
+        self.db.execute("update lessons set status = ?, decided = ?, told_at = case when ? = 'told' and told_at = 0 then ? else told_at end where source = ?", (status, who, status, time.time(), source))
+
+    def lesson_watched(self, source, item, since, had):
+        """Count one reviewed change for a lesson, once: was its maker told the lesson, and did the change have its fault?"""
+        self.db.execute("insert into watched (source, item, since, had, at) values (?, ?, ?, ?, ?) on conflict do nothing", (source, item, int(since), int(had), time.time()))
+
+    def watched(self):
+        """The changes counted for each lesson: {source: {item: (since, had)}}."""
+        found = {}
+        for source, item, since, had in self.db.execute("select source, item, since, had from watched"):
+            found.setdefault(source, {})[item] = (bool(since), bool(had))
+        return found
 
     def lessons(self, app=None):
         """Every lesson, newest first, or one application's."""
-        names = ("source", "app", "job", "verdict", "text", "who", "at", "written", "status", "decided", "tested", "without", "engine", "model", "tried", "tried_engine", "tried_model", "tried_at")
+        names = ("source", "app", "job", "verdict", "text", "who", "at", "written", "status", "decided", "tested", "without", "engine", "model", "tried", "tried_engine", "tried_model", "tried_at", "told_at")
         return [dict(zip(names, row)) for row in self.db.execute(f"select {', '.join(names)} from lessons where ? is null or app = ? order by at desc", (app, app))]
 
     def judge(self, id, verdict, who, why):
