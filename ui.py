@@ -2943,7 +2943,7 @@ const said_ = (from, id) => { const turn = from.querySelector("#" + CSS.escape(i
 const flow = now => {   // letter after letter, as fast as they come: what is behind is caught up with within a moment
   if (!flows) return;
   const all = said_(flows.page, flows.id), whole = all ? all.textContent.length : 0;
-  flows.shown = Math.min(whole, flows.shown + Math.max(.06, (whole - flows.shown) / 450) * Math.min(100, now - flows.at)); flows.at = now;
+  flows.shown = Math.min(whole, flows.shown + Math.max(.06, (whole - flows.shown) / 450) * Math.max(0, Math.min(100, now - flows.at))); flows.at = now;   // a frame's clock can read a hair earlier than the moment noted in draw: no time has passed then, and no letter is taken back
   const here = said_(inside(), flows.id); if (here && all) held(() => become(here, cut(all, Math.floor(flows.shown))));
   if (flows.shown < whole) return void requestAnimationFrame(flow);
   flows.moves = false; if (flows.over) { const page = flows.page; flows = null; draw(page); }
