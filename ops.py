@@ -990,8 +990,10 @@ def own_checkout(here, home, apps):
     code, said, _ = git("status", "--porcelain", "--ignored", "--untracked-files=all")
     if code != 0 or any(not line.endswith(("__pycache__/", ".pyc")) for line in said.splitlines()):
         return "it has changes or files of its own"
-    code, said, _ = git("rev-list", "--max-count=1", "--all", "HEAD", "--not", "--remotes", "--tags=v*")   # an update fetches the version's tag alone
-    if code != 0 or said.strip():
+    told, tags, _ = git("for-each-ref", "--format=%(refname)", "refs/tags")
+    versions = [ref for ref in tags.splitlines() if VERSION.fullmatch(ref.removeprefix("refs/tags/"))]   # an update fetches the version's tag alone; any other tag is the owner's
+    code, said, _ = git("rev-list", "--max-count=1", "--all", "HEAD", "--not", "--remotes", *versions)
+    if told != 0 or code != 0 or said.strip():
         return "it has commits that are on no remote"
     code, said, _ = git("worktree", "list", "--porcelain")
     others = [one for one in said.split("\n\n")[1:] if one.strip() and "\nprunable" not in one]   # one whose folder is gone holds nothing
