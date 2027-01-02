@@ -45,7 +45,7 @@ class EndReachesAll(unittest.TestCase):
         process, other = self.begun(deaf=True); engines.over().cancel(); self.assertTrue(engines.awaited(process, 5)); self.assertIn(other, engines.running()); engines.ended(process); self.assertTrue(self.gone(other))
     def test_a_window_that_closes_waits_until_that_is_gone_too(self):
         import types, ui
-        process, other = self.begun(deaf=True); beside = ui.Beside.__new__(ui.Beside); beside.home, beside.pressed, beside.started = None, 0, []; busy = iter([True])
+        process, other = self.begun(deaf=True); beside = ui.Beside.__new__(ui.Beside); beside.home, beside.pressed, beside.started, beside.ending = None, 0, [], engines.threading.Event(); busy = iter([True])
         real = engines.threading.Timer
         with unittest.mock.patch("preview.over", lambda home: None), unittest.mock.patch.object(ui.Beside, "busy", lambda self: next(busy, False)), unittest.mock.patch.object(engines.threading, "Timer", lambda wait, *more: real(1, *more)): beside.end()
         self.assertNotIn(other, engines.running())
