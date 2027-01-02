@@ -873,7 +873,7 @@ def lasted(seconds):
 def update(repo, home, say=print, shown=lambda line: None):
     """Move this copy of Nyx to its newest tagged version, only if that version's own tests pass, and let the loop run it.
     `say` is told what stays to be read, and `shown` what it is doing just now, each line in the place of the last. Returns (what happened, ok)."""
-    import desktop, fcntl, service   # now: after the switch their files are the new version's
+    import desktop, fcntl, service, version   # now: after the switch their files are the new version's
     def git(*args): return asked("git", "-C", repo, *args, wait=300)
     for line in settled(home):   # first: the window's browser may have written into this copy
         say(line)
@@ -883,17 +883,11 @@ def update(repo, home, say=print, shown=lambda line: None):
     changed = [line[3:] for line in said.splitlines()]
     if changed:
         return f"this copy has changes of its own ({', '.join(changed[:3])}{f' and {len(changed) - 3} more' if len(changed) > 3 else ''}); nothing was updated", False
-    remotes = git("remote")[1].split()
-    if not remotes:
-        return "this copy was cloned from nowhere (git remote names nothing), so a newer version can't be asked for; nothing was updated", False
     shown("Looking for a newer version")
-    code, _, wrong = git("fetch", "--quiet", "--no-tags", "origin" if "origin" in remotes else remotes[0], "refs/tags/v*:refs/tags/v*")   # versions alone: another tag that moved is no reason to stay behind
-    if code != 0:
-        return f"the newest version can't be asked for: {wrong}; nothing was updated", False
-    def newest_of(*which):
-        found = [(tuple(map(int, one[1].split("."))), one[0]) for one in map(VERSION.fullmatch, git("tag", *which)[1].split()) if one]
-        return max(found)[1] if found else None
-    newest, runs = newest_of(), newest_of("--merged", "HEAD")
+    failed, _ = version.look(home, repo)   # kept for the page too, which says when that was
+    if failed:
+        return f"{failed}; nothing was updated", False
+    newest, runs = version.newest(repo), version.newest(repo, "--merged", "HEAD")
     if not newest:
         return "no tagged version exists; nothing was updated", False
     if runs == newest:   # the newest version is what runs, or a part of it
@@ -946,7 +940,7 @@ OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
     "config": re.compile(r"apps(?:\.new)?|host\.toml|\.host\..+|notes\.md(?:\.new)?|STOP|stopped|keys|projects|nyx\.service(?:\.old)?|" + re.escape(AGENT) + r"\.plist|\.DS_Store"),
-    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|jobs|chief|goals|together|building|deploys|pictures|suggestions|windows|desktop|work|logs|files|checkouts|now\.json|\.?before-update\.tar\.gz.*|before-recover\..+|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
+    "data": re.compile(r"state\.db(?:-journal|-wal|-shm)?|ledger\.jsonl(?:\.cut)?|lock|line|(?:loop|open)\.[0-9a-f]+|restart|api\.token|now|working|jobs|chief|goals|together|building|deploys|pictures|suggestions|windows|desktop|work|logs|files|checkouts|now\.json|\.?looked\.json(?:\.new)?|\.?before-update\.tar\.gz.*|before-recover\..+|(?:trial|answer)\..+|[a-z]+\.log|\.DS_Store"),
 }
 
 

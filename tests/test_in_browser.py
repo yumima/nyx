@@ -3,7 +3,7 @@
 itself, and words that ask for a yes. The browser has no window, a folder of its own and is spoken to through two pipes; where none is installed this is skipped."""
 import http.server, json, os, pathlib, select, shutil, signal, subprocess, sys, tempfile, threading, time, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import desktop, run, service, ui
+import desktop, ops, run, service, ui, version
 from test_page_reads_once import Kept
 
 BROWSER = next((found for found in map(shutil.which, desktop.BROWSERS) if found), None)
@@ -112,6 +112,22 @@ class InBrowser(Kept):
             with unittest.mock.patch.object(service, "status", lambda *given, more=more, **named: real(*given, **named) | more): measured(state, says)
         for _ in range(2): service.stop(self.home, "the-owner")   # a second stop changes nothing
         measured("stopped", "Resume from the terminal: nyx resume")
+    def test_the_settings_and_the_way_to_them_fit_in_light_and_dark(self):
+        """At 1280 and at 400 pixels, with much to say of what is new: nothing is cut or moves sideways, and the button that looks for a newer version is reached with the keyboard."""
+        tab, words = self.tab, "What is new, told at length. " * 40 + "\n\n" + "x" * 600; cut = "[...document.querySelectorAll('%s')].filter(one => one.clientWidth > 0 && one.scrollWidth > one.clientWidth + 1).map(one => one.outerHTML.slice(0, 200))"
+        with unittest.mock.patch.object(version, "newer", lambda repo=None: ("v99.0.0", words)), unittest.mock.patch.object(ops, "stays_on", lambda home, script: ("off", "")):
+            for width, scheme, view in [(width, scheme, view) for width in (1280, 400) for scheme in ("light", "dark") for view in ("/", "/?view=agents", "/?view=settings", "/?only=example&view=settings")]:
+                with self.subTest(width=width, scheme=scheme, view=view):
+                    tab.say("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False); tab.say("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": scheme}])
+                    tab.js("window.old = 1"); tab.say("Page.navigate", url=self.at + view); tab.until("!window.old && document.readyState === 'complete' && !!document.querySelector('header')"); self.assertIs(tab.js("matchMedia('(prefers-color-scheme: dark)').matches"), scheme == "dark")
+                    self.assertLessEqual(tab.js("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0); self.assertEqual(tab.js(cut % "button.halt"), [])
+                    self.assertTrue(tab.js("(() => { const one = [...document.querySelectorAll('a.tab')].find(one => one.textContent === 'Settings'), at = one.getBoundingClientRect(); return at.right <= innerWidth && document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2) === one; })()"))
+                    if "settings" not in view: continue
+                    self.assertIn("Nyx 99.0.0 is out.", tab.js("document.body.innerText")); self.assertEqual(tab.js(cut % ".wide, .wide *"), [])
+                    for _ in range(30):
+                        tab.key("Tab", 9)
+                        if tab.js("document.activeElement.textContent") == "Check now": break
+                    else: self.fail("the button is not reached with the keyboard")
     def test_the_cards_of_what_needs_you_stand_in_two_columns_from_1100(self):
         """Two beside each other next to the list, the most important at the top left; nothing in a card is cut, and the page is not wider than the window."""
         for n, title in enumerate(("a first plan", "a second plan that says at some length what it would change, and why that is worth the work", "a third plan")): self.keep(f"kept-{n}", title)
