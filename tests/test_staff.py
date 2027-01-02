@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Who does what: the engine suggested for each job, the owner's choice in its place, the one that stands behind a builder and when it takes over, and how many tasks are built at once."""
-import json, pathlib, sys, tomllib, unittest, unittest.mock
+import json, pathlib, re, sys, threading, tomllib, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import engines, nyx, run, service, staff, ui
 import test_flow
+from browser import Browser
 from test_reviewed_before import CRITIC, FINDING, WISE, found
 
 Fixture = type("Fixture", (test_flow.Fixture,), {name: value for name, value in vars(test_flow.Flow).items() if not name.startswith("test_")})
@@ -118,7 +119,7 @@ class Behind(Fixture):
 
 
 class Chosen(Fixture):
-    def setUp(self): super().setUp(); self.host = self.home.config / "host.toml"; self.host.write_text(BEHIND.replace('spare = {fix = "master"}\nengines = {fix = "coder"}\n', ""))
+    def setUp(self): Fixture.setUp(self); self.host = self.home.config / "host.toml"; self.host.write_text(BEHIND.replace('spare = {fix = "master"}\nengines = {fix = "coder"}\n', ""))
     def grant(self): return tomllib.loads(self.host.read_text())["applications"]["example"]
     def choose(self, jobs=None, who=None, **more): return staff.chosen(self.home, "example", service.owner(self.home) if who is None else who, jobs or {}, **more)
     def test_the_owners_choice_is_written_and_taken_back(self):
@@ -140,5 +141,55 @@ class Chosen(Fixture):
         self.choose({"fix": "coder"}, spares={"fix": "master"})
         with unittest.mock.patch.object(staff, "ready", lambda home: {}): page = ui.team_view(self.home, "k", "example")
         self.assertIn('<option value="coder" selected>', page) if 'name="job.fix"' in page else self.fail("the choice is gone"); self.assertIn('<option value="master" selected>', page)
+
+
+class Lessons(Fixture):
+    """The tick that lets an engine outside this computer be told the lessons."""
+    grant, choose = Chosen.grant, Chosen.choose
+    def setUp(self): Chosen.setUp(self); self.host.write_text(self.host.read_text().replace('[engines.master]\nkind = "coding"\nruns = "local"', '[engines.master]\nkind = "coding"\nruns = "outside"\nmonthly_cap = 50') + '[engines.other]\nkind = "coding"\nruns = "outside"\nmonthly_cap = 5\ncommand = ["true"]\n')
+    def put(self, line): self.host.write_text(self.host.read_text().replace("[applications.example]\n", "[applications.example]\n" + line))
+    def lines(self): return [(one["engine"], one["reason"]) for one in service.log(self.home, limit=None) if one.get("stage") == "team" and one.get("engine")]
+    def test_a_tick_writes_the_name_and_taking_it_off_leaves_the_others(self):
+        before = self.host.read_text(); self.assertEqual(self.choose(lessons={"master": True})["result"], run.DONE); once = self.host.read_text()
+        self.assertEqual([line for line in once.split("\n") if line != 'lessons = ["master"]'], before.split("\n")); self.assertEqual(self.grant()["lessons"], ["master"]); self.assertEqual(nyx.host_problems(tomllib.loads(once)), [])
+        self.choose(lessons={"master": True}); self.assertEqual(self.host.read_text(), once); self.choose(lessons={"other": True}); self.assertEqual(self.grant()["lessons"], ["master", "other"])
+        self.choose(lessons={"master": False}); self.assertEqual(self.grant()["lessons"], ["other"]); self.choose(lessons={"other": False}); self.assertEqual(self.grant()["lessons"], [])
+        self.assertEqual(self.lines(), [("master", "may be told the lessons"), ("other", "may be told the lessons"), ("master", "is told no lessons any more"), ("other", "is told no lessons any more")])
+    def test_a_name_is_taken_away_whatever_became_of_its_engine(self):
+        self.put('lessons = ["gone", "coder"]\n'); self.assertEqual(self.choose(lessons={"gone": False, "coder": False})["result"], run.DONE); self.assertEqual(self.grant()["lessons"], [])
+    def test_whoever_may_not_be_ticked_or_may_not_tick_is_refused_and_nothing_is_written(self):
+        before = self.host.read_text()
+        for jobs, given, who, words in (({}, {"master": True}, "stranger", "only the owner"), ({}, {"master": True}, nyx.CHIEF, "only the owner"), ({}, {"nobody": True}, None, "no engine is named 'nobody'"), ({}, {"coder": True}, None, "coder runs on this computer"), ({"none": "coder"}, {"master": True}, None, "no job"), ({"fix": "coder"}, {"master": True, "nobody": True}, None, "no engine is named")):
+            came = self.choose(jobs, who=who, lessons=given); self.assertEqual(came["result"], run.REFUSED, given); self.assertIn(words, came["reason"]); self.assertEqual(self.host.read_text(), before)
+        self.assertEqual(self.lines(), [])
+    def test_settings_that_can_not_be_changed_are_left_whole(self):
+        self.put('lessons = [\n  "other",\n]\n'); before = self.host.read_text(); came = self.choose({"fix": "coder"}, lessons={"master": True}); self.assertEqual(came["result"], run.REFUSED); self.assertIn("change it there by hand", came["reason"]); self.assertEqual(self.host.read_text(), before)
+        self.host.write_text("owner = ")
+        for may in (True, False): self.assertEqual(self.choose(lessons={"master": may}, who="the-owner")["result"], run.REFUSED); self.assertEqual(self.host.read_text(), "owner = ")
+        self.assertEqual(self.lines(), [])
+    def test_under_a_stop_the_choice_is_kept(self):
+        service.stop(self.home, "the-owner"); self.assertEqual(self.choose(lessons={"master": True})["result"], run.DONE); self.assertEqual((self.grant()["lessons"], self.lines()), (["master"], [("master", "may be told the lessons")]))
+    def view(self): return ui.team_view(self.home, "k", "example")
+    def test_the_page_has_an_empty_box_for_each_engine_outside_that_may_do_a_job_and_says_what_leaves(self):
+        page = self.view(); self.assertNotIn('name="lessons.coder"', page); self.assertNotIn('name="lessons.plain"', page)
+        for name in ("master", "other"): self.assertIn(f'<input type="checkbox" name="lessons.{name}" value="yes">', page); self.assertIn(f'name="offered.{name}" value="off"', page)
+        for words in ("the reasons people gave with their verdicts", "each only once you had it told", "never your notes", "a tick of its own"): self.assertIn(words, page)
+        self.assertNotIn("This application is private", page); settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('visibility = "public"', 'visibility = "private"') + "[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n"); self.commit("private now"); self.assertIn("This application is private, so its own code counts as private data, and nothing goes.", self.view())
+        self.choose(lessons={"master": True})
+        with unittest.mock.patch.object(staff, "ready", lambda home: {}): page = self.view()   # it stands where it can't be asked now, too
+        self.assertIn('name="lessons.master" value="yes" checked', page); self.assertIn('name="offered.master" value="on"', page); self.assertNotIn("lessons.other", page)
+        self.host.write_text(self.host.read_text().replace('["master"]', '["<b>", "coder"]')); page = self.view(); self.assertIn("Lessons to &lt;b&gt;", page); self.assertEqual(page.count("so the tick changes nothing"), 2)
+    def test_a_press_writes_what_was_changed_on_the_page_alone(self):
+        server = ui.server(self.home, 0); self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        def ask(method, path, form=None):
+            conn = Browser(server, timeout=30); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Content-Type": "application/x-www-form-urlencoded"}); answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return answer, body
+        key = re.search(r'name="token" value="([^"]+)"', ask("GET", "/?only=example&view=team")[1])[1]
+        def press(**form): return urllib.parse.unquote_plus(ask("POST", "/team", {"token": key, "app": "example", **{name.replace("_", "."): value for name, value in form.items()}})[0].getheader("Location"))
+        self.assertIn("Saved", press(offered_master="off", lessons_master="yes", offered_other="off")); self.assertEqual(self.grant()["lessons"], ["master"]); text = self.host.read_text()
+        press(offered_master="on", lessons_master="yes", offered_other="off"); self.assertEqual(self.host.read_text(), text)   # saved again, untouched
+        press(offered_master="off"); self.assertEqual(self.host.read_text(), text)   # a page from before the name was there takes nothing back
+        press(lessons_other="yes"); self.assertEqual(self.host.read_text(), text)   # a box the page did not offer
+        self.assertIn("Not changed: coder runs on this computer", press(offered_coder="off", lessons_coder="yes")); press(offered_master="on"); self.assertEqual(self.grant()["lessons"], [])
+
 
 if __name__ == "__main__": unittest.main()

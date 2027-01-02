@@ -135,8 +135,9 @@ def suggested(home, app):
     return found
 
 
-def chosen(home, app, who, jobs, spares=None, chief=None, at_once=None):
-    """Write the owner's choice: `jobs` {job: engine, or "" for the order of host.toml}, `spares` {job: engine or ""}, the chief, and how many tasks at once. All of it or nothing. Returns service.answer's."""
+def chosen(home, app, who, jobs, spares=None, chief=None, at_once=None, lessons=None):
+    """Write the owner's choice: `jobs` {job: engine, or "" for the order of host.toml}, `spares` {job: engine or ""}, the chief, how many tasks at once, and `lessons` {engine outside
+    this computer: may it be told the application's lessons}, of what the owner changed alone. All of it or nothing. Returns service.answer's."""
     application, host = run.applications(home).get(app), home.host() or {}
     if not who or who != service.owner(home):
         return service.answer(run.REFUSED, "only the owner of this computer chooses who does what")
@@ -154,6 +155,12 @@ def chosen(home, app, who, jobs, spares=None, chief=None, at_once=None):
         return service.answer(run.REFUSED, f"{chief} can't be the chief: that is a strong, sealed program that is let read and nothing else")
     if at_once is not None and not (type(at_once) is int and 1 <= at_once <= nyx.TASKS_AT_ONCE):
         return service.answer(run.REFUSED, f"how many tasks at once is a whole number, 1 to {nyx.TASKS_AT_ONCE}")
+    for name, may in (lessons or {}).items():   # taking a name away is never refused for what became of its engine
+        if may and name not in host.get("engines", {}):
+            return service.answer(run.REFUSED, f"no engine is named {name!r}")
+        if may and host["engines"][name].get("runs") != "outside":
+            return service.answer(run.REFUSED, f"{name} runs on this computer and is told the lessons already")
+    let = []   # the names that were put in or taken out, as the file stood when it was written
     def write(text, host):
         before = text
         for table, names in (("engines", jobs), ("spare", spares or {})):
@@ -162,12 +169,19 @@ def chosen(home, app, who, jobs, spares=None, chief=None, at_once=None):
         for key, value in (("chief", chief), ("at_once", at_once)):
             if value is not None:
                 text = connect.setting(text, run.nyx.tomllib.loads(text), app, key, value)
+        now = run.nyx.tomllib.loads(text)
+        listed = now.get("applications", {}).get(app, {}).get("lessons", [])
+        let[:] = [(name, may) for name, may in (lessons or {}).items() if may != (name in listed)]
+        if let:
+            text = connect.setting(text, now, app, "lessons", [*(name for name in listed if (name, False) not in let), *(name for name, may in let if may)])
         return text if text != before else None
     try:
         connect.renewed(home, write)
     except (connect.Refused, service.state.Busy, OSError) as error:
         return service.answer(run.REFUSED, str(error) or type(error).__name__)
     run.record(home, app=app, stage="team", result="done", by=who)
+    for name, may in let:
+        run.record(home, app=app, stage="team", result="done", by=who, engine=name, reason="may be told the lessons" if may else "is told no lessons any more")
     return service.answer(run.DONE, "from the next piece of work on")
 
 

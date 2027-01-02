@@ -1733,6 +1733,10 @@ def links_view(home, token, app, said=""):
             f'<p class="meta">Which AI does which work is under <a href="{e(to("team"))}">Team</a>, where your users write and what is watched under <a href="{e(to("launch"))}">Launch</a>, and every AI of this computer under <a href="/?view=connections">Setup</a>.</p>')
 
 
+LEAVES = ("It runs outside this computer. Ticked, this leaves with its work, from its next asking on: the reasons people gave with their verdicts on this application's jobs, and lessons drawn from them, each only once you had it told. "
+          "Never one learned from strangers' words or private data, never one that holds a key or a mail address, never your notes. No engine outside this computer is told them without a tick of its own.")
+
+
 def team_view(home, token, app, said=""):
     """Who does what for an application now: each job with the engine that does it and the one Nyx would take, and how many tasks are built side by side. One press writes all of it."""
     import decide   # here, not at the top: it reads the modules this one does
@@ -1757,6 +1761,13 @@ def team_view(home, token, app, said=""):
         rows += f'<label><b>{e(job.replace("-", " "))}</b><small>{e(application.config["jobs"][job]["purpose"])}</small>{choice_}<small>{e(first)}{e(" " + kept + "." if kept else "")}</small></label>'
         if builds and (len(offered) > 1 or grant.get("spare", {}).get(job)):
             rows += f'<label><b>{e(job.replace("-", " "))}, second</b><small>takes over the tasks the plan calls hard, and what the first can&#x27;t finish</small>{picked("spare." + job, [("", "Nobody"), *offered, *gone(grant.get("spare", {}).get(job, ""), offered)], grant.get("spare", {}).get(job, ""), one["spare"])}</label>'
+    far = lambda name: host.get("engines", {}).get(name, {}).get("runs") == "outside"
+    let = grant.get("lessons", [])
+    for name in dict.fromkeys([*(name for one in found.values() for name in one["could"] if far(name)), *let]):
+        leaves = (LEAVES + ("" if application.config["visibility"] == "public" else " This application is private, so its own code counts as private data, and nothing goes.") if far(name)
+                  else "host.toml names it here and lists no such engine outside this computer, so the tick changes nothing.")
+        rows += (f'<input type="hidden" name="offered.{e(name)}" value="{"on" if name in let else "off"}">'   # how the box stood: a browser sends nothing for an empty one
+                 f'<label class="tick"><input type="checkbox" name="lessons.{e(name)}" value="yes"{" checked" if name in let else ""}><span><b>Lessons to {e(name)}</b><small>{e(leaves)}</small></span></label>')
     chief, chiefs = grant.get("chief", ""), [(name, "") for name, table in staff.ready(home).items() if staff.judges(table)]
     if chief and chief not in dict(chiefs):
         chiefs.append((chief, f"{spoken_of([chief])}, not available now"))
@@ -4123,7 +4134,8 @@ def handler(home, token, port, beside, window=None, door="", base=""):
                 grant, of = now.get("applications", {}).get(form.get("app", ""), {}), lambda kind: {name.removeprefix(kind): value for name, value in form.items() if name.startswith(kind)}
                 changed = lambda kind, kept: {job: name for job, name in of(kind).items() if name != kept.get(job, "")}   # only what the owner changed is written
                 number = form.get("at_once", "")
-                result = staff.chosen(home, app, who, changed("job.", grant.get("engines", {})), changed("spare.", grant.get("spare", {})), form.get("chief") if form.get("chief") and form["chief"] != grant.get("chief") else None, int(number) if re.fullmatch("[0-9]{1,3}", number) and int(number) != grant.get("at_once", 1) else None)
+                result = staff.chosen(home, app, who, changed("job.", grant.get("engines", {})), changed("spare.", grant.get("spare", {})), form.get("chief") if form.get("chief") and form["chief"] != grant.get("chief") else None, int(number) if re.fullmatch("[0-9]{1,3}", number) and int(number) != grant.get("at_once", 1) else None,
+                                      {name: not was for name, value in of("offered.").items() if (was := value == "on") != (form.get(f"lessons.{name}") == "yes")} or None)   # held against how the page was drawn: one that was open for a while takes back nothing that was set elsewhere since
                 return self.send(303, "", location="/?" + urllib.parse.urlencode({"only": app, "view": "team", "said": "Saved." if result["result"] == run.DONE else f"Not changed: {result['reason']}"}))
             elif self.path == "/market":   # its owner switches on the job that writes posts, and asks for the first
                 import opening   # here, not at the top: it reads the modules this one does
