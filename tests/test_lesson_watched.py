@@ -78,22 +78,27 @@ class Watched(test_study_returns.Studied):
     def test_what_is_asked_fits_the_engines_room(self):
         self.lesson(); self.changes(12, 12, False, lines=CLEAN); st = self.home.state(); st.note("00000000-before", "found", ["- x.py: penguins \n" * 2000]); st.db.close(); sizes, real = [], self.reads()
         def reader(app, job, brief, inputs): sizes.append(len(brief) + len(json.dumps(inputs))); return real(app, job, brief, inputs)
-        reader.room = 2000; service.study(self.home, "example", "fix", {"plain": reader}); self.assertEqual((self.one()["before"], self.one()["unclear"]), ([11, 11], 1)); self.assertGreater(len(self.shown), 1); self.assertLessEqual(max(sizes[:len(self.shown)]), 2000)
+        reader.room = 2000; service.study(self.home, "example", "fix", {"plain": reader}); self.assertEqual((self.one()["before"], self.one()["unclear"]), ([11, 11], 0)); self.assertGreater(len(self.shown), 1); self.assertLessEqual(max(sizes[:len(self.shown)]), 2000)
     def test_what_was_reviewed_in_part_is_left_out_of_both_shares_also_where_the_fault_was_found(self):
         for name, whole in (("in part", False), ("not known", None)):
             with self.subTest(name):
                 self.setUp(); self.lesson(); self.changes(4, 8, False); self.changes(1, 10, True); self.changes(2, 5, True, whole=whole); self.changes(0, 3, False, lines=[], whole=whole); self.go(); one = self.one()
-                self.assertEqual((one["before"], one["since"], one["unclear"]), ([4, 8], [1, 10], 8)); self.assertEqual(sum(len(shown) - 1 for shown in self.shown), 18); words = "its fault: 4 of 8 changes before it, 1 of 10 since, and 8 left out, since they are not known to be reviewed and read in whole; fewer since"; self.assertEqual(one["watched"], words)
+                self.assertEqual((one["before"], one["since"], one["unclear"]), ([4, 8], [1, 10], 8)); self.assertEqual(sum(len(shown) - 1 for shown in self.shown), 18); words = "its fault: 4 of 8 changes before it, 1 of 10 since, and 8 left out, since they are not known to be reviewed in whole; fewer since"; self.assertEqual(one["watched"], words)
                 for view in self.views(): self.assertIn(words, view)
                 self.go(); self.assertEqual(self.shown, [])   # it stays not known, and is never asked about
-    def test_findings_too_long_to_be_read_whole_are_left_out_whatever_they_hold(self):
+    def test_findings_too_long_for_one_model_are_said_and_left_for_another(self):
         for lines in (["- x.py: slow \n" * 2000], ["- x.py: penguins \n" * 2000]):
-            self.setUp(); self.lesson(); self.changes(0, 1, False, lines=lines); self.go(room=2000); self.assertEqual((self.one()["before"], self.one()["unclear"], self.shown), ([0, 0], 1, []))
+            self.setUp(); self.lesson(); self.changes(0, 1, False, lines=lines); said = self.go(room=2000); self.assertEqual((self.rows(), self.shown), ({}, [])); self.assertIn("not counted: what reviews found in 1 change(s) is longer than plain can read at once", said)
+            said = self.go(room=900000); self.assertEqual(self.one()["before"], ["penguins" in lines[0], 1]); self.assertFalse(any("can read at once" in line for line in said))
     def test_what_was_counted_for_other_words_is_not_kept_for_the_new_ones(self):
         for name, others in (("other words", lambda: self.lesson(text="other words")), ("gone", lambda: (st := self.home.state()).lesson_dropped(SOURCE) or st.db.close()), ("gone and told anew", lambda: (st := self.home.state()).lesson_dropped(SOURCE) or st.db.close() or self.lesson(told_at=TOLD_AT + 50))):
             with self.subTest(name):
                 self.setUp(); self.lesson(); self.changes(3, service.STUDIED + 5, False); said = self.go(lambda: others() and None, room=900000); self.assertEqual((self.rows(), len(self.shown)), ({}, 1)); self.assertIn("not counted: the lesson changed while its fault was counted", said)
                 self.assertEqual([line for line in service.log(self.home, limit=None) if line.get("result") == "counted"], [])
+    def test_that_a_lesson_changed_is_said_only_where_it_did(self):
+        def another():   # a study beside this one counts the same changes first
+            st = self.home.state(); (lesson,) = st.lessons(); [st.lesson_watched(lesson, item["id"], False, True) for item in st.items()]; st.db.close()
+        self.lesson(); self.changes(2, 3, False); said = self.go(another); self.assertFalse(any("changed while" in line for line in said), said); self.assertEqual(len(self.rows()), 3)
     def test_other_words_take_the_count_away_and_being_told_again_keeps_the_first_time(self):
         self.lesson(told_at=None); first = self.one()["told_at"]; self.assertGreater(first, 0); self.changes(1, 2, False); self.go(); self.assertEqual(len(self.rows()), 2)
         for status in ("retired", "told"): st = self.home.state(); st.lesson_decided(SOURCE, status, "the-owner"); st.db.close(); self.assertEqual((self.one()["told_at"], len(self.rows())), (first, 2))

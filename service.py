@@ -3247,34 +3247,34 @@ def reach(st, application, job, host, ready):
     can be used now and every one the job could have runs outside; `unknown` why there is none, or ""; `reviews` whether
     another engine may do it when it reads a change, since the one that made the change never does; `readers` those that
     read a change as things stand, as `change_readers` tells them; `let` the engines
-    outside this computer that the owner lets be told this application's lessons; `open` whether the job reads changes, an
-    engine here may do so, and what it finds can leave this computer, so that it is told no lesson that stays here."""
+    outside this computer that the owner lets be told this application's lessons; `open` the jobs in whose changes this one's findings can leave this computer, where an
+    engine here may read them, so that it is told no lesson that stays here as it reads those."""
     config = application.config if application else None
     why = ("the settings of its application can't be used now" if not config else "its job is no longer there" if job not in config["jobs"]
            else "its job is switched off" if not config["jobs"][job]["enabled"] else "")
     let = [one for one in (host or {}).get("applications", {}).get(config["name"], {}).get("lessons", []) if run.let_out(host, config["name"], one)] if config else []
     if why:
-        return {"engine": "", "local": None, "unknown": why, "reviews": False, "readers": [], "let": let, "open": False}
+        return {"engine": "", "local": None, "unknown": why, "reviews": False, "readers": [], "let": let, "open": []}
     by, named = engine_of(ready, job, config, host, st, config["name"]), run.named_engine(host, config["name"], job)
     could = [named] if named is not None else list((host or {}).get("engines", {}))
     local = run.near(host, by["engine"]) if by["engine"] else False if could and not any(run.near(host, one) for one in could) else None
     reads = any(one["enabled"] and one.get("reviewed_by") == job for one in config["jobs"].values())
     return {"engine": by["engine"], "local": local, "unknown": by["problem"], "reviews": reads and len(could) > 1 and any(run.near(host, one) or one in let for one in could),
-            "readers": change_readers(st, config, job, host, ready) if reads else [], "let": let,
-            "open": any(run.near(host, one) for one in could) and any(one["enabled"] and one.get("reviewed_by") == job and not run.findings_stay(host, application, name) for name, one in config["jobs"].items())}
+            "readers": list(change_readers(st, config, job, host, ready)) if reads else [], "let": let,
+            "open": [name for name, one in config["jobs"].items() if one["enabled"] and one.get("reviewed_by") == job and not run.findings_stay(host, application, name)] if any(run.near(host, one) for one in could) else []}
 
 
 def change_readers(st, config, by, host, ready):
-    """The engines the job `by` reads changes with as things stand: for each job whose changes it reads, the one that reads
-    what that job's engine made, and the one that reads what was made by the engine standing behind that."""
-    found, app = [], config["name"]
+    """The engines the job `by` reads changes with as things stand, each with the jobs whose changes it reads: for each job,
+    the one that reads what that job's engine made, and the one that reads what was made by the engine standing behind that."""
+    found, app = {}, config["name"]
     for job, values in config["jobs"].items():
         if values["enabled"] and values.get("reviewed_by") == by:
             behind = run.spare_engine(host, app, job)
             for engine, maker in (run.choose(ready, job, config, host, st, app), run.choose(ready, job, config, host, st, app, named=behind) if behind else (None, "")):
                 reader, name, _ = run.reader_of(ready, by, config, host, st, maker) if engine is not None else (None, "", "")
-                if reader is not None and name not in found:
-                    found.append(name)
+                if reader is not None and job not in found.setdefault(name, []):
+                    found[name].append(job)
     return found
 
 
@@ -3288,13 +3288,16 @@ def reaching(st, application, job, host, ready, now, also=""):
     names, behind = list(dict.fromkeys([*([now["engine"]] if now["engine"] else []), *now["readers"]])), run.spare_engine(host, config["name"], job) if "pull-request" in config["jobs"][job]["makes"] else None
     if behind and behind not in names and run.choose(ready, job, config, host, st, config["name"], named=behind)[0] is not None:
         names.append(behind)
-    return {name: {one["source"] for one in run.heard(st, application, job, host, name, also, free=now["open"])} for name in names}
+    read = change_readers(st, config, job, host, ready) if now["open"] else {}
+    makers = [name for name, one in config["jobs"].items() if one["enabled"] and one.get("reviewed_by") == job]
+    frees = lambda name: {maker in now["open"] for maker in read.get(name) or makers} or {False}   # a reader by what it finds in the changes of each job it reads
+    return {name: {one["source"] for free in frees(name) for one in run.heard(st, application, job, host, name, also, free=free)} for name in names}
 
 
 def reach_words(one):
     """The same in words, for every interface, with why a reviewer on this computer is not told a lesson that stays here."""
-    words, stays = reached_in_words(one), one.get("stays", "")
-    return words + ("; what this job finds in a change can leave this computer, so no engine is told this lesson to read one" + ("" if stays in words else f": {stays}") if one.get("open") and stays else "")
+    words, stays, open_ = reached_in_words(one), one.get("stays", ""), " and ".join(one.get("open", []))
+    return words + (f"; what this job finds in a change of {open_} can leave this computer, so no engine is told this lesson to read one of {open_}" + ("" if stays in words else f": {stays}") if open_ and stays else "")
 
 
 def reached_in_words(one):
@@ -3490,10 +3493,15 @@ def studied(home, name, job, asked, unasked):
         own, does = run.choose(ready, job, config, host, st)
         untried = (f"no engine does the job now: {does}" if own is None else f"its job is done by engine {does!r} outside this computer, and a comparison sends it no lesson" if not run.near(host, does)
                    else "each try of one of its cases is a coding task" if "pull-request" in config["jobs"][job]["makes"] else "")
-        now = run.lessons(st, application, job)
-        taught = lambda lessons_: run.own_notes(application.files) + run.remembered(home, host, does) + run.taught(lessons_[:run.LESSONS])
+        free = run.never_told(host, application, job)
+        now, held = run.lessons(st, application, job, free), [one for one in run.lessons(st, application, job) if free and one not in run.lessons(st, application, job, free)]
+        taught = lambda lessons_: run.own_notes(application.files) + ("" if free else run.remembered(home, host, does)) + run.taught(lessons_[:run.LESSONS])
         proposed = learned(home, st, application, job, engine, chosen, found, said)
-        if proposed and untried:
+        never = free and proposed and run.stays(st, proposed, application)
+        if never:
+            run.record(home, app=name, job=job, stage="study", item=proposed["source"], result="not tested", engine=chosen)
+            said.append(f"not tested: {run.NEVER_TOLD}: {never}")
+        elif proposed and untried:
             run.record(home, app=name, job=job, stage="study", item=proposed["source"], result="not tested", engine=chosen)
             said.append(f"not tested: {untried}{': nyx compare <checkout> ' + job + ' --lesson ' + proposed['source'] + ' tries it' if own is not None and run.near(host, does) else ''}; it is not told without a clear win")
         elif proposed:
@@ -3505,6 +3513,8 @@ def studied(home, name, job, asked, unasked):
             run.record(home, app=name, job=job, stage="study", item=proposed["source"], result=result["result"], engine=does)
             said.append(f"on its cases: {result['result']}: {result['reason']}; "
                         + (f"the owner may have the job told it: nyx lesson {proposed['source']} tell" if result["result"] == "better" else "it is not told without a clear win"))
+        if held:
+            said.append(f"{len(held)} lesson(s) that stay here were not held against the job without them: {run.NEVER_TOLD}")
         if now and untried:
             said.append(f"the lessons it is told were not held against the job without them: {untried}")
         for verdict, text in () if untried else now:   # the other lane: what the job is told already, held against the job without it
@@ -3525,6 +3535,9 @@ def studied(home, name, job, asked, unasked):
         st.db.close()
 
 
+CHANGED = "the lesson changed while its fault was counted"
+
+
 def to_count(st, lesson, items, known):
     """The reviewed changes still to be counted for a lesson, as [(item, was its maker told the lesson, what reviews found, were they
     whole, False also where that is not known)]. One
@@ -3541,8 +3554,9 @@ def to_count(st, lesson, items, known):
 def counted_faults(home, st, application, job, engine, chosen, said):
     """Count, for each lesson this job is told, which of its reviewed changes had the lesson's fault, before it was told and since.
     Each change is counted once, by a model on this computer; one in which reviews found nothing is counted without it.
-    What was not reviewed whole, or is too long for the model to read at once, is kept as not known, and no model is asked about
-    it: a fault seen there would count, and one not seen would not, so it would lean the shares.
+    What was not reviewed whole is kept as not known, and no model is asked about it: a fault seen there would count, and one
+    not seen would not, so it would lean the shares. What is too long for this model to read at once is only said, and is
+    looked at again at the next study, which another model may make.
     What was counted is kept group by group, so the next study goes on where this one ended."""
     name, written, room = application.config["name"], run.instructed(application, job), getattr(engine, "room", engines.ROOM)
     told = [one for one in st.lessons(name) if one["job"] == job and one["verdict"] in ("wrong", "advice") and run.standing(one, written) == "told"]
@@ -3552,10 +3566,11 @@ def counted_faults(home, st, application, job, engine, chosen, said):
         counts = to_count(st, lesson, items, st.counted(source))
         try:
             left = room - len(WATCH_ASKED) - run.taken(fault) - 500
-            part = lambda lines, whole: not whole or run.taken("\n".join(lines)) > max(left - 60, 200)   # 60: what stands around the words of one
+            long = [item["id"] for item, _, lines, whole in counts if whole and run.taken("\n".join(lines)) > max(left - 60, 200)]   # 60: what stands around the words of one
             with st.whole():
-                new += sum(st.lesson_watched(lesson, item["id"], since, None if part(lines, whole) else False) for item, since, lines, whole in counts if not lines or part(lines, whole))
-            for group in grouped([(item, since, lines) for item, since, lines, whole in counts if lines and not part(lines, whole)], left):
+                new += sum(st.lesson_watched(lesson, item["id"], since, False if whole else None) for item, since, lines, whole in counts if not lines or not whole)
+                trouble = "" if st.lesson_stands(lesson) else CHANGED
+            for group in grouped([(item, since, lines) for item, since, lines, whole in counts if lines and whole and item["id"] not in long], left) if not trouble else ():
                 unhalted(home, name)
                 try:
                     answer = engine(name, job, WATCH_ASKED, [{"id": "fault", "text": fault}, *({"id": item["id"][:8], "text": text} for item, _, text in group)])
@@ -3567,15 +3582,15 @@ def counted_faults(home, st, application, job, engine, chosen, said):
                     trouble = "the answer was not in the form asked for"
                     continue
                 with st.whole():
-                    kept = sum(st.lesson_watched(lesson, item["id"], since, item["id"][:8] in has) for item, since, _ in group)
-                new += kept
-                if not kept:
-                    trouble = "the lesson changed while its fault was counted"
+                    new += sum(st.lesson_watched(lesson, item["id"], since, item["id"][:8] in has) for item, since, _ in group)
+                    trouble = trouble if st.lesson_stands(lesson) else CHANGED
+                if trouble == CHANGED:
                     break
         finally:   # a stop ends the study here, and what was counted is on record all the same
             if new:
                 run.record(home, app=name, job=job, stage="study", item=source, result="counted", count=new, engine=chosen)
         said += [f"not counted: {trouble}"] if trouble else []
+        said += [f"not counted: what reviews found in {len(long)} change(s) is longer than {chosen} can read at once"] if long and trouble != CHANGED else []
         said.append(f"counted {source[:8]}: " + watch_of({**lesson, "state": "told"}, st.watched([source]).get(source, {}))["watched"])
 
 
@@ -3595,12 +3610,12 @@ def grouped(counts, left):
 
 def watch_of(lesson, rows):
     """What the count of a lesson's fault says: {"before": [had it, of how many changes], "since": the same of those whose maker was
-    told the lesson, "unclear": how many are in neither, since they are not known to be reviewed whole or were too long to be read, "retire":
+    told the lesson, "unclear": how many are in neither, since they are not known to be reviewed whole, "retire":
     whether the owner is asked to take it away, "watched": the same in words}. `rows` is what `st.watched` holds of it. It tells and changes nothing by itself."""
     share = lambda told: [rows.get((told, True), 0), rows.get((told, True), 0) + rows.get((told, False), 0)]
     unclear = rows.get((False, None), 0) + rows.get((True, None), 0)
     (had, of), (still, since) = before, after = share(False), share(True)
-    numbers, retire = f"its fault: {had} of {of} changes before it, {still} of {since} since" + (f", and {unclear} left out, since they are not known to be reviewed and read in whole" if unclear else ""), False
+    numbers, retire = f"its fault: {had} of {of} changes before it, {still} of {since} since" + (f", and {unclear} left out, since they are not known to be reviewed in whole" if unclear else ""), False
     if lesson["state"] != "told":
         words = ""
     elif lesson["verdict"] == "right":

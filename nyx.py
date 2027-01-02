@@ -112,6 +112,7 @@ import sys
 import threading
 import time
 import tomllib
+import types
 import urllib.parse
 
 from limits import ALARMS_A_DAY, ALONE_AFTER, ALONE_A_DAY, ALONE_CONNECTORS, APP_NOTES, AUTO_A_DAY, AUTO_AFTER, AUTO_CONNECTORS, BUILDS_AT_ONCE, DELICATE, EFFECTS_A_DAY, LIMITS, MODES, NEVER, OWNER_NOTES, OWN_LIMITS, REVISIONS, TASKS_AT_ONCE   # what Nyx fixes for every application, kept where no agent may change it
@@ -904,7 +905,8 @@ def compare(home, args):
             engine, chosen = (engine, chosen) if make else (None, why)
         application = next((one for one in run.applications(home).values() if one.path == app and getattr(one, "config", None) and one.config["name"] == config["name"]), None)
         instructions, taught, lesson = None, ("", ""), None
-        now = run.lessons(st, application, job) if application and job in application.config["jobs"] else []   # a job the main branch doesn't have yet has no lessons
+        free = run.never_told(host, application if application and job in application.config["jobs"] else types.SimpleNamespace(config=config), job)   # as it works: see there
+        now = run.lessons(st, application, job, free) if application and job in application.config["jobs"] else []   # a job the main branch doesn't have yet has no lessons
         local = (host or {}).get("engines", {}).get(chosen, {}).get("runs") == "local"   # a lesson goes to no engine outside this computer, in a comparison as in a run
         if len(args) == 4:
             if application is None:
@@ -919,6 +921,8 @@ def compare(home, args):
             taught = (run.taught(others), run.taught([(lesson["verdict"], lesson["text"]), *others][:run.LESSONS]))
             if engine and not local:
                 engine, chosen = None, f"engine {chosen!r} runs outside this computer, and a lesson goes to no such engine"
+            elif engine and free and (held := run.stays(st, lesson, application)):
+                engine, chosen = None, f"{run.NEVER_TOLD}: {held}"
         else:
             try:
                 instructions = pathlib.Path(args[2]).read_text(encoding="utf-8")
@@ -926,7 +930,7 @@ def compare(home, args):
                 print(f"nyx: {args[2]} can't be read: {type(error).__name__}")
                 return 4
             taught = (run.taught(now),) * 2 if local else ("", "")
-        taught = tuple(run.own_notes(files) + run.remembered(home, host, chosen) + one for one in taught)   # compared as it runs: both sides are told the application's notes and the owner's
+        taught = tuple(run.own_notes(files) + ("" if free else run.remembered(home, host, chosen)) + one for one in taught)   # compared as it runs: both sides are told the application's notes and the owner's
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, config["name"]))
@@ -995,6 +999,9 @@ def lesson_cases(home, args):
             return skipped(chosen)
         if not run.near(host, chosen):
             return skipped(f"engine {chosen!r} runs outside this computer, and a lesson goes to no such engine")
+        free = run.never_told(host, application, job)
+        if free and (held := run.stays(st, lesson, application)):
+            return skipped(f"{run.NEVER_TOLD}: {held}")
         make = None
         if "pull-request" in config["jobs"][job]["makes"]:   # graded on the change it makes, on a copy of the main branch
             make, why = changing(home, app, config, files, job, engine, host)
@@ -1014,9 +1021,9 @@ def lesson_cases(home, args):
                 safe.setdefault(json.dumps(case, sort_keys=True, default=str), {}).setdefault(text, []).append(passed)
             side[1] += 1
             return things
-        now = run.lessons(st, application, job)
+        now = run.lessons(st, application, job, free)
         told = now if pair in now else [pair, *now[:run.LESSONS - 1]]
-        same = run.own_notes(files) + run.remembered(home, host, chosen)
+        same = run.own_notes(files) + ("" if free else run.remembered(home, host, chosen))
         with contextlib.ExitStack() as held:   # like a cycle: no other works on this application meanwhile, and the engine is waited for in its line
             if make:
                 held.enter_context(state.working(home.data, name))
@@ -1070,10 +1077,11 @@ def grade(home, args):
             engine, chosen = (engine, chosen) if make else (None, why)
         told = run.own_notes(files)   # graded as it runs: with its application's notes, and with the owner's notes and the lessons it has on this computer, where the checkout is one of its applications
         application = next((one for one in run.applications(home).values() if one.path == app and one.config["name"] == config["name"]), None)
-        if engine:
+        free = run.never_told(host, application if application and job in application.config["jobs"] else types.SimpleNamespace(config=config), job)   # a job that is told neither notes nor what stays here as it reads changes is graded without them
+        if engine and not free:
             told += run.remembered(home, host, chosen)
         if application and engine and job in application.config["jobs"]:
-            told += run.told(st, application, job, host, chosen)
+            told += run.told(st, application, job, host, chosen, free)
         mark = run.marked(home, st, application, job, run.near(host, chosen)) if application and engine and job in application.config["jobs"] else ""   # of what it was told now: a lesson or a note that changes meanwhile was not
         unsent = len(run.heard(st, application, job, host, chosen)) if mark and not run.near(host, chosen) else 0
         unkept = ""

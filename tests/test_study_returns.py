@@ -74,18 +74,69 @@ class Returns(Studied):
         outside = lambda name, kind, more="": f'[engines.{name}]\nkind = "{kind}"\nruns = "outside"\nmonthly_cap = 50\n{more}'
         grant = lambda host, lines: host.replace("[applications.example]\n", f"[applications.example]\n{lines}\n"); named = 'engines = {fix = "coder"}'
         coder, strong, hub = outside("far", "coding", 'command = ["true"]\n'), outside("master", "model", "strong = true\n"), '[code_host]\nconnector = "{}"\n'
-        self.assertIn("[applications.example]\n", near); local = 'web = "http://127.0.0.1:9"\napi = "http://127.0.0.1:9"'
+        key, near = '[code_host]\nconnector = "github"\nsecret = "hub"\n[secrets]\nhub = "signs in"\n', near; local = 'web = "http://127.0.0.1:9"\napi = "http://127.0.0.1:9"'
         for name, host, settings, told in (("all of it is here", near, "", True), ("the maker outside", near.replace('[engines.coder]\nkind = "coding"\nruns = "local"', '[engines.coder]\nkind = "coding"\nruns = "outside"\nmonthly_cap = 50'), "", False),
                                            ("one behind it outside", grant(near, f'{named}\nspare = {{fix = "far"}}') + coder, "", False), ("none is named, and one outside is listed", near + coder, "", False), ("one outside is listed, and another named", grant(near, named) + coder, "", True),
                                            ("a strong one outside that suggests", grant(near, named) + strong, "", False), ("a chief here", grant(near, f'{named}\nchief = "wise"') + strong, "", True), ("a chief outside", grant(near, f'{named}\nchief = "master"') + strong, "", False),
                                            ("a chief outside that is only asked", grant(near, f'{named}\nchief = "far"\napproval = "owner"') + coder, "", False),
-                                           ("a code host", near, hub.format("github"), False), ("a plain remote", near, hub.format("git"), False), ("a code host here", grant(near, local), hub.format("github"), True), ("only half of it here", grant(near, local.splitlines()[0]), hub.format("github"), False)):
+                                           ("a code host", near, hub.format("github"), False), ("a plain remote", near, hub.format("git"), False), ("a code host here", grant(near, local), key, True), ("one here without a key, which gh asks elsewhere", grant(near, local), hub.format("github"), False), ("only half of it here", grant(near, local.splitlines()[0]), key, False)):
             with self.subTest(name):
                 self.setUp(); self.settings("[jobs.critic]", DATA + settings + "[jobs.critic]"); self.host(host); self.home.notes_file.write_text(held + "\n"); application, st = run.applications(self.home)["example"], self.home.state(); self.addCleanup(st.db.close); self.assertEqual((application.problems, self.home.host() is None), ([], False))
                 for source, marks, text in (("free", "", "say why"), ("stays", "U", words)): st.add_item(source, "example", "critic", "item", {"title": "x"}, marks); st.lesson_proposed(source, "example", "critic", "wrong", text, "the-owner", run.instructed(application, "critic")); st.lesson_decided(source, "told", "the-owner")
                 findings, _, why, kept = run.asked_to_review(self.home, st, application, "fix", {"id": "t", "text": "a task"}, {"commit": run.git(application.path, "rev-parse", application.ref), "checked": "", "ran": ""}, {"wise": self.wise(found())}, self.home.host(), "coder")
-                self.assertEqual((findings, why, kept), ([], "", told)); brief = self.given[0][0]; self.assertEqual((held in brief, words in brief, "say why" in brief), (told, told, True))
+                self.assertEqual((findings, why, kept), ([], "", {"whole": True, "held": told})); brief = self.given[0][0]; self.assertEqual((held in brief, words in brief, "say why" in brief), (told, told, True))
+                (line,) = [line for line in service.log(self.home, limit=None) if line.get("stage") == "review"]; self.assertEqual((line["result"], line.get("reason", "")), ("done", "" if told else "not told the owner's notes and 1 lesson(s) that stay here: its findings can leave this computer"))
         self.setUp(); self.host(near); application, listed = run.applications(self.home)["example"], self.home.host(); self.assertEqual([run.findings_stay(listed, application, "fix", maker) for maker in ("coder", None, "one nobody listed")], [True, True, False]); self.assertEqual([run.findings_stay(host, application, "fix") for host in (None, {}, {"engines": {}})], [False] * 3)   # what can't be told is not taken to stay
+    def asks(self, host=None, chosen="coder", job="fix", room=None, application=None, **outcome):
+        """One review of the main branch's own commit: (what came of it, what the reviewer was told)."""
+        application, st, reader = application or run.applications(self.home)["example"], self.home.state(), self.wise(found()); self.given = []
+        if room: reader.room = room
+        try: came = run.asked_to_review(self.home, st, application, job, {"id": "t", "text": outcome.pop("text", "a task")}, {"commit": run.git(application.path, "rev-parse", application.ref), "checked": "", "ran": "", **outcome}, {"wise": reader}, host or self.home.host(), chosen)
+        finally: st.db.close()
+        return came, self.given[0][0]
+    def held(self, source="stays", job="critic", text="HELD LESSON", marks="U"):
+        st = self.home.state(); st.add_item(source, "example", job, "item", {"title": "x"}, marks); st.set_item(source, run.REJECTED, "judged"); st.lesson_proposed(source, "example", job, "wrong", text, "the-owner", run.instructed(run.applications(self.home)["example"], job)); st.lesson_decided(source, "told", "the-owner"); st.db.close()
+    FAR = '[engines.far]\nkind = "coding"\nruns = "outside"\nmonthly_cap = 50\ncommand = ["true"]\n'
+    def named(self, more="", far=""): return (test_flow.HOST + WISE).replace("[applications.example]\n", f"[applications.example]\nengines = {{fix = \"coder\"{more}}}\n{far}") + (self.FAR if more or far else "")
+    def test_both_the_settings_it_began_with_and_those_of_now_must_keep_the_findings_here(self):
+        behind = 'spare = {fix = "far"}\n'
+        for name, began, now, app, told in (("neither leaves", "", "", "", True), ("one put behind since", "", behind, "", False), ("one taken away since", behind, "", "", False), ("a code host named since", "", "", '[code_host]\nconnector = "github"\n', False)):
+            with self.subTest(name):
+                self.setUp(); self.settings("[jobs.critic]", DATA + "[jobs.critic]"); self.home.notes_file.write_text("OWN NOTE\n"); self.host(self.named(far=began)); host, application = self.home.host(), run.applications(self.home)["example"]
+                self.host(self.named(far=now)); self.settings("[jobs.critic]", app + "[jobs.critic]") if app else None; self.assertEqual("OWN NOTE" in self.asks(host, application=application)[1], told)
+    def test_a_review_whose_task_or_test_output_was_cut_is_not_whole(self):
+        for name, given, whole in (("all of it", {}, True), ("the task", {"text": "x" * 9000}, False), ("what the tests said", {"checked": "x" * 9000}, False), ("their output", {"ran": "x" * 9000}, False), ("no room for their output", {"checked": "x" * 800, "ran": "x" * 800}, False)):
+            with self.subTest(name): (_, _, why, read), _ = self.asks(room=9000, **given); self.assertEqual((why, read["whole"]), ("", whole))
+    def test_of_two_jobs_whose_changes_it_reads_the_one_whose_findings_leave_is_named(self):
+        path = self.app / ".nyx/app.toml"; whole = path.read_text(); at = whole.index("[jobs.fix]"); end = whole.find("\n[", at + 5)
+        path.write_text(whole.replace('reads = ["fix"]', 'reads = ["fix", "mender"]') + "\n" + whole[at:end if end > 0 else None].replace("[jobs.fix]", "[jobs.mender]") + "\n"); (self.app / ".nyx/jobs/mender.md").write_text("mend\n"); (self.app / ".nyx/cases/mender.toml").write_text("")
+        self.settings("[jobs.critic]", DATA + "[jobs.critic]"); self.host(self.named(', mender = "far"')); self.assertEqual(run.applications(self.home)["example"].problems, []); self.held()
+        self.assertEqual([("HELD LESSON" in self.asks(job=job, chosen=by)[1]) for job, by in (("fix", "coder"), ("mender", "far"))], [True, False])
+        ready = unittest.mock.patch.object(engines, "available", lambda host, home=None: {name: self.coder() for name in host["engines"]}); ready.start(); self.addCleanup(ready.stop)
+        words = "what this job finds in a change of mender can leave this computer, so no engine is told this lesson to read one of mender"; (one,) = service.lessons(self.home); self.assertEqual((one["open"], one["reaches"]), (["mender"], ["wise"])); self.assertIn(words, one["reach"])
+        for view in (*self.views()[:2], html.unescape(ui.boxed(self.box("critic"))), self.views()[3], service.lesson(self.home, "stays", "tell", "the-owner")["reason"]): self.assertIn(words, view)
+        self.host(self.named(', mender = "far"').replace('{fix = "coder"', '{fix = "far"')); (one,) = service.lessons(self.home); self.assertEqual((one["open"], one["reaches"]), (["fix", "mender"], []))
+    def test_a_critic_is_graded_and_compared_with_what_it_is_told_at_work(self):
+        (self.app / ".nyx/cases/critic.toml").write_text("".join(f'[[case]]\ninput = "change {n}"\ncontains = ["short"]\n\n' for n in range(8))); self.settings("[jobs.critic]", DATA + "[jobs.critic]"); self.home.notes_file.write_text("OWN NOTE\n"); self.held(); self.held("free", text="FREE LESSON", marks=""); briefs = []
+        def reads(app, job, brief, inputs): briefs.append(brief); return [{"kind": "report", "content": {"text": "short"}}]
+        def command(*words):
+            out = io.StringIO(); briefs.clear()
+            with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}), unittest.mock.patch.object(engines, "available", lambda host, home=None: {"wise": reads}): nyx.main([words[0], str(self.app), *words[1:]])
+            return out.getvalue(), {(name in brief) for brief in briefs for name in ("OWN NOTE", "HELD LESSON")}, {"FREE LESSON" in brief for brief in briefs}
+        (self.root / "other.md").write_text("look anew\n")
+        for far, stays in (("", True), ('spare = {fix = "far"}\n', False)):
+            with self.subTest(stays=stays):
+                self.host(self.named(far=far))
+                for words in (("cases",), ("compare", "critic", str(self.root / "other.md"))): self.assertEqual(command(*words)[1:], ({stays}, {True}), words)
+                for words in (("cases", "--lesson", "stays"), ("compare", "critic", "--lesson", "stays")): said, told, _ = command(*words); self.assertEqual((bool(told), f"skipped" in said and f"{run.NEVER_TOLD}: it was learned from something made of strangers' words" in said), (stays, not stays), said)
+                self.assertEqual(command("cases", "--lesson", "free")[1], {stays})
+                st, application = self.home.state(), run.applications(self.home)["example"]; before = run.marked(self.home, st, application, "critic"); self.home.notes_file.write_text("OWN NOTE\nanother\n"); self.assertEqual(run.marked(self.home, st, application, "critic") != before, stays); st.db.close(); self.home.notes_file.write_text("OWN NOTE\n")   # the version of a job goes by what it is told
+                asked = []
+                def compare(config, files, job, engine, instructions, taught, make=None): asked.append("".join(taught)); return {"result": "not better", "reason": "the same"}
+                for n in range(3): self.change(f"{n}-{stays}-change", "bad", job="critic", marks="U")
+                with unittest.mock.patch.object(cases, "compare", compare): said = "\n".join(self.study(kinds(penguins=[f"{n}-{stays}-change"[:8] for n in range(3)]), [{"kind": "item", "content": {"text": f"Look twice {stays}."}}], job="critic", others={"wise": reads}))
+                self.assertEqual(({name in text for text in asked for name in ("OWN NOTE",)}, any("HELD LESSON" in text for text in asked), any("Look twice" in text for text in asked), len(asked)), ({stays}, stays, stays, 3 if stays else 1), said)
+                self.assertEqual((f"not tested: {run.NEVER_TOLD}: " in said, f"1 lesson(s) that stay here were not held against the job without them: {run.NEVER_TOLD}" in said), (not stays, not stays), said)
     def test_a_lesson_from_findings_whose_reviewer_was_told_what_stays_here_stays_too(self):
         for name, held, why in (("told none", False, ""), ("told some", True, "it was learned from findings whose reviewer was told the owner's notes, or a lesson that stays here"), ("not known", None, "whether the reviewers it was learned from were told something that stays here is not known")):
             with self.subTest(name):

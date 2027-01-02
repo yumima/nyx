@@ -1181,6 +1181,10 @@ class State:
         return self.db.execute("insert into watched (source, item, since, had, at) select source, ?, ?, ?, ? from lessons where source = ? and verdict = ? and text = ? and told_at = ? on conflict do nothing",
                                (item, int(since), None if had is None else int(had), time.time(), lesson["source"], lesson["verdict"], lesson["text"], lesson["told_at"])).rowcount == 1
 
+    def lesson_stands(self, lesson):
+        """Is a lesson still as it was read, in its words and in when it was first told?"""
+        return self.db.execute("select 1 from lessons where source = ? and verdict = ? and text = ? and told_at = ?", (lesson["source"], lesson["verdict"], lesson["text"], lesson["told_at"])).fetchone() is not None
+
     def counted(self, source):
         """The ids of the changes that were counted for a lesson."""
         return {item for (item,) in self.db.execute("select item from watched where source = ?", (source,))}

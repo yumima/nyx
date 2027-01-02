@@ -96,7 +96,7 @@ class LessonReach(test_flow.Fixture):
             with self.subTest(case):
                 self.host(host); found = {one["source"]: one for one in service.lessons(self.home)}; one, strange = found["read-well"], found["read-strange"]
                 self.assertEqual((one["engine"], one["readers"], one["reaches"]), ("beta" if case == "the reader has the job" else "alpha", readers, reaches)); self.assertIn(words, one["reach"]); self.assertNotIn(never, one["reach"])
-                self.assertEqual(strange["reaches"], []); self.assertEqual("so no engine is told this lesson to read one" in strange["reach"], case == "the first is here"); self.assertEqual(strange["reach"].count(STRANGERS), case != "no one is named"); self.assertEqual(STRANGERS in strange["reach"], case != "no one is named")
+                self.assertEqual(strange["reaches"], []); self.assertEqual("so no engine is told this lesson to read one of build" in strange["reach"], case == "the first is here"); self.assertEqual(strange["reach"].count(STRANGERS), case != "no one is named"); self.assertEqual(STRANGERS in strange["reach"], case != "no one is named")
                 for name, view in {"terminal": self.command("lessons"), "session": self.session(), "page": html.unescape(ui.boxed(service.detail(self.home, "example", "job/reads"))), "api": "\n".join(each["reach"] for each in api.answer(self.home, "/lessons", {}))}.items():
                     for each in (one, strange): self.assertIn(each["reach"], view, name)
                 self.assertIn(one["reach"][1:], service.lesson(self.home, "read-well", "tell", "the-owner")["reason"])
@@ -104,7 +104,7 @@ class LessonReach(test_flow.Fixture):
         self.reading(); here = lambda name: LOCAL.replace("coder", name).replace('kind = "coding"', 'kind = "model"\nstrong = true')
         for host, reaches in ((here("alpha"), ["alpha"]), (here("alpha") + OUTSIDE.replace("coder", "far").replace('kind = "coding"', 'kind = "model"\nstrong = true'), [])):
             with self.subTest(reaches):
-                self.host(host); strange = next(one for one in service.lessons(self.home) if one["source"] == "read-strange"); self.assertEqual((strange["engine"], strange["reaches"], strange["open"]), ("alpha", reaches, not reaches)); self.assertEqual(f"so no engine is told this lesson to read one: {STRANGERS}" in strange["reach"], not reaches)
+                self.host(host); strange = next(one for one in service.lessons(self.home) if one["source"] == "read-strange"); self.assertEqual((strange["engine"], strange["reaches"], strange["open"]), ("alpha", reaches, [] if reaches else ["build"])); self.assertEqual(f"so no engine is told this lesson to read one of build: {STRANGERS}" in strange["reach"], not reaches)
     def test_a_job_switched_off_or_gone_and_an_application_that_can_not_be_read_leave_it_not_known(self):
         path = self.app / ".nyx/app.toml"; whole = path.read_text()
         self.settings("[jobs.build]\nenabled = true", "[jobs.build]\nenabled = false"); self.unknown("its job is switched off")
