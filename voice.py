@@ -122,6 +122,15 @@ def heard(home, sound, kind):
 
 
 DIVIDER = re.compile(r"[-*_=~\s\u2013\u2014]+")   # a line drawn between two parts of an answer
+SENTENCE_END = re.compile(r"[.!?](?= )|[。！？]+[”’」』）)】》〉〕\]}］｝\"']*")   # Chinese and Japanese put no space after a sentence
+
+
+def ended(said, one):
+    """Where this sentence ends, with its closing marks. A straight quotation mark closes only where one is open before it; an apostrophe within a word is none."""
+    for at in range(one.start(), one.end()):
+        if said[at] in "\"'" and len(re.findall(f"(?<![A-Za-z]){said[at]}|{said[at]}(?![A-Za-z])", said[:at])) % 2 == 0:
+            return at
+    return one.end()
 
 
 def aloud(text):
@@ -134,8 +143,9 @@ def aloud(text):
     if len(said) <= LONGEST_SAID:
         return said
     cut = said[:LONGEST_SAID]
-    end = max(cut.rfind(sign) for sign in (". ", "! ", "? "))
-    return (cut[:end + 1] if end > 0 else cut.rpartition(" ")[0] + ".") + " The rest is on the page."
+    ends = (ended(said, one) for one in SENTENCE_END.finditer(said) if 0 < one.start() < LONGEST_SAID)
+    end = max((at for at in ends if at <= LONGEST_SAID), default=0)
+    return (cut[:end] if end else re.sub(r" \S{0,40}\Z", "", cut) + ".") + " The rest is on the page."
 
 
 def spoken(home, text):
