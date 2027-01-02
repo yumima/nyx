@@ -95,10 +95,36 @@ class InBrowser(Kept):
                     self.assertNotIn(says, tab.js("document.body.textContent")); path.write_text(json.dumps(note)); tab.until(f"document.body.textContent.includes({json.dumps(says)})")
                     path.unlink(); tab.until(f"!document.body.textContent.includes({json.dumps(says)})")   # and again: it goes on looking
                     self.assertEqual(tab.js("[window.same, moved.isConnected, moved.scrollLeft, scrollY].join()"), "1,true,40,30")
+    def test_what_is_typed_first_on_the_search_goes_into_its_field_and_enter_finds_it(self):
+        self.keep("found-again", "the harbour lamp"); tab = self.tab; tab.go(f"{self.at}/?only=example&view=search"); tab.type("LAMP"); tab.key("Enter", 13)
+        tab.until("location.search.includes('words=LAMP') && !!document.querySelector('.found')"); self.assertEqual(tab.js("document.querySelector('.found mark').innerText"), "lamp")
+    def test_the_answers_to_what_is_ticked_name_its_number_and_wait_until_something_is(self):
+        def posts(st):
+            for n in (1, 2, 3): st.add_item(f"tick-{n}", "example", "post", "outbox", {"text": f"ticked {n}"}, ()); st.set_item(f"tick-{n}", run.WAITING, "")
+        self.record(posts); tab = self.tab; tab.go(f"{self.at}/?only=example&view=needs"); bar = "[...document.querySelectorAll('#many button[data-says]')].map(one => one.textContent + one.disabled).join('|')"
+        self.assertEqual(tab.js(bar), "Approve selectedtrue|Reject selectedtrue"); tab.js("for (const n of [1, 3]) document.querySelector(`[name='tick.tick-${n}']`).click()"); self.assertEqual(tab.js(bar), "Approve selected (2)false|Reject selected (2)false")
+        tab.js("document.querySelector('#many button[data-says]').click()"); tab.until("document.body.innerText.includes('2 of 2 approved')"); self.assertEqual([service.item(self.home, f"tick-{n}")["status"] for n in (1, 2, 3)], [run.DONE, run.WAITING, run.DONE])
+    def test_enter_on_a_box_sends_nothing_with_the_script_and_without_it(self):
+        def posts(st):
+            for n in (1, 2): st.add_item(f"tick-{n}", "example", "post", "outbox", {"text": f"ticked {n}"}, ()); st.set_item(f"tick-{n}", run.WAITING, "")
+        self.record(posts); tab = self.tab
+        for off in (False, True):
+            with self.subTest(without_script=off):
+                tab.say("Emulation.setScriptExecutionDisabled", value=off); tab.say("Page.navigate", url=f"{self.at}/?only=example&view=needs&n={off}"); tab.until(f"location.search.endsWith('n={off}') && document.readyState === 'complete' && !!document.querySelector('#many')")
+                tab.js("window.old = 1; document.querySelector(`[name='tick.tick-1']`).checked = true; document.querySelector(`[name='tick.tick-1']`).dispatchEvent(new Event('change', {bubbles: true})); document.querySelector(`[name='tick.tick-2']`).focus()")
+                self.assertEqual(tab.js("document.activeElement.name + document.querySelector(`[name='tick.tick-1']`).checked"), "tick.tick-2true"); tab.key("Enter", 13); time.sleep(1.5)
+                self.assertEqual(tab.js("window.old"), 1); self.assertEqual([service.item(self.home, f"tick-{n}")["status"] for n in (1, 2)], [run.WAITING] * 2); self.assertFalse(self.server.beside.many)
+        tab.js("document.querySelector('#many button[data-says]').focus()"); tab.key("Enter", 13); tab.until("document.body.innerText.includes('1 of 1 approved')")   # a press on the answer itself sends, without a script too
+    def test_the_boxes_and_the_bar_look_like_themselves_and_change_no_other_page(self):
+        tab = self.tab; looks = "(s => { const one = document.querySelector(s); if (!one) return 'none there'; const it = getComputedStyle(one); return [it.float, it.position, it.bottom].join(' '); })"
+        for view, part, kept in (("?view=agents", ".hood.many", "none static auto"), ("?only=example&view=links", "label.tick", "none static auto")):
+            with self.subTest(view):
+                tab.js("window.old = 1"); tab.say("Page.navigate", url=f"{self.at}/{view}"); tab.until("!window.old && document.readyState === 'complete' && !!document.querySelector('header')")
+                found = tab.js(f"{looks}({json.dumps(part)})"); self.assertEqual(found, kept)
     def test_no_page_is_wider_than_the_window_while_nyx_is_stopped(self):
         """At 360 pixels, whatever the header has to say: every word of it is in the window, and the way to the details can be pressed."""
         tab, real = self.tab, service.status; tab.say("Emulation.setDeviceMetricsOverride", width=360, height=800, deviceScaleFactor=1, mobile=False)
-        views = ("/", "/?view=needs", "/chief?only=example", "/?only=example&view=done", "/?only=example&view=launch", "/?only=example&item=example-pull-0", "/?view=agents", "/?view=pipeline", "/?view=changes", "/?view=applications", "/?view=connections", "/?view=system")
+        views = ("/", "/?view=needs", "/chief?only=example", "/?only=example&view=done", "/?only=example&view=launch", "/?only=example&view=search&words=a", "/?only=example&item=example-pull-0", "/?view=agents", "/?view=pipeline", "/?view=changes", "/?view=applications", "/?view=connections", "/?view=system")
         def measured(state, says):
             for view in views:
                 with self.subTest(state=state, view=view):

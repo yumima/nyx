@@ -10,7 +10,7 @@
 | 2 | **Whose authority is it using?** | An agent borrowing the owner's login can do whatever the owner can, and the record says the owner did it. [NIST is working on agent identity](https://www.nist.gov/caisi/ai-agent-standards-initiative) | A GitHub App with a one-hour token per action, keys per application; design 8 |
 | 3 | **Actions done twice, or half done** | Agents crash and retry. A second refund or reply is worse than none | Action ids, saved steps and undo; design 3 and 8 |
 | 4 | **A record you can replay** | Without it you can't explain a mistake to a customer, or fix its cause | Hash-chained ledger; design 3 |
-| 5 | **Tired approvers** | After fifty easy yeses, people stop reading, and approval becomes decoration | An inbox whose entries expire to doing nothing, and one id at a time; design 6 |
+| 5 | **Tired approvers** | After fifty easy yeses, people stop reading, and approval becomes decoration | An inbox whose entries expire to doing nothing, one id at a time, and posts answered together only where each was shown in full and selected by itself; design 6 |
 
 ## Must be settled before Nyx improves itself
 

@@ -29,6 +29,7 @@
   nyx status [application]  the stop, the ledger and the applications grouped by how they stand (needs you, working, halted, not usable, idle); with a name, that application alone
   nyx ready [application]   for building, marketing and operating: works, not yet or not asked for, and under not yet what is missing, each with its one next step; it starts no engine and changes nothing
   nyx inbox [application]   what needs you, the most important first, with what each answer does, then what goes on by itself; with a name, for that application alone
+  nyx search <words> [--in <application>] [--kind <kind>]   find words again in what was made, asked and said, the newest first, each with the line where they are; a kind is task, change, post, report, asked or talk. With no words it says what can be searched
   nyx show <id>             one item: what will happen, its exact content, and how Nyx got here
   nyx suggest <id>          ask an engine you called strong which answer it would give to one item that needs you, and why; you decide, and nothing is answered, approved or sent
   nyx suggest --past <application> [kind] [number]   the same engine is asked about items people answered already, each shown as it was then, 10 when no number is given and 50 at most, and it is said how often it was right; for an engine outside this computer it goes on only when you type its name
@@ -60,7 +61,7 @@
   nyx goal <id> "<words>" | --leave   answer for a goal that was not reached: what is still to be done, or leave it as it is
   nyx report [application] [days]   what was done, held back and skipped, and what waits; with a name, for that application alone
   nyx report --measures [application] [--of <figure>]   six measures counted from Nyx's own record, of the last 30 days and the 30 before; with --of, what that one figure was counted from
-  --json                    after the name of inbox, show, status, ready, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
+  --json                    after the name of inbox, show, search, status, ready, log, report, lessons or check: its answer as one JSON document and nothing else, for a script
   nyx run                   keep running: each minute, the jobs that are due, each application's by a program of its own
 
   nyx install               make nyx a command of this account, in ~/.local/bin; the first time, run it as: python3 nyx.py install
@@ -1347,7 +1348,7 @@ def show(home, item):
     print(f"  fingerprint {item['fingerprint'][:16]}")
 
 
-QUERIES = ("inbox", "show", "status", "ready", "log", "report", "lessons", "check")   # the commands that take --json
+QUERIES = ("inbox", "show", "search", "status", "ready", "log", "report", "lessons", "check")   # the commands that take --json
 
 
 def report_asked(home, rest, run):
@@ -1385,6 +1386,15 @@ def log_asked(rest):
     return (rest[0] if rest and rest[0] != "--refused" else None), "--refused" in rest
 
 
+def search_asked(rest):
+    """<words> [--in <application>] [--kind <kind>] as `nyx search` takes them: (the words, the application or None, the kind or ""), or None when it is not written so."""
+    words, more = list(rest), {}
+    while words[-2:-1] in (["--in"], ["--kind"]) and words[-2] not in more:
+        value = words.pop()
+        more[words.pop()] = value
+    return None if any(one.startswith("--") for one in words) else (" ".join(words), more.get("--in"), more.get("--kind", ""))
+
+
 def queried(home, name, rest):
     """What a query answers with --json, and the code it exits with: (found, code). Made by the function that answers `nyx api`, but for check, which that has no path for."""
     import api, run, service   # here, not at the top: they import this module
@@ -1395,6 +1405,10 @@ def queried(home, name, rest):
         return found, check_code(found)
     if name in ("inbox", "status", "ready", "lessons") and len(rest) <= 1:
         return api.answer(home, f"/{name}", {"app": rest} if rest else {}), 0
+    if name == "search" and (asked := search_asked(rest)):
+        words, app, kind = asked
+        import search
+        return search.found(home, words, app, kind), 0   # with the talk, which the interface for a program leaves out: this is the owner's own terminal
     if name == "show" and len(rest) == 1:
         found = api.answer(home, f"/items/{rest[0]}", {})
         return (found, 0) if found is not None else ({"refused": f"no single item begins with {rest[0]!r}"}, CODES["refused"])
@@ -1927,6 +1941,10 @@ def command(home, name, rest, run, service):
             print('no notes: nyx remember "<words>" keeps one for every application on this computer')
         for line in found["told"]:
             print(line)
+        return 0
+    if name == "search" and (asked := search_asked(rest)):
+        import search
+        print("\n".join(search.lines(search.found(home, *asked))))
         return 0
     if name == "show" and len(rest) == 1:
         item = service.item(home, rest[0], shares=True)

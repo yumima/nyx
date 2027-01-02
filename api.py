@@ -13,7 +13,10 @@ only this account can read: what it answers holds what the page shows, customers
     GET /log?limit=50     GET /report?days=7
     GET /ready       of each application, whether it can be built, marketed and operated, and what is missing, each with its next step
     GET /measures    six measures counted from Nyx's own record, of the last 30 days ("now") and the 30 before ("before")
-    /status, /ready, /measures, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
+    GET /search?words=late+invoice     what of the record holds these words, the newest first, at most 50; kind= is one of task, change, post, report and asked. What the chief and its owner said is not searched here, as no path gives it: that is at the page and in the terminal alone
+    /status, /ready, /measures, /search, /inbox, /log and /report take app=<name> and answer for that application alone; a name not listed is 404, with the names that are
+    in /search, "found" is how many there are, and each of "shown" has its "kind", "id", "title", "at", how it "stands", the "line" where the words are, "by", who wrote that line where it was somebody outside, and "outside", whether the thing was made from such words;
+    "gone" is how many items hold no words any more, since those are kept for "days" days alone, "unread" what could not be looked through, and "cut" what is said where only the first of the words typed are looked for; "said" is always empty here
     /status holds, for each job, its engine and whether it was named or follows from the order
     /inbox holds everything that is open, what is the owner's to answer first. Each item has "need": whether it is theirs, the question, the answers offered with what each does, and where it is answered;
     and "suggestion": the answer a strong engine suggests, why, what would make it wrong, the line that gives it and Nyx's own sentences beside it, or why there is none; null for what goes on by itself
@@ -50,9 +53,10 @@ import urllib.parse
 
 import measures
 import ready
+import search
 import service
 
-PATHS = ("/status", "/ready", "/measures", "/inbox", "/drafts", "/jobs", "/agents", "/asks", "/lessons", "/commits", "/records", "/items/<id>", "/log?limit=50", "/report?days=7")
+PATHS = ("/status", "/ready", "/measures", "/inbox", "/drafts", "/jobs", "/agents", "/asks", "/lessons", "/commits", "/records", "/items/<id>", "/search?words=", "/log?limit=50", "/report?days=7")
 MOST = 1000   # ledger lines in one answer
 
 
@@ -99,6 +103,8 @@ def answer(home, path, query):
         return ready.found(home, app)
     if path == "/measures":
         return measures.found(home, app)
+    if path == "/search":
+        return search.found(home, query.get("words", [""])[0], app, query.get("kind", [""])[0], talk=False)
     if path in plain:
         return plain[path](home)
     if path == "/log":
