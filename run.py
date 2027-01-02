@@ -2395,7 +2395,8 @@ def failing_tests(output):
     heads, sums = re.findall(r"^(?:FAIL|ERROR): (\S.*)$", output, re.M), re.findall(r"^FAILED \((.+)\)$", output, re.M)   # unittest's
     nodes = [found[1] for found in re.finditer(r"^(?:FAILED|ERROR) (\S+::.+?)(?: - .*)?$", output, re.M)]   # pytest's
     counted = r"\b(\d+) (?:failed|errors?)\b"
-    totals = [line for line in re.findall(r"^=* ?(.*?) in [\d.]+s(?: \([\d:]+\))? ?=*$", output, re.M) if re.search(counted, line)]
+    ends = (re.fullmatch(r"(.*?) in [\d.]+s(?: \([\d:]+\))?", line.strip("= ")) for line in output.splitlines() if " in " in line)
+    totals = [found[1] for found in ends if found and re.search(counted, found[1])]
     if (heads or sums) and (nodes or totals):   # the two in one command: what one of them names says nothing of the other
         return None
     if heads:
@@ -3113,8 +3114,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                             else:
                                 if second:   # the first was one unlucky run: the second is how its tests ended, and the first stays named beside it, so that an unsteady test is not hidden
                                     once = f"Nyx: {ONCE}: {unlucky(before, after, application.config['tests']['on_commit'])}"
-                                    after = second
-                                    checked = f"{after['totals']} {once}."
+                                    first, after = after["totals"], second
+                                    checked = f"{after['totals']}{checked[len(first):] if after['not_run'] else ''} {once}."   # what could not be run stays said, with why
                                 if unmeasured(before, after):
                                     untold = f"{UNMEASURED}: {before['not_run']}"
                                     unsure, checked = "" if elsewhere else untold, f"{checked} Nyx could not tell: {untold}."
