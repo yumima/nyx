@@ -452,6 +452,24 @@ class KilledAnywhere(test_place_free.Fixture):
             self.host.pulls[:] = copy.deepcopy(before); counted.write_text(""); n += 1
         self.assertGreater(n, 20); self.assertLessEqual({(False, False, 0), (True, False, 0), (True, True, 0), (True, True, 1)}, seen)
 
+    def test_one_that_stands_at_the_code_host_already_is_finished_as_it_is_whatever_the_settings_are_by_now(self):
+        """Killed right after the push and right after the opening; then the settings are changed, or its job is switched off for a while."""
+        planner = lambda app, job, brief, inputs: [{"kind": "item", "content": {"summary": "fixed.txt is missing"}}] if job == "finder" else []
+        for step in ("push", "open"):
+            for before, now in (('purpose = "fix what', 'purpose = "really fix what'), ("[jobs.fix]", "[jobs.fix]\nenabled = false")):
+                with self.subTest(step, now=now):
+                    asked, real = [], getattr(codehost, step)
+                    def engine(app, job, brief, inputs, folder): asked.append(1); (pathlib.Path(folder) / "fixed.txt").write_text(f"{len(asked)}\n"); return "did"
+                    def ends(*given, **more): real(*given, **more); raise SystemExit(143)
+                    build = lambda: run.cycle(self.home, {"plain": planner, "coder": engine}, only=("example", "fix")); run.cycle(self.home, {"plain": planner}, only=("example", "finder"))
+                    with unittest.mock.patch.object(codehost, step, ends), contextlib.suppress(SystemExit): build()
+                    self.settings(before, now); build(); build(); run.places(self.home, "example")
+                    if "enabled" in now: self.assertEqual([one["status"] for one in self.state_items() if one["kind"] == "pull-request"], ["new"]); self.settings(now, before); build()
+                    (pull,) = [one for one in self.state_items() if one["kind"] == "pull-request"]; (there,) = self.host.pulls
+                    self.assertEqual((len(asked), pull["status"], there["head"]), (1, "held", pull["content"]["branch"])); self.assertIn("open for the authority", pull["reason"])
+                    self.assertEqual(run.git(self.bare, "rev-parse", pull["content"]["branch"]), pull["content"]["commit"])
+                self.tearDown(); self.doCleanups(); self.setUp()
+
 
 if __name__ == "__main__":
     unittest.main()

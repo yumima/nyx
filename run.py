@@ -3204,10 +3204,10 @@ def left_over(home, st, application, job_name=None, given=None):
             continue
         note = built_note(what)
         pull = st.item(note["pull"]) if isinstance(note.get("pull"), str) else None
-        if pull is not None and pull["status"] == "new":   # the guard was not asked yet
+        if pull is not None and pull["status"] == "new":   # the guard was not asked yet, or its answer not kept
             if job in jobs and not jobs[job]["enabled"]:   # it waits as what is not proposed yet does
                 continue
-            if note.get("settings") != settings_mark(application):   # held against the settings of now, as what is not proposed yet is: a review may be asked for by now
+            if not st.begun(pull["id"]) and note.get("settings") != settings_mark(application):   # held against the settings of now, as what is not proposed yet is: a review may be asked for by now. One that was begun at the code host is finished as it is: another in its place would name what does not stand there
                 note = {name: value for name, value in note.items() if name != "pull"}
                 with st.whole():
                     st.set_item(pull["id"], REPLACED, "the application's settings were changed before the guard was asked about it")
