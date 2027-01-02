@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """The owner names an engine outside this computer in host.toml, and from the next asking on it is told the lesson they had told."""
-import pathlib, sys, unittest
+import pathlib, re, sys, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import world
 
@@ -20,7 +20,9 @@ class LessonSent(world.World):
         second, files = self.built("Make the price 12, once more."); self.assertNotIn("told.txt", files); self.assertIn("told to no one", self.nyx("lessons")); self.nyx("reject", second[:8])
         host.write_text(host.read_text().replace('tests = "open"\n', 'tests = "open"\nlessons = ["claude-code"]\n'))
         _, files = self.built("Make the price 12, a third time."); self.assertIn("told.txt", files)
-        self.assertIn("it reaches claude-code now", self.nyx("lessons")); (line,) = [line for line in self.nyx("log").splitlines() if "lessons" in line and "sent" in line]; self.assertIn(id, line); self.assertNotIn(REASON, line)
+        self.assertIn("it reaches claude-code now", self.nyx("lessons"))
+        (line,) = [line for line in self.nyx("log").splitlines() if re.search(r" lesson +sent ", line)]   # the log shows six letters of a stage
+        self.assertIn(id, line); self.assertNotIn(REASON, line)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """An engine outside this computer that the owner names is told the lessons they had told, and no other is: each asking by the settings of that moment, and noted in the ledger before it."""
-import pathlib, sys, unittest, unittest.mock
+import contextlib, io, os, pathlib, re, sys, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import cases, ledger, nyx, run, service
 import test_flow, test_staff
@@ -47,6 +47,11 @@ class LessonSent(test_staff.Fixture):
             with self.subTest(names):
                 self.setUp(); self.host(*names); self.lesson(); self.go([self.nothing]); self.assertEqual((self.heard("coder"), self.heard("master")), ([told[0]], [told[1]]))
                 self.assertEqual(self.lines(), [(name, "first", 1) for name in names]); self.assertNotIn(WORDS, self.home.ledger.read_text()); self.assertEqual(ledger.verify(self.home.ledger), [])
+    def test_the_log_in_the_terminal_shows_the_ids_and_not_the_words(self):
+        self.host("coder"); self.lesson(); self.go([self.nothing]); out = io.StringIO()
+        with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): nyx.main(["log"])
+        (line,) = [line for line in out.getvalue().splitlines() if re.search(r" lesson +sent ", line)]   # the log shows six letters of a stage
+        self.assertTrue(line.endswith("  first"), line); self.assertNotIn(WORDS, out.getvalue())
     def test_without_a_name_no_one_outside_is_told(self):
         for text in ("", naming()):
             with self.subTest(text):
