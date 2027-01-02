@@ -151,9 +151,25 @@ def loop_said(home, do):
             st.db.close()
 
 
+def noted_time(st, about):
+    """What the loop noted of itself, or None where it is not there or can't be read."""
+    try:
+        return json.loads(st.said_of(about) or "null")
+    except ValueError:
+        return None
+
+
+SLEPT = "this computer slept, stood still or had its clock set"
+
+
 def alive(home):
-    """The loop runs at this moment."""
-    loop_said(home, lambda st: st.say("alive", json.dumps(time.time())))
+    """The loop runs at this moment. Where longer than GAP went by since it last said so, though it is the same loop, the computer slept, and that is kept as `came_back` keeps an end."""
+    def told(st):
+        last, now = noted_time(st, "alive"), time.time()
+        if isinstance(last, float) and now - last > GAP:
+            st.say("away", json.dumps([last, now, SLEPT]))
+        st.say("alive", json.dumps(now))
+    loop_said(home, told)
 
 
 def ended(home, by):
@@ -162,23 +178,20 @@ def ended(home, by):
 
 
 def came_back(home):
-    """The loop starts: where it had not been running for longer than GAP and its owner had not ended it, that is kept as `away`, [since, until, why or ""], for `service.not_running`."""
-    def read(st, about):
-        try:
-            return json.loads(st.said_of(about) or "null")
-        except ValueError:
-            return None
+    """The loop starts: where it had not been running for longer than GAP and its owner had not ended it, that is kept as `away`, [since, until, why or ""], for `service.not_running`.
+    Where the last time noted lies ahead, the clock was set back meanwhile: since when is not known then, None, and never taken for no time at all."""
     def told(st):
-        since, end, now, by = read(st, "alive"), read(st, "loop ended"), time.time(), ""
+        since, end, now, by = noted_time(st, "alive"), noted_time(st, "loop ended"), time.time(), ""
         st.unsay("loop ended")
+        st.say("alive", json.dumps(now))
         if not isinstance(since, float):   # it never ran, or that can't be read
             return
         if isinstance(end, list) and len(end) == 2 and isinstance(end[0], float) and end[0] >= since:   # an older one is of an earlier run
             since, by = end
         if by == "owner":
             st.unsay("away")
-        elif now - since > GAP:
-            st.say("away", json.dumps([since, now, by]))
+        elif since > now or now - since > GAP:
+            st.say("away", json.dumps([None if since > now else since, now, by]))
     loop_said(home, told)
 
 

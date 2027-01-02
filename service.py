@@ -246,10 +246,10 @@ def status(home, app=None):
 
 
 def not_running(st):
-    """When Nyx had not been running though its owner had not ended it, for a day after it came back: {"since", "until", "why"}, `why` "" where that is not known; else None."""
+    """When Nyx had not been running though its owner had not ended it, for a day after it came back: {"since", "until", "why"}, `since` None and `why` "" where that is not known; else None."""
     try:
         since, until, why = json.loads(st.said_of("away") or "null")
-        return {"since": since, "until": until, "why": why} if 0 <= time.time() - until < 24 * 3600 and since <= until and isinstance(why, str) else None
+        return {"since": since, "until": until, "why": why} if abs(time.time() - until) < 24 * 3600 and (since is None or since <= until) and isinstance(why, str) else None   # until can lie ahead, where the clock was set back since
     except (ValueError, TypeError):
         return None
 
@@ -257,7 +257,8 @@ def not_running(st):
 def not_running_words(one):
     """That as every interface says it."""
     at = lambda when: time.strftime("%b %d %H:%M", time.localtime(when))
-    return f"Nyx was not running from {at(one['since'])} to {at(one['until'])}: {one['why'] or 'why it ended is not known'}"
+    when = f"before {at(one['until'])}, for how long is not known" if one["since"] is None else f"from {at(one['since'])} to {at(one['until'])}"
+    return f"Nyx was not running {when}: {one['why'] or 'why it ended is not known'}"
 
 
 def goals_short(home, app=None):
@@ -2846,6 +2847,9 @@ def instead(home, id, words, who, fingerprint=None):
             goes = (f"{job} is asked " + ("once it is switched on" if not config["jobs"][job]["enabled"] else "again once you let Nyx run again" if run.stopped(home, found["app"]) is not None else "again at once")
                     + ", and this plan stands until another one is there")
             if before and before["stands"] == "asked" and before["words"] == words:
+                with st.whole():   # a person asks again: it is tried at once again, and what stood in the way before is no answer to this asking
+                    run.untried(st, found["app"], job, before["input"])
+                    st.instead_stands(found["id"], "asked")
                 return answer("asked already", goes)
             run.answered(home, st, config, found, "words", who, apps)
             rule = left_by_rule(home, st, apps[found["app"]], found)

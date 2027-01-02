@@ -18,6 +18,19 @@ class KeptWork(world.World):
         self.nyx("run", "shop", "builder"); (pull,) = self.items("pull-request"); self.assertIn("1 passed", pull["content"]["tests"]); self.nyx("run", "shop", "builder"); self.assertEqual(len(self.items("pull-request")), 1)
         with sqlite3.connect(self.data / "state.db") as db: self.assertEqual(db.execute("select count(*) from askings where job = 'builder'").fetchone()[0], 1)
 
+    def test_a_change_whose_own_tests_kill_nyx_is_set_aside_and_the_next_has_its_turn(self):
+        """Its test.sh ends every Nyx that runs it, for real, with SIGKILL."""
+        (self.app / "test.sh").write_text('''if test "$(cat price.txt)" = 12; then p=$$; while test "$p" -gt 1; do p=$(ps -o ppid= -p $p | tr -d ' '); if ps -o args= -p $p | grep -q "nyx.py run shop builder"; then kill -9 $p; fi; done; fi\ntest "$(cat price.txt)" -gt 0\n'''); self.merge()
+        self.begin(); self.agent(); host = self.config / "host.toml"; host.write_text(host.read_text() + '\n[applications.shop]\ntests = "open"\n'); self.nyx("connect", "engine", "claude-code"); import run, service
+        home = run.Home(self.config, self.data)
+        for words in ("Make the price 12.", "Say ok in ok.txt."): self.assertEqual(service.ask(home, "shop", "builder", words, service.owner(home))["result"], "asked")
+        go = lambda: subprocess.run([sys.executable, str(world.ROOT / "nyx.py"), "run", "shop", "builder"], env=self.env, cwd=self.home, capture_output=True, stdin=subprocess.DEVNULL, timeout=120).returncode
+        codes = []
+        while len(codes) < 9 and (not codes or codes[-1]): codes.append(go())
+        self.assertEqual(codes[-1], 0); self.assertEqual(set(codes[:-1]), {-signal.SIGKILL}); self.assertLessEqual(len(codes), 6)   # the other may have had its turn first
+        waiting = self.items(); (aside,) = [one for one in waiting if one["content"].get("what") == "task"]; self.assertIn("Its tests may be what ends Nyx", aside["content"]["why"]); (pull,) = [one for one in waiting if one["kind"] == "pull-request"]; self.assertEqual(pull["content"]["paths"], ["ok.txt"])
+        kept = [one for one in self.git("branch", "--list", "nyx/*", "--format=%(refname:short)").split() if one != pull["content"]["branch"]]; self.assertEqual(len(kept), 1); self.assertIn(kept[0], aside["content"]["why"])
+
 
 if __name__ == "__main__":
     unittest.main()

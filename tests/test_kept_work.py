@@ -2,7 +2,7 @@
 """What a coding engine finished outlives the end of Nyx: the next run goes on from it and asks no engine again, builds anew what it can't go on from, and never proposes one task's work twice or without its tests."""
 import contextlib, copy, json, os, pathlib, shutil, signal, sqlite3, subprocess, sys, threading, unittest, unittest.mock
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
-import codehost, engines, ledger, run, service, state
+import codehost, engines, ledger, nyx, run, service, state
 import test_flow, test_not_run, test_place_free
 from test_cut_short_anywhere import killed_at
 from test_reviewed_before import CRITIC, FINDING, WISE
@@ -54,7 +54,7 @@ class KeptWork(test_not_run.Base):
                    "the engine that made it is not the one that would make it now": other_entry,
                    "what the main branch changed since can't be told": note(base="0" * 40)}
         broken = {"no JSON": lambda: record(lambda st: [st.say(about, "{not") for about, _ in st.said_under("built/example")]), "a list": lambda: record(lambda st: [st.say(about, "[1]") for about, _ in st.said_under("built/example")]),
-                  "an option for a commit": note(commit="--all"), "a try there is not": note(attempt=9), "a try that is no number": note(attempt=True)}
+                  "an option for a commit": note(commit="--all"), "a try there is not": note(attempt=9), "a try that is no number": note(attempt=True), "a count that is none": note(resumed=-1)}
         for why, change in [*changes.items(), *((("what was noted of it can't be read", one)) for one in broken.values())]:
             with self.subTest(why):
                 self.cut(); change(); self.build(self.does()); self.assertEqual(self.decided("built anew"), [why]); self.assertEqual(self.decided("gone on with"), []); self.assertEqual(len(self.asked), 2)
@@ -110,6 +110,57 @@ class KeptWork(test_not_run.Base):
             with self.assertRaises(SystemExit): self.build(self.does(lambda folder: None, revises))
             self.assertEqual(len(self.asked), 2); self.assertNotEqual(turns[0], turns[1]); (note,) = self.notes(); self.assertEqual(note["commit"], turns[1]); self.build(self.does())
         self.assertEqual(self.one_change(2)["content"]["commit"], turns[1])
+    def reviewing(self, *ends):
+        """Every review finds something; the ones of these numbers end Nyx."""
+        turns = []
+        def review(*given):
+            turns.append(1)
+            if len(turns) in ends: raise SystemExit(143)
+            return [FINDING], [], ""
+        return unittest.mock.patch.object(run, "asked_to_review", review)
+    def test_the_revisions_made_before_an_end_count(self):
+        self.critic(); revises = lambda folder: (folder / "fixed.txt").write_text(f"revised {len(self.asked)}\n"); first = lambda folder: None
+        with self.reviewing(*range(2, 20, 2)):   # each run is ended at its second review
+            for _ in range(nyx.REVISIONS):
+                with self.assertRaises(SystemExit): self.build(self.does(first, revises))
+            self.build(self.does(first, revises))
+        self.assertEqual(len(self.asked), 1 + nyx.REVISIONS); (pull,) = self.pulls(); self.assertIn(f"after {nyx.REVISIONS} revision(s)", json.dumps(pull["content"]))
+    def test_one_piece_of_work_is_one_turn_however_often_it_was_gone_on_with(self):
+        self.critic()
+        for _ in range(4):
+            with self.reviewing(1), self.assertRaises(SystemExit): self.build(self.does())
+        with unittest.mock.patch.object(run, "asked_to_review", lambda *given: ([], [], "")): self.build(self.does())
+        st = self.home.state(); turns = [tuple(row) for row in st.db.execute("select engine, came from turns where job = 'build'")]; st.db.close(); self.assertEqual(turns, [("coder", "made")]); self.one_change()
+    def fails(self, times):
+        """Work on it that fails by an error of its own, and not since anybody ended it."""
+        def error(): raise OSError("x")
+        for _ in range(times):
+            with self.ending(error): self.build(self.does())
+    def test_after_the_third_end_of_its_own_it_is_set_aside_its_branch_stays_and_the_owner_is_asked(self):
+        self.fails(4); self.assertEqual((len(self.decided("gone on with")), self.decided("set aside")), (3, [])); (branch,) = self.branches(); self.build(self.does()); self.assertEqual(self.decided("set aside"), [run.ENDED]); ask = self.ask_of(self.plan)
+        self.assertIn("3 times in a row Nyx ended or failed", ask); self.assertIn(branch, ask)
+        for _ in range(2): self.build(self.does())
+        self.assertEqual((self.branches(), len(self.notes()), len(self.asked), len(self.decided("gone on with")), self.pulls()), ([branch], 1, 1, 3, []))
+        self.assertEqual(service.again(self.home, self.plan, "the-owner")["result"], "done"); self.build(self.does()); self.assertEqual(self.decided("built anew"), ["it was set aside, and is to be built again"]); self.one_change(2)
+    def test_asked_for_again_it_has_one_more_try(self):
+        self.fails(4); self.build(self.does()); service.again(self.home, self.plan, "the-owner"); self.fails(2); self.assertEqual(len(self.decided("set aside")), 1); self.build(self.does()); self.assertEqual((len(self.decided("set aside")), len(self.asked)), (2, 2))
+    def test_set_aside_and_withdrawn_its_branch_goes(self):
+        self.fails(4); self.build(self.does()); self.assertEqual(self.no(self.plan)["result"], "rejected"); self.build(self.does()); self.assertEqual(self.notes(), []); self.nothing_left()
+    def test_the_same_of_what_was_asked_of_the_builder_itself_and_others_have_their_turn(self):
+        self.settings('reads = ["plan"]\nmakes = ["pull-request"]', 'reads = ["owner", "plan"]\nmakes = ["pull-request"]'); self.assertEqual(self.no(self.plan)["result"], "rejected"); service.ask(self.home, "example", "build", "add it", "the-owner"); self.fails(4); service.ask(self.home, "example", "build", "add another", "the-owner"); self.build(self.does())
+        (aside,) = [one for one in self.state_items() if service.set_aside(one)]; self.assertEqual(aside["status"], "waiting"); self.assertIn("3 times in a row Nyx ended or failed", aside["content"]["why"]); self.assertEqual((len(self.pulls()), len(self.notes()), len(self.branches())), (1, 1, 2))
+        self.assertEqual(self.no(aside["id"])["result"], "rejected"); self.build(self.does()); self.assertEqual((self.notes(), len(self.branches())), ([], 1))
+    def test_an_end_somebody_asked_for_counts_for_nothing(self):
+        def stopped(): service.stop(self.home, "the-owner"); raise run.because(run.HALTED, "stopped")
+        def over(): engines.OVER.set(); raise engines.NotAsked("Nyx is being ended")
+        self.addCleanup(engines.OVER.clear); self.cut()
+        for how in (lambda: (_ for _ in ()).throw(SystemExit(143)), lambda: (_ for _ in ()).throw(KeyboardInterrupt()), stopped, over) * 2:
+            with contextlib.suppress(SystemExit, KeyboardInterrupt, engines.NotAsked), self.ending(how): self.build(self.does())
+            engines.OVER.clear(); service.resume(self.home, "the-owner"); (note,) = self.notes(); self.assertEqual(note["resumed"], 0)
+        self.assertEqual(len(self.decided("gone on with")), 8); self.build(self.does()); self.one_change()
+    def test_a_job_that_is_switched_off_keeps_it_and_goes_on_once_it_is_on(self):
+        self.cut(); self.settings("[jobs.build]\nenabled = true", "[jobs.build]\nenabled = false"); run.cycle(self.home, {}); self.assertEqual((len(self.notes()), len(self.branches())), (1, 1))
+        self.settings("[jobs.build]\nenabled = false", "[jobs.build]\nenabled = true"); self.build(self.does()); self.one_change()
     def test_a_change_of_the_spare_engine_goes_on_as_its_own(self):
         (self.home.config / "host.toml").write_text(SPARE); worked = []
         def first(app, job, brief, inputs, folder): worked.append("coder"); return "nothing to do"

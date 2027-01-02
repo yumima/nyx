@@ -16,7 +16,7 @@ class NotRunning(test_ops.Fixture):
         with self.at(ahead), self.assertRaises(ends): ops.loop(self.home, lambda line: None, start=lambda *given: types.SimpleNamespace(poll=lambda: 0, wait=lambda timeout: 0), sleep=sleep)
     def killed(self, ahead):
         """It ran then, and was killed with no word of its end."""
-        with self.at(ahead): ops.alive(self.home)
+        st = self.home.state(); st.say("alive", json.dumps(time.time() + ahead)); st.db.close()
     def said(self, about):
         st = self.home.state()
         try: return st.said_of(about)
@@ -47,6 +47,18 @@ class NotRunning(test_ops.Fixture):
         self.killed(-7200); self.loop(); self.assertIn("why it ended is not known", self.words())
     def test_a_first_start_and_a_short_gap_say_nothing(self):
         self.loop(); self.assertIsNone(self.words()); self.killed(-170); self.loop(); self.assertIsNone(self.words())
+    def test_a_clock_that_was_ahead_gives_not_known_for_how_long_and_never_no_words(self):
+        self.killed(7200); self.loop(); self.assertRegex(self.words(), "^Nyx was not running before .*, for how long is not known: why it ended is not known$"); self.assertIsNone(service.status(self.home)["not_running"]["since"]); self.assertIn(self.words(), self.command("status")[1])
+        self.killed(7200)
+        with self.at(7300): ops.ended(self.home, "owner")
+        self.loop(); self.assertIsNone(self.words())
+    def test_a_computer_that_slept_while_the_loop_lived_on_says_so_and_ordinary_minutes_do_not(self):
+        now = [time.time()]; slept = iter((60, 7200, 60))
+        def sleep(seconds):
+            if (more := next(slept, None)) is None: raise KeyboardInterrupt
+            now[0] += more
+        with unittest.mock.patch.object(time, "time", lambda: now[0]), self.assertRaises(KeyboardInterrupt): ops.loop(self.home, lambda line: None, start=lambda *given: types.SimpleNamespace(poll=lambda: 0, wait=lambda timeout: 0), sleep=sleep)
+        since, until, why = json.loads(self.said("away")); self.assertEqual((round(until - since), why), (7200, ops.SLEPT))
     def test_the_words_are_gone_after_a_day(self):
         self.killed(-7200); self.loop(); self.assertIsNotNone(self.words(23 * 3600)); self.assertIsNone(self.words(24 * 3600 + 60))
     def test_a_record_that_cant_be_read_ends_no_loop_and_none_is_made(self):

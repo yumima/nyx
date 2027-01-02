@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """While Nyx is running, what a person asks in a terminal, in the session or on the page is done beside the cycle that builds: once, whoever takes it up, and kept where it could not be done."""
-import contextlib, io, os, pathlib, signal, sys, threading, time, unittest, unittest.mock
+import contextlib, io, os, pathlib, re, signal, sys, threading, time, unittest, unittest.mock, urllib.parse
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import api, engines, nyx, ops, run, service, session, state, ui
 import test_asked_at_once
+from browser import Browser
 
 
 class Beside(test_asked_at_once.AtOnce):
@@ -72,6 +73,28 @@ class Beside(test_asked_at_once.AtOnce):
         for title in ("plan 1", "plan 2"): self.assertIn(title, out.getvalue())
     def test_an_engine_that_fails_is_asked_once_and_the_asking_is_said_to_be_kept(self):
         self.running(); self.engine = self.fails; code, said = self.asks(); self.assertEqual((code, len(self.asked)), (3, 1)); self.assertIn("503", said); self.assertIn("kept: your asking is taken up at the job's next run", said); self.assertEqual(self.states(), {"a thing": "waiting"})
+    def stands(self, id): row = service.item(self.home, id)["instead"]; return row["stands"] != "asked" or row["why"]
+    def test_the_same_words_again_after_a_failure_are_tried_again_and_the_old_failure_is_not_shown_as_new(self):
+        """In a terminal, in the session and on the page, while the loop runs."""
+        with open(self.home.config / "host.toml", "a") as host: host.write('plans = "ask"\n')
+        self.ask("a thing"); run.cycle(self.home, {"plain": self.plan}, only=("example", "plan")); self.running(); good = self.engine; words = "larger, please"
+        plan = lambda: next(one for one in self.state_items() if one["job"] == "plan" and one["status"] == "waiting")
+        def terminal(id): return self.typed("instead", id[:8], words)[1]
+        def in_session(id): said = []; session.Session(self.home, lambda *_: "", said.append, None).other_way(service.item(self.home, id), words); return "\n".join(said)
+        server = ui.server(self.home, 0); self.addCleanup(server.server_close); self.addCleanup(server.shutdown); threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+        def request(method, path, **form):
+            conn = Browser(server, timeout=10); conn.request(method, path, urllib.parse.urlencode(form) if form else None, {"Content-Type": "application/x-www-form-urlencoded"})
+            answer = conn.getresponse(); body = answer.read().decode(); conn.close(); return body
+        def page(id):
+            before = len(self.asked); token = re.search(r'name="token" value="([^"]+)"', request("GET", "/?view=needs"))[1]; request("POST", "/instead", token=token, id=id, text=words, fingerprint=service.item(self.home, id)["fingerprint"])
+            self.until(lambda: len(self.asked) > before); self.until(lambda: not state.worked_on(self.home.data / "jobs", run.job_lock("example", "plan")) and server.RequestHandlerClass); self.until(lambda: self.stands(id))
+            return " ".join(service.instead_told(service.item(self.home, id)))
+        for way in (terminal, in_session, page):
+            with self.subTest(way.__name__):
+                id = plan()["id"]; self.engine = self.fails; before = len(self.asked); self.assertIn("503", way(id)); self.assertEqual(len(self.asked), before + 1)
+                self.engine = good; said = way(id); self.assertEqual(len(self.asked), before + 2); self.assertNotIn("503", said); self.assertNotEqual(plan()["id"], id)
+    def test_asked_again_by_nobody_it_is_not_tried_again(self):
+        self.ask("a thing"); self.engine = self.fails; self.running(); run.at_once(self.home, "example", engines.available()); run.at_once(self.home, "example", engines.available()); self.assertEqual(len(self.asked), 1)
     def test_ended_in_the_engine_the_asking_is_kept_and_done_by_the_next_look(self):
         self.running()
         def ends(*given): raise KeyboardInterrupt
