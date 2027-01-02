@@ -47,7 +47,7 @@ class SettingsPage(Two):
         self.serve(); body = self.text(); self.assertIn(f"This is newer than Nyx 0.0.1, which is of {day}.", body); self.assertNotIn("is in place now", body)
         self.ours("commit", "-q", "--allow-empty", "-m", "and more"); self.ours("tag", "-a", "v0.0.2", "-m", "Nyx 0.0.2"); self.assertIn("Nyx 0.0.2 is in place now.", self.text())
         self.ours("tag", "-d", "v0.0.1", "v0.0.2"); self.serve(); self.assertIn("Which version this is can't be told: this copy of Nyx holds none.", self.text())
-        with unittest.mock.patch.object(version, "HERE", self.root / "nothing"): self.assertEqual(version.running(), ("", None, False, "")); self.assertEqual(version.newer(), ("", "")); self.assertIn("can't be told", self.text())
+        with unittest.mock.patch.object(version, "HERE", self.root / "nothing"): self.assertEqual(version.running(), ("", None, False, "")); self.assertIsNone(version.newer()[0]); self.assertIn("Which version this is can't be told", self.text())
     def test_only_the_press_asks_the_network_and_what_is_new_is_shown(self):
         self.release("v0.0.10", "Nyx 0.0.10\n\nIt tells the time.\nAnd the day."); self.release("v0.0.9", "Nyx 0.0.9")
         for path in ("/", HERE, "/?view=agents", "/?only=example&view=settings"): self.raw(path)
@@ -71,6 +71,17 @@ class SettingsPage(Two):
         self.instead = lambda: (128, "", f"fatal: unable to access 'https://me:sesame{chr(64)}host.example/nyx': gone"); body = says("'https://host.example/nyx': gone"); self.assertNotIn("sesame",body + (self.home.data / version.LOOKED).read_text())
         (self.home.data / ".looked.json.new").mkdir(); body = self.press(); self.assertIn("Whether a newer version is out is not known: the newest version", body); self.assertNotIn("sesame",body); (self.home.data / ".looked.json.new").rmdir()
         self.instead = None; self.ours("remote", "remove", "origin"); says("this copy was cloned from nowhere")
+    def test_where_git_does_not_name_the_versions_it_is_not_said_that_none_is_newer(self):
+        self.release("v0.0.2", "It tells the time."); self.assertIn("Nyx 0.0.2 is out.", self.press()); real = ops.asked
+        def failing(answer, *which): return unittest.mock.patch.object(ops, "asked", lambda *words, **more: answer if all(word in words for word in which) else real(*words, **more))
+        for answer in ((None, "", "git: TimeoutExpired"), (128, "", "fatal: detected dubious ownership in repository")):
+            for which in (("tag",), ("tag", "--merged")):
+                with self.subTest(answer=answer, which=which), failing(answer, *which):
+                    body = self.text(); self.assertRegex(body, r"Nyx last looked \w{3} \d\d \d\d:\d\d\."); self.assertIn(f"Whether a newer version is out can't be told now, since the versions this copy knows of can't be read: {answer[2]}.", body)
+                    self.assertNotIn("knows of no newer version", body); self.assertNotIn("is out.", body); self.assertIn("Check now", body)
+            with self.subTest(answer=answer, which="words"), failing(answer, "for-each-ref"):
+                body = self.text(); self.assertIn("Nyx 0.0.2 is out.", body); self.assertIn("What is new in it can't be read now.", body); self.assertNotIn("wrote nothing", body)
+        body = self.text(); self.assertIn("Nyx 0.0.2 is out.", body); self.assertNotIn("can't be told now", body)   # once git answers again
     def test_a_press_without_the_key_does_nothing_and_two_presses_look_once(self):
         self.assertEqual(self.ask("POST", "/look-newer", token="guess")[0], 403); self.assertEqual((self.fetches(), self.server.beside.looks), (0, False))
         go = threading.Event(); self.addCleanup(go.set); self.instead = lambda: (go.wait(20), (0, "", ""))[1]; key = self.key()

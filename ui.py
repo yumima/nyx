@@ -2671,12 +2671,15 @@ def version_part(home, token, beside, looking):
         looked = "When Nyx last looked for a newer version can&#x27;t be read."
     elif note["failed"]:
         looked = f'Nyx could not ask whether a newer version is out, {moment(note["at"])}: {e(note["failed"])}.'
-    elif tag:
+    elif tag is None or tag:   # where the versions can't be read, `news` says so
         looked = f'Nyx last looked {moment(note["at"])}.'
     else:
         looked = f'Nyx last looked {moment(note["at"])}. It knows of no newer version than the one that is here.'   # not that none was out then: an update may have put it here since
+    told = "What is new in it can't be read now." if words is None else words or "Its maker wrote nothing about it."
     news = (f'<p><b>Nyx {e(tag[1:])} is out.</b></p><details open><summary>What is new in {e(tag[1:])}</summary>'
-            f'<pre class="said" tabindex="0">{e(words or "Its maker wrote nothing about it.")}</pre></details>') if tag else ""
+            f'<pre class="said" tabindex="0">{e(told)}</pre></details>') if tag else ""
+    if tag is None:
+        news = f"<p>Whether a newer version is out can&#x27;t be told now, since the versions this copy knows of can&#x27;t be read: {e(words)}.</p>"
     return f'<p>{here}</p><p role="status">{looked}</p>{news}{"" if looking else button("look-newer", token, "Check now")}'
 
 
