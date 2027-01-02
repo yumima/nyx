@@ -19,11 +19,11 @@ class Watched(test_study_returns.Studied):
         if status: st.lesson_decided(source, status, "the-owner")
         if told_at is not None: st.db.execute("update lessons set told_at = ? where source = ?", (told_at, source))
         st.db.close()
-    def changes(self, had, of, since, lines=CLEAN):
-        """So many reviewed changes, of which the first `had` had the fault: made before the lesson, or since and told it."""
+    def changes(self, had, of, since, lines=CLEAN, whole=True):
+        """So many reviewed changes, of which the first `had` had the fault: made before the lesson, or since and told it. `whole`: was each reviewed in whole, None for not known."""
         st = self.home.state(); start = len(st.items())
         for n in range(of):
-            id = f"{start + n:08}-{'since' if since else 'before'}"; st.add_item(id, "example", "fix", "pull-request", {"title": id}, ""); st.set_item(id, run.DONE, "merged"); st.note(id, "found", HAD if n < had else lines); st.note(id, "lessons", [SOURCE] if since else [])
+            id = f"{start + n:08}-{'since' if since else 'before'}"; st.add_item(id, "example", "fix", "pull-request", {"title": id}, ""); st.set_item(id, run.DONE, "merged"); st.note(id, "found", HAD if n < had else lines); st.note(id, "read", {"whole": whole, "held": False}) if whole is not None else None; st.note(id, "lessons", [SOURCE] if since else [])
             st.db.execute("update items set made = ? where id = ?", (TOLD_AT + (1 if since else -1) * (n + 1), id))
         st.db.close()
     def reads(self, *instead):
@@ -33,7 +33,7 @@ class Watched(test_study_returns.Studied):
             if brief != service.WATCH_ASKED: return kinds()
             self.shown.append([one["id"] for one in inputs]); self.fault = inputs[0]["text"]; answer = turns.pop(0) if turns else None; answer = answer() if callable(answer) else answer
             if isinstance(answer, Exception): raise answer
-            return [{"kind": "item", "content": {"has": ["99999999", *(one["id"] for one in inputs[1:] if "penguins" in one["text"])]}}] if answer is None else answer
+            return [{"kind": "item", "content": {"has": [one["id"] for one in inputs[1:] if "penguins" in one["text"]]}}] if answer is None else answer
         return engine
     def go(self, *instead, room=None, **others):
         reader = self.reads(*instead); self.shown.clear()
@@ -42,7 +42,7 @@ class Watched(test_study_returns.Studied):
     def one(self, source=SOURCE): return next(one for one in service.lessons(self.home) if one["source"] == source)
     def rows(self, source=SOURCE):
         st = self.home.state()
-        try: return st.watched().get(source, {})
+        try: return {item: (bool(since), None if had is None else bool(had)) for item, since, had in st.db.execute("select item, since, had from watched where source = ?", (source,))}
         finally: st.db.close()
 
     def test_what_the_count_says_and_when_it_proposes_to_take_the_lesson_away(self):
@@ -57,7 +57,7 @@ class Watched(test_study_returns.Studied):
         self.lesson(); self.changes(1, 2, False); self.changes(0, 2, True, lines=[]); st = self.home.state()
         for id, found_, told in (("late-not-told", HAD, []), ("late-not-known", HAD, None), ("not-reviewed", None, [SOURCE]), ("early-not-known", HAD, None)):
             st.add_item(id, "example", "fix", "pull-request", {"title": id}, ""); st.db.execute("update items set made = ? where id = ?", (TOLD_AT - 9 if "early" in id else TOLD_AT + 9, id))
-            if found_ is not None: st.note(id, "found", found_)
+            if found_ is not None: st.note(id, "found", found_); st.note(id, "read", {"whole": True, "held": False})
             if told is not None: st.note(id, "lessons", told)
         st.db.close(); self.go(); self.assertEqual([sorted(one) for one in self.shown], [["00000000", "00000001", "fault"]]); self.assertEqual(self.fault, "it forgets the penguins")
         self.assertEqual(self.rows(), {"00000000-before": (False, True), "00000001-before": (False, False), "00000002-since": (True, False), "00000003-since": (True, False)})
@@ -67,7 +67,8 @@ class Watched(test_study_returns.Studied):
         self.lesson(verdict="advice", text="Ask for an empty tank."); self.changes(1, 1, False); st = self.home.state(); st.note(SOURCE, "fault", {"kind": "no penguins", "changes": ["x"]}); st.db.close(); self.go(); self.assertEqual(self.fault, "no penguins")
     def test_a_study_that_broke_off_goes_on_where_it_ended(self):
         stop = lambda: service.stop(self.home, "the-owner") and None
-        for name, second, end in (("it fails", engines.Failed("it gave up"), "not counted: the engine gave no answer (Failed)"), ("no list", [{"kind": "item", "content": {"has": "all"}}], "not counted: the answer was not in the form asked for"), ("words", "none", "not counted: the answer was not in the form asked for")):
+        for name, second, end in (("it fails", engines.Failed("it gave up"), "not counted: the engine gave no answer (Failed)"), ("no list", [{"kind": "item", "content": {"has": "all"}}], "not counted: the answer was not in the form asked for"), ("words", "none", "not counted: the answer was not in the form asked for"),
+                                  ("one it was not shown", [{"kind": "item", "content": {"has": ["99999999"]}}], "not counted: the answer was not in the form asked for"), ("one it was shown and one not", lambda: [{"kind": "item", "content": {"has": [self.shown[-1][1], "99999999"]}}], "not counted: the answer was not in the form asked for"), ("no id", [{"kind": "item", "content": {"has": [["x"]]}}], "not counted: the answer was not in the form asked for")):
             with self.subTest(name):
                 self.setUp(); self.lesson(); self.changes(3, service.STUDIED + 5, False); said = self.go(None, second, room=900000); self.assertIn(end, said); self.assertEqual([len(one) - 1 for one in self.shown], [service.STUDIED, 5]); self.assertEqual(len(self.rows()), service.STUDIED)
                 self.go(room=900000); self.assertEqual([len(one) - 1 for one in self.shown], [5]); self.assertEqual(self.one()["before"], [3, service.STUDIED + 5])
@@ -77,7 +78,21 @@ class Watched(test_study_returns.Studied):
     def test_what_is_asked_fits_the_engines_room(self):
         self.lesson(); self.changes(12, 12, False, lines=CLEAN); st = self.home.state(); st.note("00000000-before", "found", ["- x.py: penguins \n" * 2000]); st.db.close(); sizes, real = [], self.reads()
         def reader(app, job, brief, inputs): sizes.append(len(brief) + len(json.dumps(inputs))); return real(app, job, brief, inputs)
-        reader.room = 2000; service.study(self.home, "example", "fix", {"plain": reader}); self.assertEqual(self.one()["before"], [12, 12]); self.assertGreater(len(self.shown), 1); self.assertLessEqual(max(sizes[:len(self.shown)]), 2000)
+        reader.room = 2000; service.study(self.home, "example", "fix", {"plain": reader}); self.assertEqual((self.one()["before"], self.one()["unclear"]), ([12, 12], 0)); self.assertGreater(len(self.shown), 1); self.assertLessEqual(max(sizes[:len(self.shown)]), 2000)
+    def test_what_was_reviewed_in_part_shows_that_a_fault_was_there_and_never_that_it_was_not(self):
+        for name, whole in (("in part", False), ("not known", None)):
+            with self.subTest(name):
+                self.setUp(); self.lesson(); self.changes(4, 8, False); self.changes(1, 10, True); self.changes(2, 5, True, whole=whole); self.changes(0, 3, False, lines=[], whole=whole); self.go(); one = self.one()
+                self.assertEqual((one["before"], one["since"], one["unclear"]), ([4, 8], [3, 12], 6)); words = "its fault: 4 of 8 changes before it, 3 of 12 since, and 6 left out: not known to be reviewed in whole, so that none was found does not say it was not there; fewer since"; self.assertEqual(one["watched"], words)
+                for view in self.views(): self.assertIn(words, view)
+                self.go(); self.assertEqual(self.shown, [])   # it stays not known, and is not asked about again
+    def test_findings_too_long_to_be_read_whole_can_not_show_that_the_fault_was_not_there(self):
+        self.lesson(); self.changes(0, 1, False, lines=["- x.py: slow \n" * 2000]); self.go(room=2000); self.assertEqual((self.one()["before"], self.one()["unclear"]), ([0, 0], 1))
+    def test_what_was_counted_for_other_words_is_not_kept_for_the_new_ones(self):
+        for name, others in (("other words", lambda: self.lesson(text="other words")), ("gone", lambda: (st := self.home.state()).lesson_dropped(SOURCE) or st.db.close()), ("gone and told anew", lambda: (st := self.home.state()).lesson_dropped(SOURCE) or st.db.close() or self.lesson(told_at=TOLD_AT + 50))):
+            with self.subTest(name):
+                self.setUp(); self.lesson(); self.changes(3, service.STUDIED + 5, False); said = self.go(lambda: others() and None, room=900000); self.assertEqual((self.rows(), len(self.shown)), ({}, 1)); self.assertIn("not counted: the lesson changed while its fault was counted", said)
+                self.assertEqual([line for line in service.log(self.home, limit=None) if line.get("result") == "counted"], [])
     def test_other_words_take_the_count_away_and_being_told_again_keeps_the_first_time(self):
         self.lesson(told_at=None); first = self.one()["told_at"]; self.assertGreater(first, 0); self.changes(1, 2, False); self.go(); self.assertEqual(len(self.rows()), 2)
         for status in ("retired", "told"): st = self.home.state(); st.lesson_decided(SOURCE, status, "the-owner"); st.db.close(); self.assertEqual((self.one()["told_at"], len(self.rows())), (first, 2))

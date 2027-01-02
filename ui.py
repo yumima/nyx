@@ -1745,7 +1745,8 @@ def links_view(home, token, app, said=""):
 
 
 LEAVES = ("It runs outside this computer. Ticked, this leaves with its work, from its next asking on: the reasons people gave with their verdicts on this application's jobs, and lessons drawn from them, each only once you had it told. "
-          "Never one learned from strangers' words or private data, never one that holds a key or a mail address, never your notes. No engine outside this computer is told them without a tick of its own.")
+          "Never one learned from strangers' words or private data, never one that holds a key or a mail address, never your notes. No engine outside this computer is told them without a tick of its own. "
+          "The tick goes by the engine's name: whatever program, address or model host.toml has under that name when a piece of work begins is told them.")
 
 
 def team_view(home, token, app, said=""):

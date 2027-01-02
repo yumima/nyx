@@ -55,7 +55,7 @@ create table if not exists told (id text primary key, brief text not null);
 create table if not exists lessons (source text primary key, app text not null, job text not null, verdict text not null, text text not null,
     who text not null, at real not null, written text not null, status text not null check (status in ('proposed', 'told', 'retired')), decided text not null, tested text not null, without text not null,
     engine text not null, model text not null, tried text not null, tried_engine text not null, tried_model text not null, tried_at real not null, told_at real not null);   -- engine and model: whose work it was learned from, "" where not known; tried: what came of its last comparison, the engine and model it was made with, and when; told_at: when it was first told, 0 where not known
-create table if not exists watched (source text not null, item text not null, since integer not null, had integer not null, at real not null, primary key (source, item));   -- a reviewed change counted once for a lesson: was its maker told the lesson, and had it the lesson's fault
+create table if not exists watched (source text not null, item text not null, since integer not null, had integer, at real not null, primary key (source, item));   -- a reviewed change counted once for a lesson: was its maker told the lesson, and had it the lesson's fault, null where that can't be known
 create table if not exists asks (id text primary key, app text not null, job text not null, text text not null, who text not null, at real not null);
 create table if not exists brought (id text primary key, counts text not null, at real not null);   -- what an effect brought, in numbers, as its connector last told
 create table if not exists used (engine text not null, at real not null, tokens_in integer not null, tokens_out integer not null);   -- what an outside model's address counted for one answer
@@ -1125,7 +1125,9 @@ class State:
 
     def forget(self, before):
         """Delete saved steps older than a time, and with them any customer's words they hold. Returns how many. What
-        engines said when nothing came of a task is deleted with them, and not counted."""
+        engines said when nothing came of a task is deleted with them, and not counted, and so is what was counted for a
+        lesson that is gone."""
+        self.db.execute("delete from watched where source not in (select source from lessons)")
         self.db.execute("delete from idle where at < ?", (before,))
         return self.db.execute("delete from steps where at < ?", (before,)).rowcount
 
@@ -1174,15 +1176,20 @@ class State:
         """What the owner said of a lesson. When it was first told is kept, however often it is taken away and told again."""
         self.db.execute("update lessons set status = ?, decided = ?, told_at = case when ? = 'told' and told_at = 0 then ? else told_at end where source = ?", (status, who, status, time.time(), source))
 
-    def lesson_watched(self, source, item, since, had):
-        """Count one reviewed change for a lesson, once: was its maker told the lesson, and did the change have its fault?"""
-        self.db.execute("insert into watched (source, item, since, had, at) values (?, ?, ?, ?, ?) on conflict do nothing", (source, item, int(since), int(had), time.time()))
+    def lesson_watched(self, lesson, item, since, had):
+        """Count one reviewed change for a lesson, as it was read before the counting began, once: was its maker told the lesson, and did the change have its fault, None where that is not known? Returns whether it was counted: not for a lesson that got other words meanwhile, or is gone."""
+        return self.db.execute("insert into watched (source, item, since, had, at) select source, ?, ?, ?, ? from lessons where source = ? and verdict = ? and text = ? and told_at = ? on conflict do nothing",
+                               (item, int(since), None if had is None else int(had), time.time(), lesson["source"], lesson["verdict"], lesson["text"], lesson["told_at"])).rowcount == 1
 
-    def watched(self):
-        """The changes counted for each lesson: {source: {item: (since, had)}}."""
+    def counted(self, source):
+        """The ids of the changes that were counted for a lesson."""
+        return {item for (item,) in self.db.execute("select item from watched where source = ?", (source,))}
+
+    def watched(self, sources):
+        """How many changes were counted for each of these lessons: {source: {(since, had): how many}}, had None where it is not known."""
         found = {}
-        for source, item, since, had in self.db.execute("select source, item, since, had from watched"):
-            found.setdefault(source, {})[item] = (bool(since), bool(had))
+        for source, since, had, many in self.db.execute(f"select source, since, had, count(*) from watched where source in ({','.join('?' * len(sources))}) group by source, since, had", tuple(sources)):
+            found.setdefault(source, {})[bool(since), None if had is None else bool(had)] = many
         return found
 
     def lessons(self, app=None):

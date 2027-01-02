@@ -173,7 +173,7 @@ class Lessons(Fixture):
     def test_the_page_has_an_empty_box_for_each_engine_outside_that_may_do_a_job_and_says_what_leaves(self):
         page = self.view(); self.assertNotIn('name="lessons.coder"', page); self.assertNotIn('name="lessons.plain"', page)
         for name in ("master", "other"): self.assertIn(f'<input type="checkbox" name="lessons.{name}" value="yes">', page); self.assertIn(f'name="offered.{name}" value="off"', page)
-        for words in ("the reasons people gave with their verdicts", "each only once you had it told", "never your notes", "a tick of its own"): self.assertIn(words, page)
+        for words in ("the reasons people gave with their verdicts", "each only once you had it told", "never your notes", "a tick of its own", "whatever program, address or model host.toml has under that name"): self.assertIn(words, page)
         self.assertNotIn("This application is private", page); settings = self.app / ".nyx/app.toml"; settings.write_text(settings.read_text().replace('visibility = "public"', 'visibility = "private"') + "[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n"); self.commit("private now"); self.assertIn("This application is private, so its own code counts as private data, and nothing goes.", self.view())
         self.choose(lessons={"master": True})
         with unittest.mock.patch.object(staff, "ready", lambda home: {}): page = self.view()   # it stands where it can't be asked now, too

@@ -151,6 +151,11 @@ class Approvals(unittest.TestCase):
         self.state.step("run1", "sorted", lambda: {"text": "a customer's words"})
         self.assertEqual(self.state.forget(time.time() + 1), 1)
         self.assertEqual(self.state.db.execute("select count(*) from steps").fetchone()[0], 0)
+    def test_what_was_counted_is_read_for_the_lessons_asked_about_and_goes_with_a_lesson_that_is_gone(self):
+        for source in ("one", "two"): self.state.lesson_proposed(source, "a", "j", "wrong", "why", "w", "m")
+        for one in self.state.lessons(): [self.state.lesson_watched(one, item, True, had) for item, had in (("x", True), ("y", False), ("z", None), ("w", None))]
+        self.assertEqual((self.state.watched(["one", "gone"]), self.state.watched([])), ({"one": {(True, True): 1, (True, False): 1, (True, None): 2}}, {})); self.assertEqual(self.state.counted("one"), {"x", "y", "z", "w"})
+        self.state.db.execute("delete from lessons where source = 'one'"); self.state.forget(0); self.assertEqual({source for (source,) in self.state.db.execute("select source from watched")}, {"two"})
     def test_a_yes_to_one_action_is_not_a_yes_to_another(self):
         self.state.approve("a1", "hello", "the-owner")
         self.assertEqual(self.state.approved_by("a2", "hello"), [])
@@ -174,6 +179,6 @@ class Grown(unittest.TestCase):
             s = state.State(path)
             self.assertEqual(s.last_runs("a", "j"), [{"at": 1.0, "ok": True, "came": "worked", "took": None}])                 # what wasn't known then is not known now
             self.assertEqual([(one["text"], one["status"], one["tested"]) for one in s.lessons()], [("why", "told", "")])
-            self.assertEqual((s.lessons()[0]["told_at"], s.watched()), (0, {})); s.lesson_watched("s", "one", True, False); self.assertEqual(s.watched(), {"s": {"one": (True, False)}}); s.lesson_decided("s", "told", "w"); self.assertGreater(s.lessons()[0]["told_at"], 0)
+            self.assertEqual((s.lessons()[0]["told_at"], s.watched(["s"])), (0, {})); self.assertTrue(s.lesson_watched(s.lessons()[0], "one", True, False)); self.assertEqual(s.watched(["s"]), {"s": {(True, False): 1}}); s.lesson_decided("s", "told", "w"); self.assertGreater(s.lessons()[0]["told_at"], 0)
             s.run_ended("a", "j", True, 2.5); self.assertEqual(len(s.last_runs("a", "j")), 2)
             s.db.close(); state.State(path).db.close()                                                        # and opening it again changes nothing

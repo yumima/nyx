@@ -27,7 +27,7 @@ class LessonSent(test_staff.Fixture):
         application, st = run.applications(self.home)["example"], self.home.state()
         if made: st.add_item(source, "example", job, "item", {"title": source}, marks); st.set_item(source, run.REJECTED, "judged")
         st.lesson_proposed(source, "example", job, verdict, text, "the-owner", run.instructed(application, job))
-        if origin is not None: st.note(source, "from", origin)
+        if origin is not None: st.note(source, "from", origin); st.note(source, "held", False)
         if status: st.lesson_decided(source, status, "the-owner")
         st.db.close()
     def hand(self, name, *does):
@@ -113,7 +113,7 @@ class LessonSent(test_staff.Fixture):
                 ready, application, st = {"one": one, "two": two}, run.applications(self.home)["example"], self.home.state(); self.addCleanup(st.db.close)
                 with unittest.mock.patch.object(service.engines, "available", return_value=ready): (said,) = service.lessons(self.home, st=st)
                 outcome = {"commit": run.git(application.path, "rev-parse", application.ref), "checked": "", "ran": ""}
-                findings, _, why = run.asked_to_review(self.home, st, application, "fix", {"id": "t", "text": "a task"}, outcome, ready, self.home.host(), "one")
+                findings, _, why, _ = run.asked_to_review(self.home, st, application, "fix", {"id": "t", "text": "a task"}, outcome, ready, self.home.host(), "one")
                 self.assertEqual((findings, len(given)), ([], 1), why); self.assertEqual((WORDS in given[0], self.lines()), (told, [("two", "first", 1)] if told else []))
                 self.assertEqual((said["engine"], said["readers"], "two" in said["reaches"]), ("one", ["two"], told))
     def test_under_a_stop_nothing_is_asked_and_nothing_said_to_be_sent(self):
@@ -205,7 +205,7 @@ class LessonSent(test_staff.Fixture):
                 application, st = run.applications(self.home)["example"], self.home.state(); self.addCleanup(st.db.close)
                 outcome = {"commit": run.git(application.path, "rev-parse", application.ref), "checked": "", "ran": ""}
                 reads = self.model((act, {"read": [{"path": "fixed.txt"}]}), (lambda: None, {"proposals": found()}))
-                findings, _, why = run.asked_to_review(self.home, st, application, "fix", {"id": "t", "text": "a task"}, outcome, {"coder": reads}, self.home.host(), "another")
+                findings, _, why, _ = run.asked_to_review(self.home, st, application, "fix", {"id": "t", "text": "a task"}, outcome, {"coder": reads}, self.home.host(), "another")
                 self.assertEqual((findings, self.heard("coder")), ([], [True, told]), why); self.assertEqual(self.lines(), [("coder", "first", 1)] * (2 if told else 1))
     def test_the_five_newest_go_and_the_sixth_is_said_not_to(self):
         self.host("coder"); [self.lesson(f"n{n}", f"number {n}") for n in range(6)]; self.go(); (brief,) = self.given["coder"]

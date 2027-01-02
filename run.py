@@ -2623,10 +2623,12 @@ def reader_of(engines, by, config, host, st, chosen):
 
 def asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen):
     """Have the job named in `reviewed_by` read one change before it is proposed, by an engine other than the one that made
-    it: (what it found, its answer to each sentence of the task's finish line, "" or which part of the change it was shown)
-    or (None, None, why it was not reviewed). The engine's own words about its change are not shown to it."""
+    it: (what it found, its answer to each sentence of the task's finish line, "" or which part of the change it was shown,
+    whether it was told what stays on this computer, which its words may repeat) or (None, None, why it was not reviewed,
+    False). The engine's own words about its change are not shown to it."""
     config, files = application.config, application.files
     app, by, finish = config["name"], config["jobs"][job_name]["reviewed_by"], outcome.get("done", [])
+    held = []   # the lessons it was told that go to no engine outside, and the owner's notes
 
     def asked():
         stop = stopped(home, app)
@@ -2645,9 +2647,13 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
             tests, ran, line = outcome["checked"], outcome["ran"], finish_line(finish)
             change = git(application.path, "diff", "--no-color", "--no-ext-diff", "--ignore-submodules=none", f"{application.ref}...{commit}")
             brief = cases.brief(config, by, files[f"jobs/{by}.md"].decode("utf-8", "replace"))
-            learned = lambda record, goes=True: sending(home, record, application, by, host, name, one, goes)[0]
-            words = learned(st, goes=False)
-            brief += own_notes(files) + remembered(home, host, name) + words + cases.known(config, files, [*({"text": text} for text in (task, tests, ran, change)), *line]) + REVIEWING + (FINISH_ASKED if finish else "")
+            def learned(record, goes=True):
+                words, ids = sending(home, record, application, by, host, name, one, goes)
+                held.extend(each["source"] for each in record.lessons(app) if each["source"] in ids and stays(record, each, application))
+                return words
+            words, notes = learned(st, goes=False), remembered(home, host, name)
+            held.extend(["notes"] if notes else [])
+            brief += own_notes(files) + notes + words + cases.known(config, files, [*({"text": text} for text in (task, tests, ran, change)), *line]) + REVIEWING + (FINISH_ASKED if finish else "")
             maker = config["jobs"][job_name]
             brief += f"\n\nThe change was made by the job {job_name}, whose purpose is: {maker['purpose']}." + (PROVES if maker.get("proof") else "")
             brief += "\nThis is what that job was told. It is told to that job and not to you:\n\n" + files[f"jobs/{job_name}.md"].decode("utf-8", "replace").strip()
@@ -2682,7 +2688,7 @@ def asked_to_review(home, st, application, job_name, one, outcome, engines, host
     findings, answers, why, end = asked()
     count = len(findings or ()) + sum(one.said == FAILS for one in answers or ())
     record(home, app=app, job=by, stage="review", end=end, **({"result": "skipped", "reason": why[:200]} if findings is None else {"result": "partly", "reason": why, "count": count} if why else {"result": "done", "count": count}))   # how many, and never their words
-    return findings, answers, why
+    return findings, answers, why, findings is not None and bool(held)
 
 
 UNNAMED = "no job is named to review it"
@@ -2720,16 +2726,19 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
     `review` the outcome keeps what the review of that very commit came to, for whoever decides. `behind` is the engine that
     stands behind the one that made it: the last revision is its, and one the first could not make, on the work as it is.
     Under `hand` the outcome names the engine whose work the proposed commit is, and under `found` it keeps what all its
-    reviews found, [] where that is nothing and None where there was none."""
+    reviews found, [] where that is nothing and None where there was none. Under `read` stands how far that can be relied
+    on: `whole`, whether every state of the change was reviewed in whole and no finding left out, without which it never
+    shows that a fault was not there; and `held`, whether a reviewer was told what stays on this computer."""
     by = application.config["jobs"][job_name].get("reviewed_by")
     if by is None:
         return {**outcome, "review": reviewed_as("", None, None, UNNAMED)}, "", "", None
     made, earlier, accounts, every = 0, "", [str(outcome["said"])], None   # every: what each review of this change found, one line each, also what was mended since
-    outcome = {**outcome, "hand": chosen}
+    outcome, read = {**outcome, "hand": chosen}, {"whole": True, "held": False}
     while True:
         after = f" after {made} revision(s)" if made else ""
-        findings, answers, why = asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen)
-        outcome = {**outcome, "review": reviewed_as(by, answers, findings, why), "found": every}
+        findings, answers, why, held = asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen)
+        read = {"whole": read["whole"] and findings is not None and not why and not any("more" in one for one in findings), "held": read["held"] or held}
+        outcome = {**outcome, "review": reviewed_as(by, answers, findings, why), "found": every, "read": read}
         if findings is None:
             return (outcome, f"Not reviewed as it is now: {why}. What {by} found before its last revision is at the end.", f"What {by} found before the last revision:\n{earlier}", None) if made else (outcome, f"Not reviewed: {why}.", "", None)
         failed = [number for number, answer in enumerate(answers) if answer.said == FAILS]
@@ -3325,6 +3334,7 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                 st.note(pull, f"review/{content['commit']}", kept_review(outcome, outcome["review"]))   # by its commit: it says nothing of a revision
                 if outcome.get("found") is not None:   # what was mended too: a fault that comes back is seen in all of it. Never in the ledger, like every finding
                     st.note(pull, "found", outcome["found"])
+                    st.note(pull, "read", outcome["read"])
                     st.note(pull, "lessons", st.noted(f"told/{app}/{job_name}/{one['id']}", "lessons") or [])   # what its maker was told, so that a fault is counted for a lesson or against it
                 st.step(pull, "task", lambda: json.loads(json.dumps(one, default=str)))   # under the id `propose` gives the item: what the change was made for, should it be done again
                 st.askings_for(app, job_name, one["id"], pull, built=True)
@@ -4123,7 +4133,9 @@ def let_out(host, app, engine):
 def stays(st, lesson, application):
     """Why a lesson goes to no engine outside this computer, whomever the owner named; "" when nothing holds it here. What
     it was learned from is Nyx's own record: the judged item, or for advice a model wrote each item it was shown. An item's
-    marks are those of the day it was made, so an application that is private now keeps its lessons whatever they say."""
+    marks are those of the day it was made, so an application that is private now keeps its lessons whatever they say. What
+    reviews found is no better than what their reviewer was told: advice drawn from it stays where that was something that
+    stays, and where it isn't known. This is noted with the lesson, since the findings themselves are kept for some time only."""
     for what, pattern in nyx.SECRETS.items():
         if pattern.search(lesson["text"]):
             return f"it holds {what}"
@@ -4134,6 +4146,9 @@ def stays(st, lesson, application):
     marks = {mark for item in items for mark in item["marks"]}
     if marks:
         return "it was learned from something made of strangers' words" if "U" in marks else "it was learned from something made of private data"
+    told = st.noted(lesson["source"], "held") if lesson["verdict"] == "advice" else False
+    if told is not False:
+        return "it was learned from findings whose reviewer was told the owner's notes, or a lesson that stays here" if told else "whether the reviewers it was learned from were told something that stays here is not known"
     return "" if ((application and application.config) or {}).get("visibility") == "public" else "its application is not known to be public, so its own code counts as private data"
 
 

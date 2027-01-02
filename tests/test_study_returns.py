@@ -21,9 +21,9 @@ class Studied(Fixture):
     def setUp(self):
         super().setUp(); self.coded, self.given, self.asked = [], [], []; settings = self.app / ".nyx/app.toml"
         settings.write_text(settings.read_text().replace('reads = ["finder"]\nmakes = ["pull-request"]\n', 'reads = ["finder"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC); (self.app / ".nyx/jobs/critic.md").write_text("look closely\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.host(test_flow.HOST + WISE); self.commit("a critic")
-    def change(self, id, why="", verdict="wrong", lines=None, marks="", job="fix"):
+    def change(self, id, why="", verdict="wrong", lines=None, marks="", job="fix", held=False):
         st = self.home.state(); st.add_item(id, "example", job, "pull-request", {"title": f"about {id}"}, marks); st.set_item(id, run.DONE, "merged")
-        if lines is not None: st.note(id, "found", lines)
+        if lines is not None: st.note(id, "found", lines); st.note(id, "read", {"whole": True, "held": held})
         if why: st.judge(id, verdict, "the-owner", why)
         st.db.close()
     def four(self, job="fix"):
@@ -57,9 +57,26 @@ class Studied(Fixture):
 class Returns(Studied):
     def test_what_every_review_of_a_change_found_is_kept_with_it_also_what_was_mended(self):
         line = f"- fixed.txt, line 1: {FINDING['wrong']}; with: {FINDING['input']}"
-        for answers, kept in (((found(FINDING), found()), [line]), ((found(),), []), ((found(FINDING),), [line] * (nyx.REVISIONS + 1)), ((engines.Failed("it gave up"),), None), ((found(FINDING), engines.Failed("it gave up")), [line])):
+        for answers, kept, whole in (((found(FINDING), found()), [line], True), ((found(),), [], True), ((found(FINDING),), [line] * (nyx.REVISIONS + 1), True), ((engines.Failed("it gave up"),), None, None), ((found(FINDING), engines.Failed("it gave up")), [line], False), ((found(*[FINDING] * (run.FOUND + 1)), found()), [line] * run.FOUND, False)):
             with self.subTest(kept=kept, asked=len(answers)):
-                self.setUp(); pull = self.proposed(self.wise(*answers)); self.assertEqual(self.noted(pull["id"], "found"), kept); self.assertNotIn(FINDING["wrong"], self.home.ledger.read_text())
+                self.setUp(); pull = self.proposed(self.wise(*answers)); self.assertEqual(self.noted(pull["id"], "found"), kept); self.assertEqual(self.noted(pull["id"], "read"), None if kept is None else {"whole": whole, "held": False}); self.assertNotIn(FINDING["wrong"], self.home.ledger.read_text())
+    def test_a_review_that_was_shown_a_part_is_kept_as_one_of_a_part(self):
+        reader = self.wise(found()); reader.room = 800; pull = self.proposed(reader); self.assertIn("Reviewed only in part", pull["content"]["summary"]); self.assertEqual((self.noted(pull["id"], "found"), self.noted(pull["id"], "read")), ([], {"whole": False, "held": False}))
+    def test_it_is_kept_with_the_findings_whether_their_reviewer_was_told_what_stays_here(self):
+        near, far, private, free = test_flow.HOST + WISE, test_flow.HOST + WISE.replace('runs = "local"', 'runs = "outside"\nmonthly_cap = 50'), "the owner's own words\n", "nothing is told"
+        for name, host, notes, marks, held in ((free, near, "", None, False), ("notes", near, private, None, True), ("notes, and it runs outside", far, private, None, False), ("a lesson that may leave", near, "", "", False), ("a lesson that stays", near, "", "U", True)):
+            with self.subTest(name):
+                self.setUp(); self.settings("[jobs.critic]", DATA + "[jobs.critic]"); self.host(host); self.home.notes_file.write_text(notes) if notes else None
+                if marks is not None: st = self.home.state(); st.add_item("judged", "example", "critic", "item", {"title": "x"}, marks); st.set_item("judged", run.REJECTED, "judged"); st.lesson_proposed("judged", "example", "critic", "wrong", "say why", "the-owner", run.instructed(run.applications(self.home)["example"], "critic")); st.lesson_decided("judged", "told", "the-owner"); st.db.close()
+                pull = self.proposed(self.wise(found(FINDING), found())); self.assertEqual(self.noted(pull["id"], "read"), {"whole": True, "held": held})
+    def test_a_lesson_from_findings_whose_reviewer_was_told_what_stays_here_stays_too(self):
+        for name, held, why in (("told none", False, ""), ("told some", True, "it was learned from findings whose reviewer was told the owner's notes, or a lesson that stays here"), ("not known", None, "whether the reviewers it was learned from were told something that stays here is not known")):
+            with self.subTest(name):
+                self.setUp(); self.four(); self.change("e-change", lines=["- z.py: slow; with: many"], held=held); self.study(self.THREE, self.TOLD); (one,) = self.lessons(); self.assertEqual(one["stays"], why)   # not of its fault, and shown all the same
+        st = self.home.state(); st.db.execute("delete from steps where name = 'read'"); st.db.close(); self.assertEqual(self.lessons()[0]["stays"], why)
+        with self.subTest("a change from before this was kept"): self.setUp(); self.four(); st = self.home.state(); st.db.execute("delete from steps where name = 'read'"); st.db.close(); self.study(self.THREE, self.TOLD); self.assertEqual(self.lessons()[0]["stays"], why)
+        with self.subTest("people's own reasons need no reviewer"): self.setUp(); [self.change(id, "forgets the penguins") for id in ("a-change", "b-change", "c-change")]; self.study(self.THREE, self.TOLD); self.assertEqual(self.lessons()[0]["stays"], "")
+        with self.subTest("the findings are kept no longer"): self.setUp(); self.four(); self.study(self.THREE, self.TOLD); st = self.home.state(); st.db.execute("delete from steps where name in ('from', 'held')"); st.db.close(); self.assertEqual(self.lessons()[0]["stays"], "what it was learned from is not known")
     def test_a_kind_is_named_only_with_three_changes_that_were_shown_and_the_most_frequent_gets_the_lesson(self):
         self.four(); answer = kinds(zoo=["a-change", "b-change", "c-change"], few=["a-change", "b-change"], strange=["a-change", "b-change", "never-shown"], same=["a-change"] * 3, penguins=["a-change", "b-change", "c-change", "d-change", "d-change"], **{"ask me@" + "example.org": ["a-change", "b-change", "c-change"], "x" * 121: ["a-change", "b-change", "c-change"]})
         answer[0]["content"]["kinds"] += ["no table", {"name": 7, "changes": []}, {"name": "zoo", "changes": ["a-change", "b-change", "c-change", "d-change"]}, {"name": "odd", "changes": [[], {}, None]}]

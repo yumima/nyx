@@ -3196,7 +3196,7 @@ def judge(home, id, verdict, why, who):
 
 def lessons(home, app=None, st=None):
     """Every lesson with where it stands: proposed (waiting for the owner), told, retired, or expired; and who would hear it
-    now: `engine`, `local`, `unknown` and `let`, as `reach` tells them, `reaches`, the engines that are told this one, `stays`, why it goes to none outside this computer or "", and `reach`, the same in words. `about` says for which fault that came back a study proposed it, or "". `before`, `since`, `retire` and `watched` are what `watch_of` tells. `learned_engine` and `learned_model` are those whose work it was learned from, "" where
+    now: `engine`, `local`, `unknown` and `let`, as `reach` tells them, `reaches`, the engines that are told this one, `stays`, why it goes to none outside this computer or "", and `reach`, the same in words. `about` says for which fault that came back a study proposed it, or "". `before`, `since`, `unclear`, `retire` and `watched` are what `watch_of` tells. `learned_engine` and `learned_model` are those whose work it was learned from, "" where
     not known, and `untried` and `needed` say, as `still_needed` does, whether it was tried with what its job uses now."""
     apps, own = run.applications(home), st or home.state()
     try:
@@ -3208,7 +3208,7 @@ def lessons(home, app=None, st=None):
         ready = engines.available(host, home)
         reached = {(name, job): reach(own, apps.get(name), job, host, ready) for name, job in {(one["app"], one["job"]) for one in found}}
         told = {(name, job): reaching(own, apps.get(name), job, host, ready, now) for (name, job), now in reached.items()}   # worked out once for each job and engine
-        rows = own.watched()
+        rows = own.watched([one["source"] for one in found])
         found = [one | reached[one["app"], one["job"]] | watch_of(one, rows.get(one["source"], {})) | {"about": came_back(own.noted(one["source"], "fault")), "stays": run.stays(own, one, apps.get(one["app"])), "reaches": [name for name, ids in told[one["app"], one["job"]].items() if one["source"] in ids]} for one in found]
     finally:
         if st is None:
@@ -3407,7 +3407,7 @@ def studies(home, app):
 
 def material(st, items, verdicts):
     """What a study of a job can be shown, the newest first: each of its items of which people or reviews said something, as {"id",
-    "item": the whole id, "title", "text", "at"}; and when the newest reason or review came, 0 where there is none. A review
+    "item": the whole id, "title", "text", "at", "held": whether a reviewer whose findings are in it was told what stays on this computer, None where that is not known}; and when the newest reason or review came, 0 where there is none. A review
     that found nothing has no text, and counts as news all the same."""
     found, newest = [], 0
     for item in items:
@@ -3418,7 +3418,7 @@ def material(st, items, verdicts):
         text = "\n".join([*([f"{verdict}: {why}"] if why else []), *(lines or [])])
         title = item["content"].get("title") if isinstance(item["content"], dict) else None
         if text:
-            found.append({"id": item["id"][:8], "item": item["id"], "title": title[:120] if isinstance(title, str) else "", "text": text, "at": at})
+            found.append({"id": item["id"][:8], "item": item["id"], "title": title[:120] if isinstance(title, str) else "", "text": text, "at": at, "held": (st.noted(item["id"], "read") or {}).get("held") if lines else False})
     return sorted(found, key=lambda one: -one["at"])[:STUDIED], newest
 
 
@@ -3518,76 +3518,79 @@ def studied(home, name, job, asked, unasked):
 
 
 def to_count(st, lesson, items, known):
-    """The reviewed changes still to be counted for a lesson, as [(item, was its maker told the lesson, what reviews found)]. One
+    """The reviewed changes still to be counted for a lesson, as [(item, was its maker told the lesson, what reviews found, were they
+    whole, False also where that is not known)]. One
     made after the lesson was first told by an engine that was not told it speaks neither for it nor against it, and nor
     does one of which that is not known. `known` are those that were counted."""
     found = []
     for item in items if lesson["told_at"] else ():
         lines, told = st.noted(item["id"], "found"), st.noted(item["id"], "lessons")
         if item["id"] not in known and lines is not None and told is not None and (lesson["source"] in told or item["made"] < lesson["told_at"]):
-            found.append((item, lesson["source"] in told, lines))
+            found.append((item, lesson["source"] in told, lines, (st.noted(item["id"], "read") or {}).get("whole") is True))
     return found
 
 
 def counted_faults(home, st, application, job, engine, chosen, said):
     """Count, for each lesson this job is told, which of its reviewed changes had the lesson's fault, before it was told and since.
     Each change is counted once, by a model on this computer; one in which reviews found nothing is counted without it.
+    What was reviewed or read only in part shows that the fault was there, and never that it was not: that is kept as not known.
     What was counted is kept group by group, so the next study goes on where this one ended."""
     name, written, room = application.config["name"], run.instructed(application, job), getattr(engine, "room", engines.ROOM)
     told = [one for one in st.lessons(name) if one["job"] == job and one["verdict"] in ("wrong", "advice") and run.standing(one, written) == "told"]
-    items, known = [item for item in st.items(app=name) if item["job"] == job] if told else [], st.watched()
+    items = [item for item in st.items(app=name) if item["job"] == job] if told else []
     for lesson in told:
         source, fault, new, trouble = lesson["source"], (st.noted(lesson["source"], "fault") or {}).get("kind") or lesson["text"], 0, ""
-        counts = to_count(st, lesson, items, known.get(source, {}))
+        counts = to_count(st, lesson, items, st.counted(source))
         try:
             clean = [one for one in counts if not one[2]]
             with st.whole():
-                for item, since, _ in clean:
-                    st.lesson_watched(source, item["id"], since, False)
-            new += len(clean)
+                new += sum(st.lesson_watched(lesson, item["id"], since, False if whole else None) for item, since, _, whole in clean)
             for group in grouped([one for one in counts if one[2]], room - len(WATCH_ASKED) - run.taken(fault) - 500):
                 unhalted(home, name)
                 try:
-                    answer = engine(name, job, WATCH_ASKED, [{"id": "fault", "text": fault}, *({"id": item["id"][:8], "text": text} for item, _, text in group)])
+                    answer = engine(name, job, WATCH_ASKED, [{"id": "fault", "text": fault}, *({"id": item["id"][:8], "text": text} for item, _, text, _ in group)])
                 except Exception as error:
                     trouble = f"the engine gave no answer ({type(error).__name__})"
                     break
                 has = next((one["content"]["has"] for one in answer if isinstance(one, dict) and isinstance(one.get("content"), dict) and isinstance(one["content"].get("has"), list)), None) if isinstance(answer, list) else None
-                if has is None:
+                if has is None or not all(isinstance(id, str) and id in [item["id"][:8] for item, *_ in group] for id in has):   # one that names what it was not shown can't be relied on for the others
                     trouble = "the answer was not in the form asked for"
                     continue
                 with st.whole():
-                    for item, since, _ in group:
-                        st.lesson_watched(source, item["id"], since, item["id"][:8] in has)
-                new += len(group)
+                    kept = sum(st.lesson_watched(lesson, item["id"], since, True if item["id"][:8] in has else False if whole else None) for item, since, _, whole in group)
+                new += kept
+                if not kept:
+                    trouble = "the lesson changed while its fault was counted"
+                    break
         finally:   # a stop ends the study here, and what was counted is on record all the same
             if new:
                 run.record(home, app=name, job=job, stage="study", item=source, result="counted", count=new, engine=chosen)
         said += [f"not counted: {trouble}"] if trouble else []
-        said.append(f"counted {source[:8]}: " + watch_of({**lesson, "state": "told"}, st.watched().get(source, {}))["watched"])
+        said.append(f"counted {source[:8]}: " + watch_of({**lesson, "state": "told"}, st.watched([source]).get(source, {}))["watched"])
 
 
 def grouped(counts, left):
-    """The changes to be counted in groups that one asking holds, each change with what was found in it as one text."""
+    """The changes to be counted in groups that one asking holds, each change with what was found in it as one text; one whose text is cut was not read whole."""
     groups, size = [], 0
-    for item, since, lines in counts:
+    for item, since, lines, whole in counts:
         text = run.within("\n".join(lines), max(left - 60, 200))   # 60: what stands around the words of one
         takes = run.taken(text) + 60
         if not groups or size + takes > left or len(groups[-1]) == STUDIED:
             groups.append([])
             size = 0
-        groups[-1].append((item, since, text))
+        groups[-1].append((item, since, text, whole and text == "\n".join(lines)))
         size += takes
     return groups
 
 
 def watch_of(lesson, rows):
     """What the count of a lesson's fault says: {"before": [had it, of how many changes], "since": the same of those whose maker was
-    told the lesson, "retire": whether the owner is asked to take it away, "watched": the same in words}. `rows` is what
-    `st.watched` holds of it. It tells and changes nothing by itself."""
-    share = lambda told: [sum(had for since, had in rows.values() if since is told), sum(since is told for since, _ in rows.values())]
+    told the lesson, "unclear": how many were not reviewed whole and showed no such fault, which are in neither, "retire":
+    whether the owner is asked to take it away, "watched": the same in words}. `rows` is what `st.watched` holds of it. It tells and changes nothing by itself."""
+    share = lambda told: [rows.get((told, True), 0), rows.get((told, True), 0) + rows.get((told, False), 0)]
+    unclear = rows.get((False, None), 0) + rows.get((True, None), 0)
     (had, of), (still, since) = before, after = share(False), share(True)
-    numbers, retire = f"its fault: {had} of {of} changes before it, {still} of {since} since", False
+    numbers, retire = f"its fault: {had} of {of} changes before it, {still} of {since} since" + (f", and {unclear} left out: not known to be reviewed in whole, so that none was found does not say it was not there" if unclear else ""), False
     if lesson["state"] != "told":
         words = ""
     elif lesson["verdict"] == "right":
@@ -3606,7 +3609,7 @@ def watch_of(lesson, rows):
         words, retire = f"{numbers}; no fewer since: the owner may take it away: nyx lesson {lesson['source'][:8]} retire", True
     else:
         words = f"{numbers}; fewer since"
-    return {"before": before, "since": after, "retire": retire, "watched": words}
+    return {"before": before, "since": after, "unclear": unclear, "retire": retire, "watched": words}
 
 
 def learned(home, st, application, job, engine, chosen, found, said):
@@ -3656,6 +3659,8 @@ def learned(home, st, application, job, engine, chosen, found, said):
         st.lesson_dropped(source)   # the same words, proposed before and no longer standing: they wait anew, for the instructions the job has now
         st.lesson_proposed(source, name, job, "advice", text, f"nyx, with {chosen}, from {len(fault['changes'])} changes", written, *st.makers().get(max(fault["changes"], key=lambda id: next(one["at"] for one in looked if one["item"] == id)), ("", "")))
         st.note(source, "from", [one["item"] for one in looked])   # all it was shown, for the fault's name may carry words of the others: by that run.stays tells whether it may leave this computer
+        told = {one["held"] for one in looked}
+        st.note(source, "held", True if True in told else None if None in told else False)
         st.note(source, "fault", fault)
     said.append(f"proposed {source}: {text}")
     return {"source": source, "verdict": "advice", "text": text}
