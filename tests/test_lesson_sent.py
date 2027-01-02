@@ -208,11 +208,13 @@ class LessonSent(test_staff.Fixture):
         reach = {one["source"]: (one["reaches"], one["reach"]) for one in service.lessons(self.home)}
         self.assertEqual(reach["n0"][0], []); self.assertIn("it is not among the 5 newest, so it is not told", reach["n0"][1]); self.assertEqual(reach["n1"][0], ["coder"]); self.assertIn("it reaches coder now", reach["n1"][1])
     def test_what_a_models_lesson_was_learned_from_is_kept(self):
-        def plain(app, job, brief, inputs): return [{"kind": "item", "content": {"text": "Keep every note short." if inputs[0]["id"] == "instructions" else "a long note"}}] if job == "notes" else []
-        (self.home.config / "host.toml").write_text(NEAR); self.happened({"plain": plain}); (note,) = [one for one in self.state_items() if one["job"] == "notes"]; service.judge(self.home, note["id"], "wrong", "far too long", "the-owner")
+        def plain(app, job, brief, inputs):
+            if brief == service.KINDS_ASKED: return [{"kind": "item", "content": {"kinds": [{"name": "too long", "changes": [one["id"] for one in inputs[1:]]}]}}]
+            return [{"kind": "item", "content": {"text": "Keep every note short." if brief == service.STUDY else f"long note {n}"}} for n in range(3)] if job == "notes" else []
+        (self.home.config / "host.toml").write_text(NEAR); self.happened({"plain": plain}); notes = [one["id"] for one in self.state_items() if one["job"] == "notes"]; self.assertEqual(len(notes), 3); [service.judge(self.home, note, "wrong", "far too long", "the-owner") for note in notes]
         with unittest.mock.patch.object(cases, "compare", return_value={"result": "better", "reason": "six of six"}): said = service.study(self.home, "example", "notes", {"plain": plain})
-        self.assertIn("proposed nyx-", said[0]); st = self.home.state(); self.addCleanup(st.db.close); (advice,) = [one for one in st.lessons() if one["verdict"] == "advice"]
-        self.assertEqual((st.noted(advice["source"], "from"), run.stays(st, advice, run.applications(self.home)["example"])), ([note["id"]], ""))
+        self.assertIn("proposed nyx-", said[1]); st = self.home.state(); self.addCleanup(st.db.close); (advice,) = [one for one in st.lessons() if one["verdict"] == "advice"]
+        self.assertEqual((sorted(st.noted(advice["source"], "from")), run.stays(st, advice, run.applications(self.home)["example"])), (sorted(notes), ""))
 
 
 if __name__ == "__main__":

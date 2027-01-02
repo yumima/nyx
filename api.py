@@ -35,6 +35,7 @@ only this account can read: what it answers holds what the page shows, customers
     in /lessons, each lesson has "engine", the one its job uses now, or empty; "local", whether that one runs on this computer, null when not known; "unknown", why none can be told or used now; "reviews", whether another one may do it when it reads a change; and "reach", the same in words;
     "readers", the engines that do its job where it reads a change, as things stand, never the one that made the change;
     "let", the engines outside this computer that the owner lets be told the application's lessons, by `lessons` in host.toml; "reaches", the engines that are told this lesson as things stand, of the one that does its job now, the one that stands behind it and the "readers"; "stays", why it goes to no engine outside this computer, whomever the owner named, or empty;
+    "about", for which fault that came back a study proposed it, with the changes that had it, or empty for a person's own reason;
     "learned_engine" and "learned_model", those whose work it was learned from, empty where not known; "tried", what came of its last comparison, with "tried_engine", "tried_model" and "tried_at", empty and 0 where there was none;
     "untried", whether it was neither learned from nor tried with the engine and model its job uses now, null when that can't be told; and "needed", the same in words
     in /agents, "lessons_untried" holds the first 8 letters of the ids of the lessons a job is told that are untried

@@ -2719,20 +2719,23 @@ def read_over(home, st, application, job_name, engine, brief, one, outcome, engi
     left out at a code host, with all that comes after them: so its reasons stand behind its findings, last of all. Under
     `review` the outcome keeps what the review of that very commit came to, for whoever decides. `behind` is the engine that
     stands behind the one that made it: the last revision is its, and one the first could not make, on the work as it is.
-    Under `hand` the outcome names the engine whose work the proposed commit is."""
+    Under `hand` the outcome names the engine whose work the proposed commit is, and under `found` it keeps what all its
+    reviews found, [] where that is nothing and None where there was none."""
     by = application.config["jobs"][job_name].get("reviewed_by")
     if by is None:
         return {**outcome, "review": reviewed_as("", None, None, UNNAMED)}, "", "", None
-    made, earlier, accounts = 0, "", [str(outcome["said"])]
+    made, earlier, accounts, every = 0, "", [str(outcome["said"])], None   # every: what each review of this change found, one line each, also what was mended since
     outcome = {**outcome, "hand": chosen}
     while True:
         after = f" after {made} revision(s)" if made else ""
         findings, answers, why = asked_to_review(home, st, application, job_name, one, outcome, engines, host, chosen)
-        outcome = {**outcome, "review": reviewed_as(by, answers, findings, why)}
+        outcome = {**outcome, "review": reviewed_as(by, answers, findings, why), "found": every}
         if findings is None:
             return (outcome, f"Not reviewed as it is now: {why}. What {by} found before its last revision is at the end.", f"What {by} found before the last revision:\n{earlier}", None) if made else (outcome, f"Not reviewed: {why}.", "", None)
         failed = [number for number, answer in enumerate(answers) if answer.said == FAILS]
         unmet = [f"- the finish line is not met: {outcome['done'][number]}" + (f" The reviewer's reason: {answers[number].why}" if answers[number].why else "") for number in failed]
+        every = [*(every or []), *(found_words([one]) for one in findings if "more" not in one), *unmet]
+        outcome["found"] = every
         reasons = reasons_words(by, answers)
         if not findings and not unmet:
             return outcome, (f"Reviewed only in part by {by} before it was opened, since {why}: nothing found in that part" if why else f"Reviewed by {by} before it was opened: nothing found") + (f",{after}" if made else "") + ".", reasons, answers
@@ -3315,6 +3318,8 @@ def coded(home, st, application, job_name, engine, brief, new, host, chosen=None
                            "paths": guard.changed_paths(application.path, application.ref, branch)}
                 pull = state.action_id(app, job_name, "pull-request", content)
                 st.note(pull, f"review/{content['commit']}", kept_review(outcome, outcome["review"]))   # by its commit: it says nothing of a revision
+                if outcome.get("found") is not None:   # what was mended too: a fault that comes back is seen in all of it. Never in the ledger, like every finding
+                    st.note(pull, "found", outcome["found"])
                 st.step(pull, "task", lambda: json.loads(json.dumps(one, default=str)))   # under the id `propose` gives the item: what the change was made for, should it be done again
                 st.askings_for(app, job_name, one["id"], pull, built=True)
                 if outcome.get("main_fails"):   # kept first: at no moment is it offered as one that can be merged, or sent back

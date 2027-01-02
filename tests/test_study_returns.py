@@ -1,0 +1,113 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+"""A study names the faults that came back in three or more changes of a job, from what people said and all that reviews found, and proposes one lesson against the first; only a model on this computer reads them."""
+import contextlib, html, io, json, os, pathlib, sys, time, unittest, unittest.mock
+sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
+import api, cases, engines, nyx, run, service, session, ui
+import test_flow
+import test_reviewed_before
+from test_reviewed_before import CRITIC, FINDING, WISE, found
+
+Fixture = type("Fixture", (test_reviewed_before.Fixture,), {name: value for name, value in vars(test_reviewed_before.ReviewedBefore).items() if not name.startswith("test_") and name != "setUp"})
+LESSON = "Ask for an empty tank in the tests."
+FAR = '[engines.far]\nkind = "model"\nruns = "outside"\nmonthly_cap = 50\n'
+DATA = "\n[data]\ncode_may_leave = true\nbusiness_data_may_leave = true\n"
+
+
+def kinds(**named): return [{"kind": "item", "content": {"kinds": [{"name": name.replace("_", " "), "changes": changes} for name, changes in named.items()]}}]
+
+
+class Returns(Fixture):
+    def setUp(self):
+        super().setUp(); self.coded, self.given, self.asked = [], [], []; settings = self.app / ".nyx/app.toml"
+        settings.write_text(settings.read_text().replace('reads = ["finder"]\nmakes = ["pull-request"]\n', 'reads = ["finder"]\nmakes = ["pull-request"]\nreviewed_by = "critic"\n') + CRITIC); (self.app / ".nyx/jobs/critic.md").write_text("look closely\n"); (self.app / ".nyx/cases/critic.toml").write_text(""); self.host(test_flow.HOST + WISE); self.commit("a critic")
+    def change(self, id, why="", verdict="wrong", lines=None, marks="", job="fix"):
+        st = self.home.state(); st.add_item(id, "example", job, "pull-request", {"title": f"about {id}"}, marks); st.set_item(id, run.DONE, "merged")
+        if lines is not None: st.note(id, "found", lines)
+        if why: st.judge(id, verdict, "the-owner", why)
+        st.db.close()
+    def four(self, job="fix"):
+        """Four changes: two with a person's reason, two with what a review found in them."""
+        self.change("a-change", "forgets the penguins", job=job); self.change("b-change", "no penguins again", job=job); self.change("c-change", lines=["- x.py: no penguins; with: an empty tank"], job=job); self.change("d-change", lines=["- y.py: too slow; with: many", "- y.py: penguins; with: none"], job=job)
+    def model(self, *answers):
+        """In the place of the model that reads: it keeps what it is asked and answers by turn; one that is an error is raised, one that can be called is."""
+        def engine(app, job, brief, inputs):
+            self.asked.append((brief, inputs)); answer = answers[min(len(self.asked), len(answers)) - 1]
+            answer = answer() if callable(answer) else answer
+            if isinstance(answer, Exception): raise answer
+            return answer
+        return engine
+    def study(self, *answers, job="fix", others=None, **more): self.asked.clear(); return service.study(self.home, "example", job, {"plain": self.model(*answers), **(others or {})}, **more)
+    def lessons(self): return [one for one in service.lessons(self.home) if one["verdict"] == "advice"]
+    def noted(self, id, name):
+        st = self.home.state()
+        try: return st.noted(id, name)
+        finally: st.db.close()
+    def box(self, job="fix"): return service.detail(self.home, "example", f"job/{job}")
+    TOLD = [{"kind": "item", "content": {"text": LESSON}}]
+    THREE = kinds(forgets_the_penguins=["a-change", "b-change", "c-change"])
+
+    def test_what_every_review_of_a_change_found_is_kept_with_it_also_what_was_mended(self):
+        line = f"- fixed.txt, line 1: {FINDING['wrong']}; with: {FINDING['input']}"
+        for answers, kept in (((found(FINDING), found()), [line]), ((found(),), []), ((found(FINDING),), [line] * (nyx.REVISIONS + 1)), ((engines.Failed("it gave up"),), None), ((found(FINDING), engines.Failed("it gave up")), [line])):
+            with self.subTest(kept=kept, asked=len(answers)):
+                self.setUp(); pull = self.proposed(self.wise(*answers)); self.assertEqual(self.noted(pull["id"], "found"), kept); self.assertNotIn(FINDING["wrong"], self.home.ledger.read_text())
+    def test_a_kind_is_named_only_with_three_changes_that_were_shown_and_the_most_frequent_gets_the_lesson(self):
+        self.four(); answer = kinds(zoo=["a-change", "b-change", "c-change"], few=["a-change", "b-change"], strange=["a-change", "b-change", "never-shown"], same=["a-change"] * 3, penguins=["a-change", "b-change", "c-change", "d-change", "d-change"], **{"ask me@" + "example.org": ["a-change", "b-change", "c-change"], "x" * 121: ["a-change", "b-change", "c-change"]})
+        answer[0]["content"]["kinds"] += ["no table", {"name": 7, "changes": []}, {"name": "zoo", "changes": ["a-change", "b-change", "c-change", "d-change"]}, {"name": "odd", "changes": [[], {}, None]}]
+        said = self.study(answer, self.TOLD); self.assertEqual(said[:2], ["came back in 4 changes: penguins (a-change, b-change, c-change, d-change)", "came back in 3 changes: zoo (a-change, b-change, c-change)"]); self.assertIn(f": {LESSON}", said[2]); self.assertEqual(len(said), 4)
+        self.assertEqual([one["id"] for one in self.asked[0][1]], ["instructions", "d-change", "c-change", "b-change", "a-change"]); self.assertEqual({one["text"] for one in self.asked[0][1][1:3]}, {"- x.py: no penguins; with: an empty tank", "- y.py: too slow; with: many\n- y.py: penguins; with: none"}); self.assertEqual(self.asked[1][1][1], {"id": "fault", "text": "penguins"})
+        (one,) = self.lessons(); self.assertEqual((one["state"], one["tested"]), ("proposed", "")); self.assertEqual(self.noted(one["source"], "fault"), {"kind": "penguins", "changes": ["a-change", "b-change", "c-change", "d-change"]}); self.assertEqual(self.noted(one["source"], "from"), ["d-change", "c-change", "b-change", "a-change"])
+    def test_without_a_fault_that_returns_nothing_is_proposed(self):
+        self.change("a-change", "bad"); self.change("b-change", "bad"); self.change("empty", lines=[]); self.assertEqual(self.study(self.THREE), ["no fault that returns: 2 of its changes have a reason or a finding, and it takes 3"]); self.assertEqual(self.asked, []); self.assertIsNone(self.box()["returns"])
+        for id in ("c-change", "d-change"): self.change(id, "well done", "right")
+        for answer in ([], [{"kind": "item", "content": {"text": "x"}}], "words", None, [{"kind": "item", "content": {"kinds": "all"}}]): self.assertEqual(self.study(answer), ["no lesson proposed: the answer was not in the form asked for"], answer)
+        self.assertEqual(self.study(kinds()), ["no fault came back in 3 or more of the 4 changes looked at"]); self.assertEqual(len(self.asked), 1); self.assertEqual(self.lessons(), []); self.assertIn("No fault came back in 3 or more of them.", self.page())
+    def test_what_a_lesson_may_not_be_is_refused(self):
+        self.four()
+        for text, why in (("x" * 401, "longer than 400 letters"), ("write to someone@" + "example.org", "holds an email address"), ("", "found nothing general")): self.assertIn(why, self.study(self.THREE, [{"kind": "item", "content": {"text": text}}])[-1]); self.assertEqual(self.lessons(), [])
+        self.study(self.THREE, self.TOLD); self.assertIn("the job has it already", self.study(self.THREE, self.TOLD)[-1]); self.assertEqual(len(self.lessons()), 1)
+    def test_only_a_model_on_this_computer_reads_and_what_can_not_be_tried_says_so_and_is_never_told(self):
+        self.settings("[jobs.critic]", DATA + "[jobs.critic]"); self.four(); never = lambda *any, **more: self.fail("an engine outside was asked")
+        hosts = {"a coding task": test_flow.HOST, "outside this computer": test_flow.HOST.replace('[engines.coder]\nkind = "coding"\nruns = "local"', '[engines.coder]\nkind = "coding"\nruns = "outside"\nmonthly_cap = 50')}
+        for why, host in hosts.items():
+            with self.subTest(why):
+                self.host(host + FAR); st = self.home.state(); st.db.execute("delete from lessons"); st.db.close()
+                with unittest.mock.patch.object(cases, "compare", never): said = self.study(self.THREE, self.TOLD, others={"far": never, "coder": never})
+                self.assertEqual(len(self.asked), 2); self.assertIn("not tested: ", said[-1]); self.assertIn(why, said[-1]); self.assertEqual("nyx compare" in said[-1], why == "a coding task"); self.assertIn("it is not told without a clear win", said[-1])
+                (one,) = self.lessons(); refused = service.lesson(self.home, one["source"], "tell", "the-owner"); self.assertEqual(refused["result"], run.REFUSED); self.assertIn("not tested", refused["reason"])
+        self.host('owner = "the-owner"\n' + FAR); (said,) = service.study(self.home, "example", "fix", {"far": never}); self.assertTrue(said.startswith("skipped: ")); self.assertIn("a study is read by a model on this computer alone", said)
+    def test_told_lessons_of_a_job_that_can_not_be_tried_are_said_not_to_be_held_against_it(self):
+        self.four(); self.change("e-change"); application, st = run.applications(self.home)["example"], self.home.state(); st.lesson_proposed("e-change", "example", "fix", "wrong", "say why", "the-owner", run.instructed(application, "fix")); st.lesson_decided("e-change", "told", "the-owner"); st.db.close()
+        with unittest.mock.patch.object(cases, "compare", side_effect=AssertionError): self.assertIn("the lessons it is told were not held against the job without them: each try", self.study(kinds(), others={"coder": self.fail})[-1])
+    def test_a_stop_ends_it_before_the_next_asking_and_keeps_what_was_found(self):
+        self.four(); said = self.study(lambda: service.stop(self.home, "the-owner") and self.THREE, self.TOLD)
+        self.assertEqual(len(self.asked), 1); self.assertTrue(said[0].startswith("came back in 3")); self.assertTrue(said[-1].startswith("stopped: ")); self.assertEqual(self.lessons(), []); self.assertEqual(len(self.box()["returns"]["kinds"]), 1)
+        self.assertTrue(self.study(self.THREE)[0].startswith("skipped: ")); self.assertEqual(self.asked, [])
+    def test_a_model_that_fails_is_said_and_what_was_found_is_kept(self):
+        self.four(); self.assertEqual(self.study(engines.Failed("it gave up")), ["no lesson proposed: the engine gave no answer (Failed)"]); self.assertIsNone(self.box()["returns"])
+        said = self.study(self.THREE, engines.Failed("it gave up")); self.assertEqual(said[1:], ["no lesson proposed: the engine gave no answer (Failed)"]); self.assertEqual(self.lessons(), []); self.assertEqual(len(self.box()["returns"]["kinds"]), 1)
+    def test_unasked_it_looks_once_a_week_and_only_where_something_is_new(self):
+        self.assertEqual(self.study(kinds(), unasked=True), []); self.four(); self.assertEqual(len(self.study(kinds(), unasked=True)), 1); self.change("e-change", lines=[]); self.assertEqual(self.study(kinds(), unasked=True), [])   # within the week
+        old = lambda what: (st := self.home.state()).db.execute(what, (time.time() - 8 * 86400,)) and st.db.close()
+        old("update started set at = ?"); self.assertEqual(len(self.study(kinds(), unasked=True)), 1)   # a review came after it, one that found nothing
+        old("update started set at = ?"); old("update items set made = ? - 9"); old("update verdicts set at = ? - 9"); self.assertEqual(self.study(kinds(), unasked=True), [])
+        st = self.home.state(); st.judge("a-change", "wrong", "the-owner", "again"); st.db.close(); self.assertEqual(len(self.study(kinds(), unasked=True)), 1)
+    def test_it_is_shown_no_more_than_it_has_room_for(self):
+        for n in range(45): self.change(f"n{n:02}-item", "x" * 3000)
+        reader = self.model(kinds()); reader.room = 9000; service.study(self.home, "example", "fix", {"plain": reader}); (brief, inputs), = self.asked
+        self.assertGreaterEqual(len(inputs), 1 + service.RETURNS); self.assertLess(len(brief) + len(json.dumps(inputs)), 9000); self.study(kinds(), others={}); self.assertEqual(self.box()["returns"]["of"], len(self.asked[0][1]) - 1)
+        reader = self.model(kinds()); reader.room = 900000; self.asked.clear(); service.study(self.home, "example", "fix", {"plain": reader}); self.assertEqual(len(self.asked[0][1]), 1 + service.STUDIED)
+    def test_a_lesson_from_what_strangers_wrote_stays_here(self):
+        self.four(); self.change("e-change", "slow", marks="U"); self.study(self.THREE, self.TOLD); (one,) = self.lessons(); self.assertIn("strangers' words", one["stays"])   # not of its fault, and shown all the same
+    def page(self): return html.unescape(ui.boxed(self.box()))
+    def test_every_view_says_for_which_fault_it_was_proposed_and_the_page_lists_what_came_back(self):
+        self.assertNotIn("Faults that came back", self.page()); self.four(); self.study(kinds(**{"<b>penguins": ["a-change", "b-change", "c-change"]}), self.TOLD)
+        words, out, said = "for a fault that came back in 3 changes: <b>penguins (a-change, b-change, c-change)", io.StringIO(), []
+        with contextlib.redirect_stdout(out), unittest.mock.patch.dict(os.environ, {"NYX_CONFIG": str(self.home.config), "NYX_DATA": str(self.home.data)}): nyx.main(["lessons"])
+        session.Session(self.home, None, said.append, lambda app, job: []).line("/lessons")
+        for view in (out.getvalue(), "\n".join(said), self.page(), api.answer(self.home, "/lessons", {})[0]["about"]): self.assertIn(words, view)
+        raw = ui.boxed(self.box()); self.assertNotIn("<b>penguins", raw); self.assertIn("Faults that came back", raw); self.assertIn('<a href="/?item=a-change">', raw); self.assertIn("in 4 changes that people", raw)
+
+
+if __name__ == "__main__":
+    unittest.main()

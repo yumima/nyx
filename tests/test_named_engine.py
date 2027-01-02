@@ -141,8 +141,7 @@ class NamedEngine(Fixture):
         self.name(FAR, post="far")
         with unittest.mock.patch.object(engines, "available", lambda host, home: {name: self.engine(name) for name in ("plain", "far")}):
             (one,) = service.graph(self.home); post = next(node for node in one["nodes"] if node["name"] == "post"); self.assertEqual((post["engine"], post["problem"]), ("far", ""))
-            self.assertIn("runs outside this computer, and a lesson goes to no such engine", service.study(self.home, "example", "post")[0])
-            self.assertEqual(self.asked, [])
+            self.assertIn("no fault that returns", service.study(self.home, "example", "post")[0]); self.assertEqual(self.asked, [])   # what the study of a job done outside asks is in tests/test_study_returns.py
     def test_an_engine_that_gets_no_job_is_told_that_others_are_named_for_them(self):
         self.name(notes="other", post="other")
         with unittest.mock.patch.object(engines, "available", lambda host, home: {name: self.engine(name) for name in ("plain", "other")}):

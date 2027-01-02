@@ -282,44 +282,44 @@ class Commands(Fixture):
         self.assertNotIn("one commit is not news", again("e")["notes"])                                         # given for instructions it no longer has: expired
         self.assertEqual(service.lessons(self.home)[0]["state"], "expired")
         self.assertEqual(run.standing({"written": "w", "at": 0, "status": "told"}, "w"), "expired")             # and one that grew old
-    def test_a_model_studies_what_people_called_wrong_and_its_lesson_is_told_only_after_a_clear_win_and_the_owners_yes(self):
+    def test_a_model_studies_what_came_back_and_its_lesson_is_told_only_after_a_clear_win_and_the_owners_yes(self):
         (self.app / ".nyx" / "cases").mkdir(exist_ok=True)
         (self.app / ".nyx" / "cases" / "notes.toml").write_text("".join(f'[[case]]\ninput = "change number {n}"\nmakes = 1\ncontains = ["short"]\n\n' for n in range(6)))
         self.commit("cases for notes")
         asked = []
         def studied(lesson):
             def engine(app, job, brief, inputs):
-                if brief.startswith("You study the mistakes"):
+                if brief == service.KINDS_ASKED: return [{"kind": "item", "content": {"kinds": [{"name": "notes too long", "changes": [one["id"] for one in inputs[1:]]}]}}]
+                if brief == service.STUDY:
                     asked.append(inputs); return [{"kind": "item", "content": {"text": lesson}}] if lesson else []
                 if inputs[0]["id"].startswith("case-"): return [{"kind": "item", "content": {"text": "a short note" if "keep every note short" in brief.lower() else "a long note"}}]
-                return [{"kind": "item", "content": {"text": "a long note about " + inputs[0]["id"]}}]
+                return [{"kind": "item", "content": {"text": f"long note {n} about " + inputs[0]["id"]}} for n in range(3)]
             return {"plain": engine}
         study = lambda lesson, **more: service.study(self.home, "example", "notes", studied(lesson), **more)
-        self.assertEqual(study("Keep every note short."), ["no lesson proposed: no one has said why anything it made was wrong"]); self.assertEqual(asked, [])
+        self.assertEqual(study("Keep every note short."), ["no fault that returns: 0 of its changes have a reason or a finding, and it takes 3"]); self.assertEqual(asked, [])
         run.cycle(self.home, studied(""))
-        (note,) = [one for one in service.recent(self.home, most=50) if one["job"] == "notes"][:1]
-        service.judge(self.home, note["id"], "wrong", "far too long, write to me", "the-owner")
-        self.assertEqual(study("write to someone@" + "example.org when unsure"), ["no lesson proposed: what it wrote holds an email address"])
-        self.assertEqual((asked[-1][0]["id"], asked[-1][1]["reason"]), ("instructions", "far too long, write to me"))   # it is shown the instructions and each mistake with its reason
-        self.assertIn("longer than 400 letters", study("x" * 401)[0]); self.assertIn("found nothing general", study("")[0])
-        (weak,) = study("Use plain words.")                                                                     # proposed, and no better on the cases: it waits, and can't be told
+        for note in [one for one in service.recent(self.home, most=50) if one["job"] == "notes"][:3]: service.judge(self.home, note["id"], "wrong", "far too long, write to me", "the-owner")
+        self.assertEqual(study("write to someone@" + "example.org when unsure")[1:], ["no lesson proposed: what it wrote holds an email address"])
+        self.assertEqual(([one["id"] for one in asked[-1][:2]], [one["text"] for one in asked[-1][1:]]), (["instructions", "fault"], ["notes too long"] + ["wrong: far too long, write to me"] * 3))   # it is shown the instructions, the fault and each change that had it with what was said of it
+        self.assertIn("longer than 400 letters", study("x" * 401)[1]); self.assertIn("found nothing general", study("")[1])
+        came, _, weak = study("Use plain words."); self.assertIn("came back in 3 changes: notes too long (", came)                                                                     # proposed, and no better on the cases: it waits, and can't be told
         self.assertIn("on its cases: not better", weak); self.assertIn("it is not told without a clear win", weak)
         advice = lambda: {one["text"]: one for one in service.lessons(self.home) if one["verdict"] == "advice"}
         refused = service.lesson(self.home, advice()["Use plain words."]["source"], "tell", "the-owner")
         self.assertEqual(refused["result"], run.REFUSED); self.assertIn("only after a clear win", refused["reason"])
-        (won,) = study("Keep every note short.")
+        won = study("Keep every note short.")[-1]
         self.assertIn("on its cases: better", won); source = advice()["Keep every note short."]["source"]; self.assertIn(f"nyx lesson {source} tell", won)
         self.assertEqual(advice()["Keep every note short."]["state"], "proposed")                               # a clear win tells it to no one: the owner does
         self.assertEqual(service.lesson(self.home, source, "tell", "a-stranger")["result"], run.REFUSED)
         self.assertEqual(service.lesson(self.home, source, "tell", "the-owner")["result"], "told")
         st = self.home.state(); self.assertIn("- advice: Keep every note short.", run.told(st, run.applications(self.home)["example"], "notes", self.home.host(), "plain")); st.db.close()
         again = study("")                                                                                       # the other lane: what it is told already, held against the job without it
-        self.assertEqual(len(again), 2); self.assertIn(f"told {source[:8]}: the job does no better without it", again[1])
+        self.assertEqual(len(again), 3); self.assertIn(f"told {source[:8]}: the job does no better without it", again[-1])
         self.assertEqual(service.study(self.home, "example", "notes", studied("Another."), unasked=True), [])  # studied within the week: not again unasked
         self.assertIn("study", {line["stage"] for line in service.log(self.home, limit=None)})
         self.assertEqual(service.lesson(self.home, source, "retire", "the-owner")["result"], "retired")         # taken away and told again: its clear win still stands with it
         self.assertEqual(service.lesson(self.home, source, "tell", "the-owner")["result"], "told")
-        self.assertIn("has it already", study("Keep every note short.")[0])
+        self.assertIn("has it already", study("Keep every note short.")[1])
         service.stop(self.home, "the-owner"); self.assertEqual(study("While stopped."), ["skipped: " + service.status(self.home)["stop"]]); service.resume(self.home, "the-owner")
         (self.home.config / "host.toml").write_text('owner = "the-owner"\n[engines.plain]\nkind = "model"\nruns = "outside"\nmonthly_cap = 5\n')
         self.assertTrue(all(line.startswith("skipped") for line in study("Elsewhere.")))                        # what people said of the work goes to no engine outside this computer

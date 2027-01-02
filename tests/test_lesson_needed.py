@@ -168,9 +168,12 @@ class LessonNeeded(Reach):
     def test_a_comparison_and_a_study_keep_what_they_tried_with(self):
         self.assertEqual(self.nyx("compare", str(self.app), "notes", "--lesson", ID)[0], 0); one = self.one(); self.assertEqual((one["tried"], one["tried_engine"], one["tried_model"], one["untried"]), (one["tested"], "plain", "new", False))
         before = self.row(); self.cases(3); self.nyx("compare", str(self.app), "notes", "--lesson", ID); self.assertEqual([one["tried_at"] for one in self.row()], [one["tried_at"] for one in before]); self.assertIn("skipped", self.one()["tested"]); self.cases(8)
-        run.cycle(self.home, {"plain": self.answers(lambda brief: True)}); item = next(one for one in self.state_items() if one["job"] == "notes"); service.judge(self.home, item["id"], "wrong", "far too long", "the-owner")
+        run.cycle(self.home, {"plain": lambda app, job, brief, inputs: [{"kind": "item", "content": {"text": f"long note {n}"}} for n in range(3)] if job == "notes" else []})
+        for item in [one for one in self.state_items() if one["job"] == "notes"]: service.judge(self.home, item["id"], "wrong", "far too long", "the-owner")
         self.learned("told-one", "write plainly", told=True); self.host(engine(command='command = ["true", "--model", "newest"]'))
-        def studies(app, job, brief, inputs): return [{"kind": "item", "content": {"text": "Be brief." if brief.startswith("You study") else "a short note" if "Be brief." in brief else "a long note"}}]
+        def studies(app, job, brief, inputs):
+            if brief == service.KINDS_ASKED: return [{"kind": "item", "content": {"kinds": [{"name": "too long", "changes": [one["id"] for one in inputs[1:]]}]}}]
+            return [{"kind": "item", "content": {"text": "Be brief." if brief == service.STUDY else "a short note" if "Be brief." in brief else "a long note"}}]
         service.study(self.home, "example", "notes", {"plain": studies}); (advice,) = [one for one in service.lessons(self.home) if one["verdict"] == "advice"]
         self.assertEqual((advice["learned_engine"], advice["learned_model"], advice["tried_model"], advice["tried"], advice["untried"]), ("plain", "new", "newest", advice["tested"], False))
         told = self.one("told-one"); self.assertEqual((told["tried_model"], told["tried"], told["status"]), ("newest", told["without"], "told"))

@@ -9,7 +9,7 @@
   nyx cases <checkout> --lesson <id>   the job's cases with and without that one lesson, the rest the same, and how many tries passed on each side; it tells and retires nothing
   nyx compare <checkout> <job> <file> [--hidden]   the job as it is against the job with the instructions in <file>, on its cases
   nyx compare <checkout> <job> --lesson <id>   the same, against the job told one lesson more
-  nyx study <application> <job>         a local model proposes one lesson from what people called wrong; it and every lesson told are tested on the job's cases
+  nyx study <application> <job>         a model on this computer names the faults that came back in three or more of its changes and proposes one lesson; it and every lesson told are tested on the job's cases where that can be done here
   nyx survey <application>  a model reads the main branch's files and one report is kept: what the application is, how it is built and tested, who uses it, what is automated, and what is not known; a checkout's path does for one whose .nyx is not usable yet
   nyx survey <folder> --outside <engine>   the same for a project with no .nyx, by that one model outside this computer: it says what is sent and where, and goes on only when you type the engine's name, each time
   nyx new <folder> "<what it is to be>"   a new application: a git repository there with one commit, your words in its notes, four short questions with a suggested answer each, and a .nyx at rest; nothing is opened at a code host
@@ -1649,7 +1649,7 @@ def command(home, name, rest, run, service):
             for app, job, what in run.cycle(home, engines.available(home.host(), home), due_only=True, app=rest[1]):
                 print(f"{app:<16} {job:<14} {what}", flush=True)
             try:
-                for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people called wrong since is studied
+                for line in service.studies(home, rest[1]):   # weekly at most, a job whose work people or reviews said something of since is studied
                     print(line, flush=True)
             except (state.Busy, ledger.Broken):
                 raise
@@ -1907,7 +1907,7 @@ def command(home, name, rest, run, service):
     if name == "lessons" and len(rest) <= 1:
         found = service.lessons(home, rest[0] if rest else None)
         for one in found:
-            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + (f"\n          {one['without']}" if one["without"] else "") + f"\n          {one['reach']}\n          {one['needed']}")
+            print(f"{one['source'][:8]}  {one['state']:<9} {one['app']} · {one['job']} · {one['verdict']}: {one['text']}\n          on its cases: {one['tested'] or 'not tested'}" + "".join(f"\n          {words}" for words in (one["about"], one["without"]) if words) + f"\n          {one['reach']}\n          {one['needed']}")
         if not found:
             print("no lessons: a verdict with a reason makes one (nyx judge <id> right|wrong <why>)")
         return 0

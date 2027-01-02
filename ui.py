@@ -1150,6 +1150,16 @@ def crew(found, lines, said=None, inbox=()):
 LESSON = {"proposed": "waits for the owner: nyx lesson <id> tell", "told": "the owner said: tell", "retired": "retired by the owner", "expired": "expired: its instructions changed, or it grew old"}
 
 
+def returned(found):
+    """Which faults came back in a job's work, as the last study found them; "" for a job that was not studied."""
+    if found is None:
+        return ""
+    looked = f'<p class="meta">Looked at {e(moment(found["at"]))}, in {found["of"]} changes that people or reviews said something of.</p>'
+    links = lambda ids: ", ".join(f'<a href="/?item={e(id)}"><code>{e(id[:8])}</code></a>' for id in ids)
+    kinds = "".join(f'<li>{e(one["name"])} <small>in {len(one["changes"])} changes: {links(one["changes"])}</small></li>' for one in found["kinds"])
+    return "<h3>Faults that came back</h3>" + (f"<ul>{kinds}</ul>" if kinds else f'<p>No fault came back in {service.RETURNS} or more of them.</p>') + looked
+
+
 def boxed(box, inbox=()):
     """One box of the picture in full, as the page's main part."""
     def word(one):
@@ -1176,7 +1186,8 @@ def boxed(box, inbox=()):
             + (("<h3>Its record by what it was told</h3><table>" + "".join(f"<tr><td class=at>{e(moment(one['at']))}</td><td>main at <code>{e(one['main'])}</code>{' · now' if one['present'] else ''}</td><td>{e(service.said(one['record']))}</td>"
                 f"<td>{one['runs']} runs{', ' + str(one['failed']) + ' skipped or broke off' if one['failed'] else ''}{', ' + str(one['nothing']) + ' made nothing' if one['nothing'] else ''}</td></tr>" for one in box["versions"]) + "</table>"
                 + (f"<p class=\"meta\">What it was told when main was at <code>{e(box['better']['main'])}</code> did better by people's word: {e(service.said(box['better']['record']))}. Going back is a change to the main branch, and the chief's.</p>" if box["better"] else "")) if box["versions"] else "")
-            + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · {e(one["reach"])} · {e(one["needed"])} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
+            + returned(box["returns"])
+            + ("<h3>Lessons, from the reasons people gave with their verdicts</h3><ul>" + "".join(f'<li><span class="tag {e(one["verdict"])}">{e(one["verdict"])}</span> {e(one["text"])} <small>{e(LESSON[one["state"]])} · {e(one["reach"])} · {e(one["needed"])}{" · " + e(one["about"]) if one["about"] else ""} · on its cases: {e(one["tested"] or "not tested")}{" · " + e(one["without"]) if one["without"] else ""}</small></li>' for one in box["lessons"]) + "</ul>" if box["lessons"] else ""))
 
 
 LATEST = 6   # finished pieces of work that the left column lists once they are unfolded; the rest is behind a link
