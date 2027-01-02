@@ -47,7 +47,7 @@ class SettingsPage(Two):
         self.serve(); body = self.text(); self.assertIn(f"This is newer than Nyx 0.0.1, which is of {day}.", body); self.assertNotIn("is in place now", body)
         self.ours("commit", "-q", "--allow-empty", "-m", "and more"); self.ours("tag", "-a", "v0.0.2", "-m", "Nyx 0.0.2"); self.assertIn("Nyx 0.0.2 is in place now.", self.text())
         self.ours("tag", "-d", "v0.0.1", "v0.0.2"); self.serve(); self.assertIn("Which version this is can't be told: this copy of Nyx holds none.", self.text())
-        with unittest.mock.patch.object(version, "HERE", self.root / "nothing"): self.assertEqual(version.running(), ("", None, False, "")); self.assertIsNone(version.newer()[0]); self.assertIn("Which version this is can't be told", self.text())
+        with unittest.mock.patch.object(version, "HERE", self.root / "nothing"): found = version.running(); self.assertEqual(found[:4], ("", None, False, "")); self.assertTrue(found.wrong.startswith("fatal: cannot change to"), found.wrong); self.assertIsNone(version.newer()[0]); self.assertIn("Which version this is can't be told", self.text())
     def test_only_the_press_asks_the_network_and_what_is_new_is_shown(self):
         self.release("v0.0.10", "Nyx 0.0.10\n\nIt tells the time.\nAnd the day."); self.release("v0.0.9", "Nyx 0.0.9")
         for path in ("/", HERE, "/?view=agents", "/?only=example&view=settings"): self.raw(path)
@@ -60,7 +60,8 @@ class SettingsPage(Two):
         self.release("v0.0.2", "<script>alert(1)</script> and <b>bold</b>\n\n</pre><form>\x1b[31m"); self.press(); body = self.raw(); self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt; and &lt;b&gt;bold&lt;/b&gt;", body); self.assertIn("&lt;/pre&gt;&lt;form&gt;[31m</pre>", body)
         for drawn in ("<script", "<b>bold", "\x1b"): self.assertNotIn(drawn, body)
         self.release("v0.0.3"); body = self.press(); self.assertIn("Nyx 0.0.3 is out.", body); self.assertIn("Its maker wrote nothing about it.", body); self.assertNotIn("words of the commit", body)
-        self.release("v0.0.4", "y" * 9000); self.assertEqual(max(map(len, re.findall("y+", self.press()))), version.LONGEST)
+        for tag, long, cut in (("v0.0.4", version.LONGEST, False), ("v0.0.5", version.LONGEST + 1, True)):
+            with self.subTest(long): self.release(tag, "y" * long); body = self.press(); self.assertEqual(max(map(len, re.findall("y+", body))), version.LONGEST); self.assertEqual(("This is its beginning." in body, f"git show {tag}" in body), (cut, cut))
     def test_what_cannot_be_asked_for_is_said_with_why_and_what_was_known_stays(self):
         self.release("v0.0.2", "It tells the time."); self.press(); self.far.rename(self.root / "gone")
         def says(*reasons):
@@ -82,6 +83,32 @@ class SettingsPage(Two):
             with self.subTest(answer=answer, which="words"), failing(answer, "for-each-ref"):
                 body = self.text(); self.assertIn("Nyx 0.0.2 is out.", body); self.assertIn("What is new in it can't be read now.", body); self.assertNotIn("wrote nothing", body)
         body = self.text(); self.assertIn("Nyx 0.0.2 is out.", body); self.assertNotIn("can't be told now", body)   # once git answers again
+    def test_why_git_itself_failed_is_said_and_is_never_taken_for_none(self):
+        config = self.copy / ".git/config"; whole = config.read_text(); config.write_text(whole + "[broken\n"); self.serve(); body = self.press(); start = "Which version this is can't be told: git could not tell it when Nyx was started: fatal: bad config"
+        self.assertIn(start, body); self.assertRegex(body, r"Nyx could not ask whether a newer version is out, \w{3} \d\d \d\d:\d\d: the newest version can't be asked for: fatal: bad config")
+        for untrue in ("holds none", "cloned from nowhere"): self.assertNotIn(untrue, body)
+        config.write_text(whole); self.ours("commit", "-q", "--allow-empty", "-m", "more"); self.ours("tag", "-a", "v0.0.2", "-m", "Nyx 0.0.2"); body = self.press()   # another copy, which git can read
+        self.assertIn(start, body); self.assertIn("It knows of no newer version", body)
+        for untrue in ("This is Nyx", "This is newer", "is in place now", "holds none"): self.assertNotIn(untrue, body)
+        self.serve(); self.assertIn("This is Nyx 0.0.2, of ", self.text())
+    def test_each_question_git_fails_at_is_told_by_its_own_reason(self):
+        def why(*words): code, _, wrong = ops.asked("git", "-C", self.copy, *words); self.assertNotEqual(code, 0, words); return wrong
+        objects, head = self.copy / ".git/objects", self.ours("rev-parse", "HEAD"); objects.rename(self.root / "objects"); objects.mkdir()
+        self.assertEqual(version.running(), ("", None, False, head, why("tag", "--merged", "HEAD"))); objects.rmdir(); (self.root / "objects").rename(objects)
+        self.ours("update-ref", "-d", "HEAD"); self.assertEqual(version.running(), ("", None, False, "", why("rev-parse", "HEAD"))); self.ours("update-ref", "HEAD", head)
+        self.assertEqual(version.running(), ("v0.0.1", MADE, False, head, ""))
+        with (self.copy / ".git/config").open("a") as config: config.write('[remote "origin"]\n\turl\n')   # git remote alone fails at it
+        self.assertEqual(ops.update(self.copy, self.home, lambda line: None), (f"the newest version can't be asked for: {why('remote')}; nothing was updated", False)); self.assertEqual(self.fetches(), 0)
+    def test_no_name_or_password_is_in_why_git_failed(self):
+        said = (128, "", f"fatal: not a git repository: https://me:sesame{chr(64)}host.example/nyx")   # as git words it is its own, and not the same in each version
+        with unittest.mock.patch.object(ops, "asked", lambda *words, **more: said):
+            self.serve(); body = self.press(); self.assertEqual(body.count("https://host.example/nyx"), 3); self.assertIn("//host.example/nyx", version.fetched(None))
+            for told in (body, version.fetched(None), version.running().wrong, (self.home.data / version.LOOKED).read_text()): self.assertNotIn("sesame", told)
+    def test_a_git_remote_that_does_not_answer_is_no_copy_from_nowhere(self):
+        real = ops.asked
+        with unittest.mock.patch.object(ops, "asked", lambda *words, **more: (None, "", "git: TimeoutExpired") if "remote" in words else real(*words, **more)): body = self.press()
+        self.assertIn("the newest version can't be asked for: git: TimeoutExpired.", body); self.assertNotIn("cloned from nowhere", body)
+
     def test_a_press_without_the_key_does_nothing_and_two_presses_look_once(self):
         self.assertEqual(self.ask("POST", "/look-newer", token="guess")[0], 403); self.assertEqual((self.fetches(), self.server.beside.looks), (0, False))
         go = threading.Event(); self.addCleanup(go.set); self.instead = lambda: (go.wait(20), (0, "", ""))[1]; key = self.key()

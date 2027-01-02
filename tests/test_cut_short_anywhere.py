@@ -143,6 +143,35 @@ class CutShortAnywhere(Fixture):
             finally: listed.write_text(text)
             self.assertEqual((said["result"], self.now()["status"]), (run.REFUSED, run.DONE)); self.assertIn("Nyx can't take it back", said["reason"]); self.true_now()
         self.at_each(check); self.assertTrue(seen)
+    def sent_and_not_said(self):
+        """From here on `put_back` gives the record of a yes that was killed once the action was finished in it, and before the ledger and the item said so."""
+        n = 1
+        while killed_at(n, lambda: self.yes(self.item)) and not self.finished(): self.put_back(); n += 1
+        self.assertTrue(self.finished()); self.assertEqual((self.now()["status"], self.lines("act", run.DONE), self.lines("by-hand", run.YOURS)), (run.WAITING, 0, 0))
+        shutil.rmtree(self.kept); shutil.copytree(self.home.data, self.kept)
+    def test_one_cut_short_again_while_it_is_settled_still_gets_its_one_line(self):
+        by_hand = ('connector = "file"\nlocation = "outbox.jsonl"', f'connector = "by-hand"\nlocation = "{PLACE}"')
+        for stage, state_of_it in (("act", run.DONE), ("by-hand", run.YOURS)):
+            if stage == "by-hand":
+                self.put_back(); shutil.rmtree(self.home.data); shutil.copytree(self.root / "first", self.home.data); shutil.rmtree(self.kept); shutil.copytree(self.home.data, self.kept); (self.app / "outbox.jsonl").unlink(missing_ok=True); self.settings(*by_hand)
+            else: shutil.copytree(self.kept, self.root / "first")
+            self.sent_and_not_said(); sent = len(self.sent())
+            for name, settle in (("the next cycle", lambda: self.later(0)), ("a person's no", self.no)):
+                n, seen = 1, set()
+                while killed_at(n, settle):
+                    with self.subTest(stage=stage, settled_by=name, point=n):
+                        seen.add((self.lines(stage, state_of_it), self.now()["status"])); self.later(0)
+                        self.assertEqual((self.now()["status"], self.lines(stage, state_of_it), len(self.sent())), (state_of_it, 1, sent)); self.assertEqual(ledger.verify(self.home.ledger), [])
+                    self.put_back(); n += 1
+                self.put_back(); self.assertLessEqual({(0, run.WAITING), (1, run.WAITING)}, seen)   # once before the ledger's line and once after it
+    def test_what_a_removed_application_left_to_be_posted_by_hand_is_let_go_and_what_went_out_is_not(self):
+        self.settings('connector = "file"\nlocation = "outbox.jsonl"', f'connector = "by-hand"\nlocation = "{PLACE}"'); self.sent_and_not_said(); (self.home.config / "apps").write_text("")
+        with unittest.mock.patch.object(service, "owner", lambda home: "the-owner"): said = service.reject(self.home, self.id, "the-owner", letting=True)
+        self.assertEqual((said["result"], self.now()["status"]), (run.LET_GO, run.LET_GO))
+    def test_what_a_removed_application_sent_is_not_let_go(self):
+        self.sent_and_not_said(); (self.home.config / "apps").write_text("")
+        with unittest.mock.patch.object(service, "owner", lambda home: "the-owner"): said = service.reject(self.home, self.id, "the-owner", letting=True)
+        self.assertEqual((said["result"], self.now()["status"], len(self.sent())), (run.REFUSED, run.DONE, 1)); self.assertIn("went out", said["reason"])
     def test_one_whose_yes_does_not_count_stays_waiting(self):
         def stays(): self.later(0, 1200, 90000); self.assertEqual((self.now()["status"], self.sent()), (run.WAITING, [])); self.put_back()
         with self.subTest("no yes"): stays()

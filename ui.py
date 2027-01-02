@@ -2652,7 +2652,9 @@ def version_part(home, token, beside, looking):
     def named(one):
         return f"Nyx {e(one.version[1:])}"
     day = time.strftime("%b %d %Y", time.localtime(runs.at)) if runs.at else ""
-    if not runs.version:
+    if runs.wrong:   # what is read later may be another copy, so it is never told as what runs
+        here = f"Which version this is can&#x27;t be told: git could not tell it {'when Nyx was started' if beside and beside.runs else 'now'}: {e(runs.wrong)}."
+    elif not runs.version:
         here = "Which version this is can&#x27;t be told: this copy of Nyx holds none."
     elif runs.ahead:
         here = f"This is newer than {named(runs)}" + (f", which is of {day}." if day else ".")
@@ -2675,9 +2677,10 @@ def version_part(home, token, beside, looking):
         looked = f'Nyx last looked {moment(note["at"])}.'
     else:
         looked = f'Nyx last looked {moment(note["at"])}. It knows of no newer version than the one that is here.'   # not that none was out then: an update may have put it here since
-    told = "What is new in it can't be read now." if words is None else words or "Its maker wrote nothing about it."
+    told = "What is new in it can't be read now." if words is None else words[:version.LONGEST] or "Its maker wrote nothing about it."
+    cut = f'<p class="meta">This is its beginning. The whole is in the version&#x27;s tag: <code>git show {e(tag)}</code>, typed in the folder Nyx is in.</p>' if tag and len(words or "") > version.LONGEST else ""
     news = (f'<p><b>Nyx {e(tag[1:])} is out.</b></p><details open><summary>What is new in {e(tag[1:])}</summary>'
-            f'<pre class="said" tabindex="0">{e(told)}</pre></details>') if tag else ""
+            f'<pre class="said" tabindex="0">{e(told)}</pre>{cut}</details>') if tag else ""
     if tag is None:
         news = f"<p>Whether a newer version is out can&#x27;t be told now, since the versions this copy knows of can&#x27;t be read: {e(words)}.</p>"
     return f'<p>{here}</p><p role="status">{looked}</p>{news}{"" if looking else button("look-newer", token, "Check now")}'

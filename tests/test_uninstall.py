@@ -124,6 +124,11 @@ class Uninstall(Fixture):
             code, said = self.leave("yes"); self.assertEqual(code, 0, said); self.assertIn(f"the program's folder {self.program}: {why}", said); self.assertTrue((self.program / "nyx.py").exists())
         own.write_text("mine"); stays("it has changes or files of its own"); own.unlink()
         self.at(self.program, "commit", "-qm", "mine", "--allow-empty"); stays("it has commits that are on no remote"); self.at(self.program, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.at(self.program, "checkout", "-q", "--detach"); self.at(self.program, "commit", "-qm", "mine", "--allow-empty"); self.at(self.program, "tag", "vacation"); self.at(self.program, "checkout", "-q", "main")
+        for _ in range(2): stays("it has commits that are on no remote")   # asked again, it is said again
+        self.at(self.program, "tag", "-d", "vacation")
+        real = ops.asked
+        with unittest.mock.patch.object(ops, "asked", lambda *words, **more: (None, "", "git: TimeoutExpired") if "for-each-ref" in words and "refs/tags" in words else real(*words, **more)): stays("it has commits that are on no remote")   # tags that can't be read are not taken for none
         apps = listed.read_text(); listed.write_text(f"{apps}{self.program}\n"); stays("it is an application here"); listed.write_text(apps)
         self.at(self.program, "remote", "set-url", "origin", "https://github.com/owner/other"); stays("it is not a clone of Nyx's repository"); self.at(self.program, "remote", "set-url", "origin", "https://github.com/hanlexon/nyx")
         with unittest.mock.patch.dict(os.environ, {"NYX_HOME": str(self.root / "elsewhere")}): stays("it is not the installer's folder")

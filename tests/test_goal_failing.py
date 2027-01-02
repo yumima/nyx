@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Where the tests fail at a goal's check, the chief is given the end of what the failing commands said, and nobody else is: it is not kept, and the planner gets the chief's words or the totals."""
-import json, pathlib, sys, unittest
+import json, pathlib, sys, time, unittest
 sys.path[:0] = [str(pathlib.Path(__file__).resolve().parents[1]), str(pathlib.Path(__file__).resolve().parent)]
 import goal, run
 import test_goal
@@ -55,6 +55,21 @@ class Failing(test_goal.Goal):
             with self.subTest(lines):
                 kept = goal.unkeyed(f"$ sh t\nresult: failed\n{goal.SAID}" + "\n".join([begins, *["MIIEbody" * 8] * 100, ends, *["a line of the log that says nothing"] * lines, "FAIL: test_a"]))
                 self.assertNotIn("MIIEbody", kept); self.assertTrue(kept.startswith("$ sh t\nresult: failed")); self.assertTrue(kept.endswith("FAIL: test_a")); self.assertLessEqual(len(kept), run.TAIL + 200)
+
+    def test_where_a_second_key_begins_before_the_first_ends_nothing_after_it_is_given(self):
+        begins, ends = "-----BEGIN RSA PRIV""ATE KEY-----", "-----END RSA PRIV""ATE KEY-----"; whole, head = f"{begins}\nbody0\n{ends}", f"$ sh t\nresult: failed\n{goal.SAID}"
+        for words, left in ((f"start\n{begins}\nbody1\n{begins}\nbody2\n{ends}\nbody3\nFAIL: test_a", "start"), (f"start\n{begins}\nbody1{begins}\nbody2\n{ends}\nbody3\n{ends}\nFAIL: test_a", "start"),
+                            (f"start\n{whole}\nbetween\n{begins}\nbody1\n{begins}\nbody2\n{ends}\nbody3", "start\n\nbetween"),
+                            (f"start\n{whole}\nbetween\n{whole}\nbetween\n{whole}\nFAIL: test_a", "start\n\nbetween\n\nbetween\n\nFAIL: test_a")):
+            with self.subTest(words): self.assertEqual(goal.unkeyed(head + words), head + left)
+        key = "echo '-----BEGIN PRIV''ATE KEY-----'\necho MIIEbody\n"
+        self.listed("sh says.sh", says=f"#!/bin/sh\necho 'FAIL: test_a'\n{key}{key}echo '-----END PRIV''ATE KEY-----'\necho MIIErest\nexit 1\n"); self.check()
+        given = self.given()["failing"]; self.assertIn("FAIL: test_a", given); self.assertNotIn("MIIE", given)
+    def test_keys_are_taken_out_of_a_very_long_output_in_a_moment(self):
+        begins, ends, log = "-----BEGIN RSA PRIV""ATE KEY-----", "-----END RSA PRIV""ATE KEY-----", "a line of the log that says nothing\n" * 50000
+        for name, words in (("one never ends", f"{begins}\n{log}"), ("a second begins late", f"{begins}\n{log}{begins}\n{log}"), ("many begin", f"{begins}\nbody\n" * 20000), ("many are whole", f"{begins}\nbody\n{ends}\nlog\n" * 20000)):
+            with self.subTest(name):
+                began = time.monotonic(); kept = goal.unkeyed(f"$ sh t\nresult: failed\n{goal.SAID}{words}"); self.assertLess(time.monotonic() - began, 5); self.assertNotIn("body", kept)
 
 
 for name in [name for name in dir(Failing) if name.startswith("test") and name not in vars(Failing)]: setattr(Failing, name, None)   # those of the class it stands on run there

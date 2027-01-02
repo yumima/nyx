@@ -31,6 +31,11 @@ class Behind(test_again.Base):
                 (line,) = [line for line in service.log(self.home, limit=None) if line.get("stage") == "decide" and "the long one: " in str(line.get("reason"))]; self.assertEqual(line["result"], "skipped")
                 service.ask(self.home, "example", "plan", "the second", "the-owner"); self.look(self.plans()); self.assertEqual(self.asked, ["the second", "the long one"])
                 self.assertEqual(set(self.states().values()), {"done"})
+    def test_a_stop_put_on_while_one_is_answered_holds_the_others_until_nyx_may_run_again(self):
+        answers = self.plans()
+        def engine(*given): self.home.stop_file.write_text(""); return answers(*given)
+        self.look(engine); self.assertEqual(self.asked, ["the long one"]); self.home.stop_file.unlink()
+        self.look(answers); self.assertEqual(self.asked, ["the second", "the third"]); self.assertEqual(set(self.states().values()), {"done"})
     def test_after_a_second_one_out_of_time_no_other_asking_is_begun(self):
         def engine(app, job, brief, inputs): self.asked.append(1); raise engines.Late("its time was up")
         self.look(engine); self.assertEqual(len(self.asked), 2)

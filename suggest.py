@@ -300,8 +300,10 @@ def gathered(home, st, application, item, need, host, engine, room, before=None,
         application = still_noted(application, today)
     fits = lambda other: set(other["marks"]) <= set(item["marks"]) and other["content"].get("forgotten") is not True
     code = local or config["visibility"] == "public" or config.get("data", {}).get("code_may_leave", False)
+    anew = service.main_fails(st, item) if before is None and kind == "pull-request" else None
     parts = [("question", "\n".join([need.get("asks", need["ask"]), *([need["note"]] if need["note"] else []), "The answers offered:", *(f"{number}: {one['label']}: {one['does']}" for number, one in choices(need).items())])),
              ("item", written({"kind": kind, "job": item["job"], "state": item["status"], "content": content})),
+             *([("tested again", f"Nyx tested it again together with the main branch, and all passed: {anew['why']}")] if anew and anew["stands"] == "passed" else []),   # what its content says of its tests is older
              *([("guard", service.ruling(home, st, application, item, service.owner(home), running=True).reason)] if before is None else [])]
     head = content.get("branch" if before is None else "commit") if kind == "pull-request" else None
     head = head if isinstance(head, str) and (guard.BRANCH if before is None else COMMIT).fullmatch(head) else None
@@ -333,7 +335,7 @@ def gathered(home, st, application, item, need, host, engine, room, before=None,
     rounds, places = st.rounds(item["id"]), lambda text: codehost.placeless(home, application, text)
     parts = [{"id": name, "text": coder.sound(nameless(config, places(text), rounds) if name in ("question", "guard") else places(text))} for name, text in parts]
     if kind == "pull-request":   # it is judged by its change: only what is short, or says what was asked for, comes before that
-        early = ("question", "item", "guard", "touches", "settings", "task", "change")
+        early = ("question", "item", "tested again", "guard", "touches", "settings", "task", "change")
         parts.sort(key=lambda one: early.index(one["id"]) if one["id"] in early else len(early))
     first, later = parts[:2], parts[2:]
     program = "command" in host["engines"][engine]

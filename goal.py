@@ -79,10 +79,10 @@ SAID = "output (the end of it):\n"   # what run.results writes before a command'
 
 def unkeyed(said):
     """The end of what a failing command said, without any private key in it: the lines between a key's first and last show by themselves no sign of one,
-    so keys are taken out of the whole of it, and only then is it cut, at the start of a line. A key without its end is left out to the end of the words,
-    and one whose beginning is missing from their beginning."""
+    so keys are taken out of the whole of it, and only then is it cut, at the start of a line. A key without its end, or with another's
+    beginning before it, is left out to the end of the words, and one whose beginning is missing from their beginning."""
     head, mark, words = said.partition(SAID)
-    words = re.sub(f"{KEY_BEGINS}.*?(?:{KEY_ENDS}|\\Z)", "", words, flags=re.S)
+    words = re.sub(f"{KEY_BEGINS}.*?(?:{KEY_ENDS}|{KEY_BEGINS}.*|\\Z)", "", words, flags=re.S)
     words = re.sub(f"\\A.*{KEY_ENDS}", "", words, flags=re.S)
     return head + mark + words[words.rfind("\n", 0, max(0, len(words) - run.TAIL)) + 1:].strip()
 

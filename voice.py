@@ -123,6 +123,7 @@ def heard(home, sound, kind):
 
 DIVIDER = re.compile(r"[-*_=~\s\u2013\u2014]+")   # a line drawn between two parts of an answer
 SENTENCE_END = re.compile(r"[.!?](?= )|[。！？]+[”’」』）)】》〉〕\]}］｝\"']*")   # Chinese and Japanese put no space after a sentence
+ADDRESS = re.compile(r"https?://(?:[^\s\u2010-\u205e\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]*[^\s\u2010-\u205e\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef.,;:!?'\"()\[\]{}<>*`|]|[^\s\u2010-\u205e\u3000-\u303f\uff00-\uffef]+)", re.IGNORECASE)   # an address, which ends before a sentence's own marks and before a Chinese, Japanese or Korean letter; one whose name begins with such a letter goes on to the next mark
 
 
 def ended(said, one):
@@ -137,7 +138,7 @@ def aloud(text):
     """What of an answer is read: its sentences, without code, addresses, tables and signs, and no more than an ear can hold."""
     text = re.sub(r"```.*?(```|\Z)", " ", text, flags=re.S)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"https?://\S+", "a link", text)
+    text = ADDRESS.sub("a link", text)
     lines = [re.sub(r"^\s*(#+|[-*]|\d+[.)]|>)\s+", "", line).strip() for line in text.splitlines() if not line.lstrip().startswith("|")]
     said = " ".join(line if line[-1:] in ".!?:;," else line + "." for line in (re.sub(r"[`*_]", "", one) for one in lines if not DIVIDER.fullmatch(one)) if line)
     if len(said) <= LONGEST_SAID:
