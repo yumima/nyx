@@ -29,7 +29,7 @@ class IconMark(unittest.TestCase):
         self.dock.write_text("['files.desktop']\n")
         for name, text in TOOLS.items(): (tools / name).write_text(text); (tools / name).chmod(0o755)
         (tools / "python3").symlink_to(sys.executable); (self.top / "account").mkdir(); (self.top / "account/sitecustomize.py").write_text(ACCOUNT)
-        (self.top / "gitconfig").write_text(f'[user]\n\tname = t\n\temail = t@example.com\n[url "file://{source}"]\n\tinsteadOf = https://github.com/yumima/nyx\n')
+        (self.top / "gitconfig").write_text(f'[user]\n\tname = t\n\temail = t@example.com\n[url "file://{source}"]\n\tinsteadOf = https://github.com/hanlexon/nyx\n')
         self.env = {"PATH": f"{tools}:/usr/bin:/bin", "HOME": str(home), "TOP": str(self.top), "GIT_CONFIG_GLOBAL": str(self.top / "gitconfig"),
                     "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": "file", "DISPLAY": ":0", "PYTHONPATH": str(self.top / "account")}
         for path in ROOT.glob("*.py"): shutil.copy(path, source)

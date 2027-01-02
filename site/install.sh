@@ -79,7 +79,7 @@ elif [ -e "$dir" ]; then
 else
     mkdir -p "$(dirname "$dir")"
     say "Fetching Nyx into $dir..."
-    git clone -q https://github.com/yumima/nyx "$dir"
+    git clone -q https://github.com/hanlexon/nyx "$dir"
 fi
 
 # The newest tagged version, of three numbers or four, as `nyx update` reads them; before the first one, the main branch.

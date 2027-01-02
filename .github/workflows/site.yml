@@ -1,6 +1,6 @@
 name: site
 
-# https://yumima.github.io/nyx/ : the files of site/, the architecture figure, the landing page's links, the newest version and the counts.
+# https://hanlexon.github.io/nyx/ : the files of site/, the architecture figure, the landing page's links, the newest version and the counts.
 on:
   push:
     branches: [main]
@@ -44,10 +44,10 @@ jobs:
           set -euo pipefail
           cp docs/architecture.svg site/
           # The bar across the top is the landing page's own, with this page marked as the current one.
-          curl -fsS --retry 3 https://yumima.github.io/ -o landing.html
-          curl -fsS --retry 3 https://yumima.github.io/style.css -o landing.css
+          curl -fsS --retry 3 https://hanlexon.github.io/ -o landing.html
+          curl -fsS --retry 3 https://hanlexon.github.io/style.css -o landing.css
           links=$(sed -n 's/.*<nav class="projects"[^>]*>\(.*\)<\/nav>.*/\1/p' landing.html | head -n 1 |
-            sed 's#<span aria-current="page">yumima</span>#<a href="/">yumima</a>#; s#<a href="/nyx/">nyx</a>#<span aria-current="page">nyx</span>#')
+            sed 's#<span aria-current="page">hanlexon</span>#<a href="/">hanlexon</a>#; s#<a href="/nyx/">nyx</a>#<span aria-current="page">nyx</span>#')
           grep -q 'aria-current="page">nyx<' <<< "${links}" || { echo "::error::the landing page's links don't hold nyx"; exit 1; }
           grep -F '.projects a[href=' landing.css >> site/style.css
           python3 - "${links}" <<'PY'
@@ -59,12 +59,12 @@ jobs:
           # owner only), else what the served page shows. Downloads: the release files, and those
           # of the releases GitHub no longer lists (kept there too).
           n=$(gh api --paginate "repos/${{ github.repository }}/releases?per_page=100" --jq '.[].assets[] | select(.name | test("^nyx-")) | .download_count' | jq -s 'add // 0')
-          if curl -fsS --retry 3 https://yumima.github.io/nyx-clones.json -o counts.json &&
+          if curl -fsS --retry 3 https://hanlexon.github.io/nyx-clones.json -o counts.json &&
              jq -e '(.clones | numbers) and (.unique | numbers)' counts.json > /dev/null; then
             clones=$(jq .clones counts.json) unique=$(jq .unique counts.json) kept=$(jq '.downloads_kept // 0' counts.json)
           else
             echo "::warning::no /nyx-clones.json; the served page's clones are kept"
-            page=$(curl -fsS --retry 3 https://yumima.github.io/nyx/)
+            page=$(curl -fsS --retry 3 https://hanlexon.github.io/nyx/)
             clones=$(sed -n 's/.*data-clones="\([0-9]*\)".*/\1/p' <<< "${page}")
             unique=$(sed -n 's/.*data-unique="\([0-9]*\)".*/\1/p' <<< "${page}")
           fi

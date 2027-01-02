@@ -5,7 +5,7 @@
 See it work on made-up applications, with no model, key or account. It needs Linux or macOS, and Python 3.11 or later:
 
 ```sh
-git clone https://github.com/yumima/nyx.git && cd nyx
+git clone https://github.com/hanlexon/nyx.git && cd nyx
 python3 nyx.py demo
 ```
 
@@ -41,7 +41,7 @@ Nyx runs on the owner's own computer, and application and business data stay the
 
 | Kind | Examples | Integration |
 |---|---|---|
-| Model | [hearth](https://github.com/yumima/hearth) or any local server that answers chat completions; outside, Grok, Gemini, Claude or any other, with a key kept encrypted on this computer and a monthly cap | asked with the chat completions request, or with Claude's own messages request; the answer is validated. For a job that changes files, the model works through Nyx's own coding hand: it asks to be shown parts of files and answers with edits, and Nyx reads and writes for it in the task's folder, runs the tests on the change and computes the diff with git |
+| Model | [hearth](https://github.com/hanlexon/hearth) or any local server that answers chat completions; outside, Grok, Gemini, Claude or any other, with a key kept encrypted on this computer and a monthly cap | asked with the chat completions request, or with Claude's own messages request; the answer is validated. For a job that changes files, the model works through Nyx's own coding hand: it asks to be shown parts of files and answers with edits, and Nyx reads and writes for it in the task's folder, runs the tests on the change and computes the diff with git |
 | Local coding agent | hearth's agent, Claude Code, Codex, OpenHands | a program of its own, preferred to a model for a job that changes files. Started without this computer's keys and, with `sealed = true`, in a room: its task's folder to change, the paths and local ports the owner names, nothing else of the home folder. Nyx computes the diff with git |
 | Cloud coding agent | GitHub Copilot | receives an approved issue; opens its own pull request |
 | Chief | a high-end model in its own coding agent, such as Claude Code or Gemini's, on this computer or another | reviews, fixes and merges the pull requests Nyx opens at the code host, where Nyx reads the outcome. One the owner names in `host.toml` can be asked with `nyx chief`, and by itself says yes or no to plans and changes and looks at finished goals: always sealed, in a copy of the main branch that it only reads |

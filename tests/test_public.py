@@ -15,6 +15,17 @@ def leaks(text, app_names=()):
     return found + (["a private application's name"] if any(re.search(re.escape(name), text, re.I) for name in app_names) else [])   # never which: what a test says can end in a public issue
 
 
+def publisher():
+    """The account this working copy came from."""
+    url = subprocess.run(["git", "-C", str(ROOT), "config", "--get", "remote.origin.url"], capture_output=True, text=True).stdout.strip()
+    return match[1] if (match := re.search(r"github\.com[/:]([A-Za-z0-9-]+)/", url)) else ""
+
+
+def without_addresses(text, account):
+    """The text without that account where it is part of a public address or the link home: an application may be called as the account is, and is still looked for everywhere else."""
+    return re.sub(rf"(?<![\w-]){re.escape(account)}(?=/[\w.-]|\.github\.io|</(?:a|span)>|\|yumima\)/nyx)", "", text) if account else text
+
+
 def repository(path):
     """The repository a folder belongs to, the same for a checkout and for every other working copy of it."""
     done = subprocess.run(["git", "-C", str(path), "rev-parse", "--git-common-dir"], capture_output=True, text=True)
@@ -52,7 +63,8 @@ class Public(unittest.TestCase):
         files = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
         files = [f for f in files if f and (ROOT / f).is_file()]
         self.assertIn("nyx.py", files)
-        return {f: found for f in files if (found := leaks(f + "\n" + (ROOT / f).read_text(encoding="utf-8"), private))}
+        account = publisher()
+        return {f: found for f in files if (found := leaks(without_addresses(f + "\n" + (ROOT / f).read_text(encoding="utf-8"), account), private))}
 
     def test_an_application_is_looked_for_by_its_folder_and_by_its_own_name(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -71,6 +83,11 @@ class Public(unittest.TestCase):
             git("tag", "try"); self.assertFalse(published(folder)); git("tag", "v1.2.3"); self.assertTrue(published(folder))
             (pathlib.Path(folder) / "new.py").write_text("shop"); self.assertFalse(published(folder))   # what is written since is looked at
             git("add", "-A"); git("commit", "-q", "-m", "two"); self.assertFalse(published(folder))
+
+    def test_the_publishers_account_is_no_private_name_in_an_address_and_is_one_elsewhere(self):
+        told = lambda text: leaks(without_addresses(text, "my-shop"), ["my-shop"])
+        for address in ("https://github.com/my-shop/nyx", "https://my-shop.github.io/nyx/", '<a href="/">my-shop</a>'): self.assertEqual(told(address), [])
+        for text in ("tested on my-shop", "My-Shop's orders", "my-shop.com", "see not-my-shop/x"): self.assertEqual(told(text), ["a private application's name"])
 
     def test_it_can_fail(self):
         self.assertEqual(leaks("see /ho" + "me/sam/notes"), ["a home folder"])

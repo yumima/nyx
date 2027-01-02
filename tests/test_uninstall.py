@@ -40,7 +40,7 @@ class Uninstall(Fixture):
         self.program = self.user / ".local/share/nyx"; self.program.mkdir(parents=True); tools.mkdir(); self.told.write_text("")
         for name in ("systemctl", "launchctl", "xdg-user-dir", "gio", "gsettings", "defaults", "killall"): (tools / name).write_text(FAKE); (tools / name).chmod(0o755)
         for path in (*pathlib.Path(nyx.__file__).parent.glob("*.py"), pathlib.Path(nyx.__file__).with_name(".gitignore")): shutil.copy(path, self.program)
-        self.at(self.program, "init", "-q", "-b", "main"); self.at(self.program, "remote", "add", "origin", "https://github.com/yumima/nyx"); self.at(self.program, "add", "-A"); self.at(self.program, "commit", "-qm", "v")
+        self.at(self.program, "init", "-q", "-b", "main"); self.at(self.program, "remote", "add", "origin", "https://github.com/hanlexon/nyx"); self.at(self.program, "add", "-A"); self.at(self.program, "commit", "-qm", "v")
         self.at(self.program, "update-ref", "refs/remotes/origin/main", "HEAD")
         env = {"HOME": str(self.user), "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "FAKE_LOG": str(self.told), "FAKE_ON": str(self.on), "FAKE_STUCK": str(self.stuck), "NYX_HOME": "", "XDG_CONFIG_HOME": ""}
         for one in (unittest.mock.patch.dict(os.environ, env), *(unittest.mock.patch.object(module, "MAC", False) for module in (ops, desktop)), unittest.mock.patch.object(ops, "ENDS", 0), unittest.mock.patch.object(desktop, "account_home", lambda: self.user),
@@ -125,7 +125,7 @@ class Uninstall(Fixture):
         own.write_text("mine"); stays("it has changes or files of its own"); own.unlink()
         self.at(self.program, "commit", "-qm", "mine", "--allow-empty"); stays("it has commits that are on no remote"); self.at(self.program, "update-ref", "refs/remotes/origin/main", "HEAD")
         apps = listed.read_text(); listed.write_text(f"{apps}{self.program}\n"); stays("it is an application here"); listed.write_text(apps)
-        self.at(self.program, "remote", "set-url", "origin", "https://github.com/owner/other"); stays("it is not a clone of Nyx's repository"); self.at(self.program, "remote", "set-url", "origin", "https://github.com/yumima/nyx")
+        self.at(self.program, "remote", "set-url", "origin", "https://github.com/owner/other"); stays("it is not a clone of Nyx's repository"); self.at(self.program, "remote", "set-url", "origin", "https://github.com/hanlexon/nyx")
         with unittest.mock.patch.dict(os.environ, {"NYX_HOME": str(self.root / "elsewhere")}): stays("it is not the installer's folder")
         code, said = self.leave("yes"); self.assertEqual(code, 0, said); self.assertFalse(self.program.exists())   # with none of these it goes
     def test_a_folder_that_must_not_be_deleted_refuses_the_whole_purge(self):

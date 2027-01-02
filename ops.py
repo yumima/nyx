@@ -941,7 +941,7 @@ class Left(Exception):
 
 
 ENDS = 60   # seconds the service is given to end after it was told to
-OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)yumima/nyx(?:\.git)?/?")
+OWN_REPOSITORY = re.compile(r"(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)(?:hanlexon|yumima)/nyx(?:\.git)?/?")
 
 
 MADE = {   # every name Nyx writes in its two folders: where there is another, the folder is not Nyx's alone
